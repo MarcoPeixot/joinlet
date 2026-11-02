@@ -6,12 +6,12 @@ import { edgeLabelSize } from './labels';
 interface Block { w: number; h: number; nodes: Record<ID, NodeBox> }
 const directions: Record<Direction, string> = { right: 'RIGHT', left: 'LEFT', down: 'DOWN', up: 'UP' };
 
-/** A single outer boundary must not hide the dependency layers inside it. */
+/** Lay out each boundary from its immediate children, reserving full descendant footprints. */
 export async function nestedCompositionLayout(model: DiagramModel, sizes: Readonly<Record<ID, Size>>, direction: Direction, origin: { x: number; y: number }, runLayout: (graph: ElkNode) => Promise<ElkNode>): Promise<Record<ID, NodeBox> | undefined> {
   const roots = model.order.filter(id => !model.elements[id]?.parentId);
   const groups = roots.filter(id => model.elements[id]?.kind === 'group');
   const nodes = model.order.filter(id => model.elements[id]?.kind === 'node');
-  if (groups.length !== 1 || !nodes.length || nodes.length > 160 || nodes.some(id => { const el = model.elements[id]!; return el.kind !== 'node' || !['card', 'icon'].includes(nodeVariant(el)); })) return undefined;
+  if (!groups.length || !nodes.length || nodes.length > 160 || nodes.some(id => { const el = model.elements[id]!; return el.kind !== 'node' || !['card', 'icon'].includes(nodeVariant(el)); })) return undefined;
   const children = new Map<ID | undefined, ID[]>();
   for (const id of model.order) {
     const parent = model.elements[id]!.parentId;
@@ -87,4 +87,47 @@ export async function nestedCompositionLayout(model: DiagramModel, sizes: Readon
     if (intersects(visualBox(model.elements[a]!, rects[a]!), visualBox(model.elements[b]!, rects[b]!))) return undefined;
   }
   return placed;
+}
+
+/** Compose nested root boundaries before the horizontal compositor packs their full footprints. */
+async function prepareNestedCompositionBlocks(
+  model: DiagramModel,
+  sizes: Readonly<Record<ID, Size>>,
+  runLayout: (graph: ElkNode) => Promise<ElkNode>,
+  blocks: Map<ID, import('./groupComposition').CompositionBlock>,
+): Promise<void> {
+  for (const root of model.order.filter(id => model.elements[id]?.kind === 'group' && !model.elements[id]?.parentId)) {
+    const belongs = (id: ID): boolean => {
+      while (model.elements[id]?.parentId) id = model.elements[id]!.parentId!;
+      return id === root;
+    };
+    const order = model.order.filter(belongs);
+    if (!order.some(id => id !== root && model.elements[id]?.kind === 'group')) continue;
+    const local = { ...model, order, elements: Object.fromEntries(order.map(id => [id, model.elements[id]!])), edges: model.edges.filter(edge => order.includes(edge.from) && order.includes(edge.to)) };
+    // The group compositor mirrors the complete scene for leftward reading.
+    const nodes = await nestedCompositionLayout(local, sizes, 'right', { x: 0, y: 0 }, runLayout);
+    if (!nodes) continue;
+    const box = computeRects(local, { nodes, edges: {} })[root]!;
+    blocks.set(root, { id: root, w: box.w, h: box.h, nodes });
+  }
+}
+
+/** Choose hierarchical placement for vertical views and pack prepared boundaries for horizontal views. */
+export async function layoutGroupedComposition(
+  model: DiagramModel,
+  sizes: Readonly<Record<ID, Size>>,
+  direction: Direction,
+  origin: { x: number; y: number },
+  runLayout: (graph: ElkNode) => Promise<ElkNode>,
+): Promise<Record<ID, NodeBox> | undefined> {
+  const groups = model.order.filter(id => model.elements[id]?.kind === 'group' && !model.elements[id]?.parentId);
+  if (groups.length === 1 || direction === 'down' || direction === 'up') {
+    const nodes = await nestedCompositionLayout(model, sizes, direction, origin, runLayout);
+    if (nodes) return nodes;
+  }
+  if (groups.length < 2) return undefined;
+  const { groupCompositionLayout } = await import('./groupComposition');
+  const nested = new Map<ID, import('./groupComposition').CompositionBlock>();
+  await prepareNestedCompositionBlocks(model, sizes, runLayout, nested);
+  return groupCompositionLayout(model, sizes, origin, nested);
 }

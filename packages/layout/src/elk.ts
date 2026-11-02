@@ -94,15 +94,10 @@ export async function autoLayout(
     }));
   }
   const directed = direction===model.style.direction?model:{...model,style:{...model.style,direction}};
-  if (model.order.filter(id => model.elements[id]?.kind === 'group' && !model.elements[id]?.parentId).length === 1) {
-    const { nestedCompositionLayout } = await import('./nestedComposition');
-    const nested = await nestedCompositionLayout(directed, sizes, direction, origin, runElk);
-    if (nested) return nested;
-  }
-  if (model.order.filter(id=>model.elements[id]?.kind==='group'&&!model.elements[id]?.parentId).length>=2) {
-    const {groupCompositionLayout}=await import('./groupComposition');
-    const grouped=groupCompositionLayout(directed,sizes,origin);
-    if(grouped)return grouped;
+  if (model.order.some(id => model.elements[id]?.kind === 'group' && !model.elements[id]?.parentId)) {
+    const { layoutGroupedComposition } = await import('./nestedComposition');
+    const grouped = await layoutGroupedComposition(directed, sizes, direction, origin, runElk);
+    if (grouped) return grouped;
   }
   const {compositionLayout}=await import('./composition');
   const composed = compositionLayout(directed, sizes, origin);
@@ -113,7 +108,7 @@ export async function autoLayout(
     if (el) children.set(el.parentId, [...(children.get(el.parentId) ?? []), id]);
   }
   // ELK lays out visual boxes (icon + caption); we store the node box, so remember the offset.
-  const offsets = new Map<ID, { dx: number; dy: number }>();
+  const offsets = new Map<ID, { dx: number; dy: number; w: number; h: number }>();
   const build = (id: ID): ElkNode => {
     const el = model.elements[id]!;
     const kids = children.get(id) ?? [];
@@ -122,7 +117,7 @@ export async function autoLayout(
     }
     const size = own(sizes, id) ?? defaultSize(el);
     const box = visualBox(el, { x: 0, y: 0, w: size.w, h: size.h });
-    offsets.set(id, { dx: -box.x, dy: -box.y });
+    offsets.set(id, { dx: -box.x, dy: -box.y, ...size });
     return { id: toElk(id), width: box.w, height: box.h };
   };
   const graph: ElkNode = {
@@ -144,14 +139,14 @@ export async function autoLayout(
       })),
   };
   const result = await runElk(graph);
-  const out: Record<ID, { x: number; y: number }> = {};
+  const out: Record<ID, NodeBox> = {};
   const walk = (node: ElkNode, ox: number, oy: number) => {
     for (const child of node.children ?? []) {
       const x = ox + (child.x ?? 0);
       const y = oy + (child.y ?? 0);
       const id = fromElk(child.id);
       const offset = offsets.get(id);
-      if (offset) out[id] = { x: Math.round(x + offset.dx), y: Math.round(y + offset.dy) };
+      if (offset) out[id] = { x: Math.round(x + offset.dx), y: Math.round(y + offset.dy), w: offset.w, h: offset.h };
       walk(child, x, y);
     }
   };

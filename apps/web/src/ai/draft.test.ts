@@ -109,3 +109,27 @@ it('keeps other diagram areas stationary when the AI adds a component inside one
   expect((runLayout.mock.calls[0] as unknown as [import('@strukt/core').DiagramModel])[0].elements[frames[1]!]).toBeUndefined();
   expect(made.draft.layout.nodes[frames[1]!]).toEqual(positions.nodes[frames[1]!]);
 });
+
+it('reflows existing positions when the AI changes only the reading direction', async () => {
+  const { autoLayout } = await import('@strukt/layout');
+  const { computeRects } = await import('@strukt/core');
+  const { gitCompositionFixture } = await import('../../../../packages/layout/src/gitComposition.fixture');
+  const model = gitCompositionFixture();
+  const layout = { nodes: await autoLayout(model), edges: {} };
+  const made = await createDraft(model, layout, {
+    source: 'ai', summary: 'Horizontal', ops: [{ op: 'set_style', set: { direction: 'right' } }],
+  }, { router: orthogonalRouter });
+  if (!made.ok) throw Error(made.error);
+  expect(made.draft.autoLayout).toBe(true);
+  const rects = computeRects(made.draft.next, made.draft.layout);
+  expect(rects.Working!.x).toBeLessThan(rects.Index!.x);
+  expect(rects.Blob!.x).toBeLessThan(rects.Tree!.x);
+});
+
+it('preserves manual positions for a color-only AI edit', async () => {
+  const runLayout = vi.fn();
+  const made = await createDraft(model, layout, {source:'ai',summary:'Cor',ops:[{op:'set_style',set:{colorMode:'bold'}}]}, {runLayout,router:orthogonalRouter});
+  if (!made.ok) throw Error(made.error);
+  expect(runLayout).not.toHaveBeenCalled();
+  expect(made.draft.layout.nodes).toEqual(layout.nodes);
+});

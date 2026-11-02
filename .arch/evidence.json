@@ -38,6 +38,14 @@
         "line": 127,
         "path": "packages/core/src/model.ts",
         "snippet": "84136d69"
+      },
+      {
+        "contains": "const nested = new Map",
+        "path": "packages/layout/src/nestedComposition.ts"
+      },
+      {
+        "contains": "Lay out each boundary",
+        "path": "packages/layout/src/nestedComposition.ts"
       }
     ],
     "Extension": [
@@ -206,6 +214,18 @@
       {
         "contains": "name: 'One workspace for now'",
         "path": "apps/web/e2e/publicPreview.spec.ts"
+      },
+      {
+        "contains": "void compose(direction)",
+        "path": "apps/web/src/panels/DiagramStyleMenu.tsx"
+      },
+      {
+        "contains": "const directionChanged",
+        "path": "apps/web/src/ai/draft.ts"
+      },
+      {
+        "contains": "composes nested Git groups",
+        "path": "apps/web/src/actions/layout.test.ts"
       }
     ],
     "Workspace": [

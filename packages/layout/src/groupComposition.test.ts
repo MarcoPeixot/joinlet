@@ -40,7 +40,7 @@ describe('group composition', () => {
     expect(rects.Borda!.x+rects.Borda!.w).toBeLessThan(rects['Serviços']!.x);
     expect(rects['Serviços']!.x+rects['Serviços']!.w).toBeLessThan(rects.Dados!.x);
     expect(nodes['Load Balancer']!.y).toBeLessThan(nodes['API Gateway']!.y);
-    expect(nodes.Checkout!.y).toBeLessThan(nodes.Pagamentos!.y);
+    expect(nodes.Checkout!.x).toBeLessThan(nodes.Pagamentos!.x);
     expect(nodes.Kafka!.y).toBeGreaterThan(rects['Serviços']!.y+rects['Serviços']!.h+50);
     expect(result.model.edges).toEqual(model.edges);
     expect(result.model.order).toEqual(model.order);

@@ -7,6 +7,7 @@ import { Button } from '../ui/Button';
 import { useDiagram } from '../state/appStore';
 import { FieldGroup, Segmented } from '../ui/controls';
 import { IconButton } from '../ui/IconButton';
+import type { Direction } from '@strukt/core';
 import { Keys } from '../ui/Kbd';
 import { Popover } from '../ui/Popover';
 import { colorModes, styleModes, typefaces } from './styleOptions';
@@ -20,17 +21,19 @@ function DiagramStyleCard() {
   const model = useDiagram((s) => s.model);
   const { style } = model;
   const [composing, setComposing] = useState(false);
+  const compose = async (direction?: Direction) => {
+    if (composing) return;
+    setComposing(true);
+    try { await composeArchitecture(direction); } finally { setComposing(false); }
+  };
   const groups = model.order.filter((id) => model.elements[id]?.kind === 'group').length;
   return (
     <div className="flex w-[300px] flex-col">
       <div className="flex flex-col gap-3.5 p-3.5">
         <FieldGroup label={uiText("Orientação da composição")}>
-          <Segmented value={style.direction === 'down' || style.direction === 'up' ? 'down' : 'right'} options={orientations} onChange={(direction) => setDiagramStyle({ direction })} />
+          <Segmented value={style.direction === 'down' || style.direction === 'up' ? 'down' : 'right'} options={orientations} onChange={(direction) => { void compose(direction); }} />
         </FieldGroup>
-        <Button disabled={composing} aria-busy={composing} icon={composing ? <LoaderCircle size={14} className="animate-spin" /> : undefined} onClick={async () => {
-          setComposing(true);
-          try { await composeArchitecture(); } finally { setComposing(false); }
-        }}>{composing ? uiText("Compondo…") : uiText("Compor arquitetura")}</Button>
+        <Button disabled={composing} aria-busy={composing} icon={composing ? <LoaderCircle size={14} className="animate-spin" /> : undefined} onClick={() => { void compose(); }}>{composing ? uiText("Compondo…") : uiText("Compor arquitetura")}</Button>
         <FieldGroup label={uiText("Cores")}>
           <Segmented value={style.colorMode} options={colorModes} onChange={(colorMode) => setDiagramStyle({ colorMode })} />
         </FieldGroup>

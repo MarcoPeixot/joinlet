@@ -1,4 +1,5 @@
-import { computeRects, emptyLayout, unionRect } from '@strukt/core';
+import { gitCompositionFixture } from '../../../../packages/layout/src/gitComposition.fixture';
+import { computeRects, emptyLayout, intersects, unionRect } from '@strukt/core';
 import { parseDiagramJson } from '@strukt/json';
 import type { DiagramModel } from '@strukt/core';
 import { describe, expect, it } from 'vitest';
@@ -102,3 +103,24 @@ describe('reorganize', () => {
     expect(diagramStore.getState().past).toHaveLength(past);
   });
 });
+
+for (const direction of ['right', 'down'] as const) {
+  it(`composes nested Git groups ${direction} without overlaps after switching direction`, async () => {
+    const model = gitCompositionFixture();
+    diagramStore.getState().load({model, layout: emptyLayout()});
+    await composeArchitecture('right');
+    await composeArchitecture(direction);
+    const state = diagramStore.getState(), rects = computeRects(state.model, state.layout);
+    const axis = direction === 'right' ? 'x' : 'y';
+    expect(rects.Working![axis]).toBeLessThan(rects.Index![axis]);
+    expect(rects.Blob![axis]).toBeLessThan(rects.Tree![axis]);
+    expect(rects.Tree![axis]).toBeLessThan(rects.Commit![axis]);
+    if (direction === 'right') expect(rects.Client!.x + rects.Client!.w).toBeLessThan(rects.Remote!.x);
+    for (const a of model.order) for (const b of model.order) {
+      if (a !== b && model.elements[a]!.parentId === model.elements[b]!.parentId) {
+        expect(intersects(rects[a]!, rects[b]!), `${a}/${b}`).toBe(false);
+      }
+    }
+    expect(state.model.edges).toEqual(model.edges);
+  });
+}
