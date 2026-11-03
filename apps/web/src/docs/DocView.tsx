@@ -1,3 +1,4 @@
+import { matchesCollaborationSession } from '../workspace/collaborativeSource';
 import { useCitationResolver } from '../workspace/useCitationResolver';
 import { DiagramReferences } from '../workspace/DiagramReferences';
 import { editorLanguage } from '../i18n/codemirror';
@@ -141,12 +142,11 @@ export function DocView({ slug, active = true, heading, actions, activate }: { s
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
   const selectionRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const source = useWorkspace((s) => s.source?.label);
+  const source = useWorkspace((s) => s.source);
   const sharedRef = useRef<CollaborationClient | null>(null);
   const [status, setStatus] = useState<CollaborationStatus | null>(null);
   const epoch = useCollaborationEpoch();
-  const sharedSource = collaborationSession()?.repo;
-  const isShared = !!sharedSource && !!source?.includes(sharedSource);
+  const isShared = matchesCollaborationSession(source?.label, collaborationSession());
   const [ready, setReady] = useState(false);
   const live = useRef(new Compartment()).current;
   // `own()`, not `docs[slug]`: a doc named "constructor" (a valid slug, only `__proto__` is refused)
@@ -170,7 +170,7 @@ export function DocView({ slug, active = true, heading, actions, activate }: { s
 
   useEffect(() => {
     const session = collaborationSession();
-    const shared = session && source?.includes(session.repo) ? collaborationClient(session, `doc:${slug}`) : null;
+    const shared = session && matchesCollaborationSession(source?.label, session) ? collaborationClient(session, `doc:${slug}`) : null;
     sharedRef.current = shared;
     setReady(false);
     setStatus(shared?.status ?? null);

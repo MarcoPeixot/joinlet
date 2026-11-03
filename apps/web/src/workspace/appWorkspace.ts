@@ -4,13 +4,14 @@ import { aiStore } from '../ai/session';
 import { flushCodeEdits, hasPendingCodeEdits, hasUnappliedCodeEdits } from '../code/registry';
 import { diagramStore } from '../state/appStore';
 import { showToast } from '../ui/uiStore';
+import { isCollaborativeSource } from './collaborativeSource';
 import { createExternalWatcher } from './external';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
 
 export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence });
-const liveSource = () => /^(GitHub:|Rede local:|Local network:)/.test(workspace.store.getState().source?.label ?? '');
+const liveSource = () => isCollaborativeSource(workspace.store.getState().source?.label);
 
 // Typing in the Código panel belongs to the diagram it was typed in: commit it before anything switches.
 workspace.onBeforeSwitch(async () => {

@@ -125,7 +125,7 @@
     "Web": [
       {
         "contains": "export interface Workspace",
-        "line": 28,
+        "line": 29,
         "path": "apps/web/src/workspace/workspace.ts",
         "snippet": "14ff4c74"
       },
@@ -226,6 +226,18 @@
       {
         "contains": "composes nested Git groups",
         "path": "apps/web/src/actions/layout.test.ts"
+      },
+      {
+        "contains": "export function isCollaborativeSource",
+        "path": "apps/web/src/workspace/collaborativeSource.ts"
+      },
+      {
+        "contains": "keeps an in-flight Cloud chat edit valid",
+        "path": "apps/web/src/chat/edit.test.ts"
+      },
+      {
+        "contains": "Cloud collaboration keeps an icon response valid",
+        "path": "apps/web/e2e/hosted.spec.ts"
       }
     ],
     "Workspace": [

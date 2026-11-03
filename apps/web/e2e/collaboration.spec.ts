@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 import { startCollabHost } from './support/collabHost';
 import type { CollabHost } from './support/collabHost';
 
@@ -15,6 +15,12 @@ test.beforeEach(async () => {
 });
 test.afterEach(async () => { await host?.dispose(); });
 
+// Custom contexts do not inherit Playwright's configured Portuguese storage state.
+async function portugueseContext(browser: Browser) {
+  const context = await browser.newContext();
+  await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+  return context;
+}
 const invite = () => host.invite;
 const nodes = (page: Page) => page.locator('.react-flow__node');
 async function rename(page: Page, id: string, to: string) {
@@ -26,8 +32,8 @@ async function rename(page: Page, id: string, to: string) {
 }
 
 test('two guests coedit Markdown and see diagram changes', async ({ browser }) => {
-  const first = await browser.newContext();
-  const second = await browser.newContext();
+  const first = await portugueseContext(browser);
+  const second = await portugueseContext(browser);
   const a = await first.newPage();
   const b = await second.newPage();
   await Promise.all([a.goto(invite()), b.goto(invite())]);
@@ -85,7 +91,7 @@ const editable = (page: Page) => expect(page.getByRole('button', { name: 'Adicio
 
 for (const delay of [0, 1000]) test(`two guests converge on add, rename and delete (bridge chunk delayed ${delay} ms)`, async ({ browser }) => {
   test.setTimeout(45_000);
-  const [first, second] = [await browser.newContext(), await browser.newContext()];
+  const [first, second] = [await portugueseContext(browser), await portugueseContext(browser)];
   const [a, b] = [await first.newPage(), await second.newPage()];
   // A's collaboration bridge arrives late: until it syncs the room, A's diagram must stay locked (an edit made
   // before would be saved around the room and reverted by it).
@@ -124,7 +130,7 @@ for (const delay of [0, 1000]) test(`two guests converge on add, rename and dele
 
 test('a 1.2 MB paste gets an error toast and the session keeps working without a reconnect storm', async ({ browser }) => {
   test.setTimeout(45_000);
-  const context = await browser.newContext();
+  const context = await portugueseContext(browser);
   const page = await context.newPage();
   let sockets = 0;
   page.on('websocket', () => sockets++);
@@ -146,7 +152,7 @@ test('a 1.2 MB paste gets an error toast and the session keeps working without a
   await fresh.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' ok');
-  const other = await (await browser.newContext()).newPage();
+  const other = await (await portugueseContext(browser)).newPage();
   await other.goto(invite());
   await other.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notas' }).click();
   await expect(other.getByLabel('Editor do documento').locator('.cm-content')).toContainText('Olá ok');
@@ -156,7 +162,7 @@ test('a 1.2 MB paste gets an error toast and the session keeps working without a
 });
 
 test('the browser reads the host closing a room it does not have (4404), unlike a refused upgrade (1006)', async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await portugueseContext(browser);
   const page = await context.newPage();
   await page.goto(invite());
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
@@ -170,8 +176,8 @@ test('the browser reads the host closing a room it does not have (4404), unlike 
 });
 
 test('the read-only link shows the live workspace but changes nothing', async ({ browser }) => {
-  const owner = await (await browser.newContext()).newPage();
-  const viewer = await (await browser.newContext()).newPage();
+  const owner = await (await portugueseContext(browser)).newPage();
+  const viewer = await (await portugueseContext(browser)).newPage();
   await Promise.all([owner.goto(invite()), viewer.goto(host.viewInvite)]);
   const sidebarOwner = owner.getByRole('navigation', { name: 'Workspace' });
   const sidebarViewer = viewer.getByRole('navigation', { name: 'Workspace' });
@@ -188,7 +194,7 @@ test('the read-only link shows the live workspace but changes nothing', async ({
   await expect(viewer.getByRole('button', { name: 'Adicionar nó (N)' })).toBeDisabled();
   await owner.getByRole('button', { name: 'Adicionar nó (N)' }).click();
   await expect(nodes(viewer)).toHaveCount(4);
-  await viewer.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+  await viewer.locator('.react-flow__pane').click({ position: { x: 200, y: 200 } });
   await viewer.keyboard.press('n');
   await expect(nodes(viewer)).toHaveCount(4);
   await expect(nodes(owner)).toHaveCount(4);
