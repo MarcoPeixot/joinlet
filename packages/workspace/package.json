@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./access-context": "./src/accessContext.ts",
+    "./password-policy": "./src/passwordPolicy.ts",
     "./context-storage": "./src/contextStorage.ts",
     "./context": "./src/context.ts",
     "./fs": "./src/fs.ts",
@@ -15,18 +16,31 @@
     "./sync": "./src/sync.ts",
     "./collaboration": "./src/collaborationEntry.ts",
     "./collaboration-sqlite": "./src/collaborationSqlite.ts",
-    "./specialist": "./src/specialistTemplates.ts"
+    "./specialist": "./src/specialistTemplates.ts",
+    "./repository": "./src/repository/engine.ts",
+    "./repository-contracts": "./src/repository/contracts.ts",
+    "./repository-technologies": "./src/repository/technologies.ts",
+    "./repository-reader": "./src/repository/reader.ts",
+    "./repository-transaction": "./src/repository/transaction.ts",
+    "./repository-cache": "./src/repository/cache.ts",
+    "./repository-agents": "./src/repository/agentInstructions.ts",
+    "./repository-guidance": "./src/repository/guidance.ts",
+    "./repository-source-access": "./src/repository/sourceAccess.ts"
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test:performance": "JOINLET_PERFORMANCE_TESTS=1 vitest run src/evidence.test.ts --maxWorkers 1 --no-file-parallelism --testTimeout 20000"
   },
   "dependencies": {
     "@strukt/core": "workspace:*",
     "@strukt/dsl": "workspace:*",
     "@strukt/json": "workspace:*",
+    "@strukt/layout": "workspace:*",
     "fflate": "^0.8.3",
-    "yjs": "^13.6.32"
+    "ignore": "7.0.5",
+    "yjs": "^13.6.32",
+    "web-tree-sitter": "0.25.10"
   },
   "devDependencies": {
     "@types/bun": "^1.2.0",

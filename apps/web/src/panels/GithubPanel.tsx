@@ -1,3 +1,6 @@
+import { RepositoryConnection } from './RepositoryConnection';
+import { isBrowserGuest } from '../settings/publicAccess';
+import { GuestCloudPrompt } from '../auth/GuestCloudPrompt';
 import {collaborationSession} from '../workspace/boot';
 import { uiText } from '../i18n';
 import { Check, GitBranch, GitCompareArrows, GitPullRequest, LoaderCircle, RefreshCw } from 'lucide-react';
@@ -54,10 +57,15 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: Rea
 /** The GitHub panel: what changed in `.arch/`, the semantic diff and the publish (branch + PR) flow. */
 export function GithubPanel() {
   const session = collaborationSession();
+  if (isBrowserGuest()) return <SidePanel label="GitHub">
+    <PanelHeader icon={<GitBranch size={14} />} title={uiText('Repositório e sincronização')} onClose={closeGithub} />
+    <div className="p-3"><GuestCloudPrompt /></div>
+  </SidePanel>;
   if (!session || session.mode === 'lan') return <GithubPanelBody />;
   return <SidePanel label="GitHub">
     <PanelHeader icon={<GitPullRequest size={14} />} title="GitHub" onClose={closeGithub} />
     <section className="min-h-0 flex-1 overflow-y-auto p-4 text-body">
+      {session.mode === 'cloud' && <RepositoryConnection cloud />}
       <RemoteGithubControls session={session} />
     </section>
   </SidePanel>;
@@ -139,6 +147,7 @@ function GithubPanelBody() {
         )}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-body">
+        <RepositoryConnection />
         <Stepper authConnected={authReady} repoReady={Boolean(repo)} />
         <GithubConnection localGhReady={Boolean(repo?.ghReady)} onAuthChange={(connected, configured) => { setAuthConnected(connected); setAuthConfigured(configured); }} />
 

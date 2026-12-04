@@ -26,7 +26,7 @@ describe('joinlet init', () => {
     expect(await readFile(join(dir, '.arch', 'context', 'ARCHITECTURE.md'), 'utf8')).toContain('Acme');
 
     const second = capture();
-    expect(await run(['init', '--dir', dir, '--json'], second.io)).toBe(0);
+    expect(await run(['init', '--dir', dir, '--empty', '--json'], second.io)).toBe(0);
     expect(JSON.parse(second.out.join(''))).toMatchObject({ ok: true, initialized: false });
   });
 });

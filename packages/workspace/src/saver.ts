@@ -104,11 +104,15 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       }
     }
     batch.sort((a, b) => a.rank - b.rank);
-    if (adapter.writeBatch && !failed) {
+    if (adapter.batch || adapter.writeBatch) {
+      if (failed) for (const { path, content } of batch) requeue(path, content);
+      const writeBatch = adapter.batch
+        ? (items: typeof batch) => adapter.batch!(items.map(({ path, text }) => ({ path, text, expected: known.get(path) ?? null })))
+        : (items: typeof batch) => adapter.writeBatch!(items.map(({ path, text }) => ({ path, text })));
       const pending = batch.filter(({ path, text }) => text === null || known.get(path) !== text);
-      if (pending.length) {
+      if (!failed && pending.length) {
         try {
-          await adapter.writeBatch(pending.map(({ path, text }) => ({ path, text })));
+          await writeBatch(pending);
           written = true;
           for (const { path, text } of pending) {
             if (text === null) known.delete(path);

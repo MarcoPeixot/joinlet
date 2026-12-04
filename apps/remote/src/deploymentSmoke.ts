@@ -101,9 +101,9 @@ try {
   assert.deepEqual((await list.json()).repos, ['org/alternate', 'org/project', 'org/unclaimed']);
   assert.equal((await selectWeb(web.repo, 'org/alternate', 'wrong')).status, 403);
   assert.equal((await selectWeb(web.repo, 'org/unknown')).status, 403);
-  assert.equal((await selectWeb(web.repo, 'org/unclaimed')).status, 403);
+  assert.equal((await selectWeb(web.repo, 'org/unclaimed')).status, 200);
   remote.auth.beta.claim(44, 'org/alternate');
-  assert.equal((await selectWeb(web.repo, 'org/alternate')).status, 200);
+  assert.equal((await selectWeb('org/unclaimed', 'org/alternate')).status, 200);
   assert.equal((await selectWeb(web.repo, 'org/project')).status, 409);
   assert.equal((await request('/api/remote/workspace?repo=org%2Fproject', { headers: webHeaders })).status, 409);
   assert.equal((await request('/api/github/review?repo=org%2Fproject', { headers: webHeaders })).status, 403);

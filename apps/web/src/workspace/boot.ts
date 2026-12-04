@@ -1,8 +1,9 @@
+import { journey } from '../onboarding/journey';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
 import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
-import { isBrowserPreview } from '../settings/publicAccess';
+import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
 import { systemMessage, uiText } from '../i18n';
 import {
@@ -13,7 +14,7 @@ import type { StorageAdapter, WorkspaceData } from '@strukt/workspace';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { downloadBlob } from '../export/png';
-import { flushCodeEdits } from '../code/registry';
+import { flushCodeEdits, hasPendingCodeEdits, hasUnappliedCodeEdits } from '../code/registry';
 import { exampleSnapshot } from '../samples/example';
 import { diagramStore } from '../state/appStore';
 import { clearSnapshot, loadSnapshot } from '../state/persist';
@@ -62,14 +63,14 @@ const reason = (err: unknown) => (err instanceof Error ? err.message : String(er
 
 /** Versions and the generated context sit next to the workspace files: zips and folder copies carry them too. */
 function extraFiles(from: StorageAdapter): Promise<Record<string, string>> {
-  return readFiles(from, (path) => path.startsWith(`${VERSIONS_DIR}/`) || path.startsWith(`${CONTEXT_DIR}/`) || parseCommentsPath(path) !== null);
+  return readFiles(from, (path) => ['repository.json', 'repository-state.json', 'sources.json', 'sync.json'].includes(path) || path.startsWith(`${VERSIONS_DIR}/`) || path.startsWith(`${CONTEXT_DIR}/`) || parseCommentsPath(path) !== null);
 }
 
 /** Opens `next` and returns its load warnings; the caller shows them with `announce`. */
 export async function openWith(next: StorageAdapter, init: () => WorkspaceData, nextFolder: DirHandleLike | null = null): Promise<string[]> {
   const warnings = await workspace.open(next, init, { requireSaved: true });
   if (adapter && adapter !== next && sharedSession) (await import('./collaboration')).closeCollaborationClients();
-  if (adapter !== next) setManifestSync(null);
+  if (adapter !== next) { setManifestSync(null); (await import('./repositoryEvents')).stopFollowingRepository(); }
   if (!next.label.startsWith('GitHub:') && !next.label.startsWith(uiText("Rede local:")) && next.label !== 'Joinlet Cloud') sharedSession = null;
   adapter = next;
   folder = nextFolder;
@@ -143,7 +144,7 @@ async function openBrowser(): Promise<void> {
     announce([uiText("O navegador bloqueou o armazenamento local: as mudanças desta sessão não serão salvas.")], warnings);
     return;
   }
-  announce(isBrowserPreview() ? [uiText("Este workspace fica salvo apenas neste navegador. Exporte um ZIP para manter uma cópia.")] : [], await openWith(idb, init));
+  announce(isBrowserPreview() || isBrowserGuest() ? [uiText("Este workspace fica salvo apenas neste navegador. Exporte um ZIP para manter uma cópia.")] : [], await openWith(idb, init));
   await rememberOpened({ kind: 'browser', namespace: null }, LEGACY_WORKSPACE);
   if (migrated) clearSnapshot();
 }
@@ -172,13 +173,67 @@ async function openFolder(handle: DirHandleLike, init: () => WorkspaceData, done
   await rememberOpened({ kind: 'folder', handle }, projectId);
 }
 
+/**
+ * Dev only (`?mock`, `?mock=<slug>` opens that diagram, `?mock=reset` starts over): ready diagrams for UI work, saved
+ * like any workspace in this browser, in their own space (never listed with the visitor's projects).
+ */
+async function openMock(slug: string): Promise<void> {
+  const { mockWorkspace } = await import('../samples/mock');
+  folder = null;
+  const storage = createIdbAdapter('joinlet-dev-mock');
+  if (slug === 'reset') for (const path of await storage.list()) await storage.remove(path);
+  await openWith(storage, mockWorkspace);
+  const diagrams = workspace.store.getState().data?.diagrams;
+  if (slug && diagrams && Object.hasOwn(diagrams, slug)) {
+    await workspace.openDiagram(slug);
+    requestFit();
+  }
+}
+
+export async function signInToCloud(): Promise<void> {
+  await flushCodeEdits();
+  await workspace.flush();
+  const url = new URL(location.href);
+  url.searchParams.set('account', 'login');
+  url.searchParams.delete('workspace');
+  location.assign(url.href);
+}
+
+export function continueWithoutAccount(): void {
+  const url = new URL(location.href);
+  url.searchParams.set('account', 'local');
+  url.searchParams.delete('workspace');
+  location.assign(url.href);
+}
+
+async function openBrowserGuest(): Promise<void> {
+  setBrowserGuest(true);
+  catalogStore.setState({ cloud: false });
+  acceptAccessPlan({ plan: { id: 'free-beta' }, accountPlan: { id: 'free-beta' } });
+  let catalog = null;
+  try { catalog = await loadCatalog(); }
+  catch (error) {
+    catalogStore.setState({ available: false });
+    if (reason(error).includes(uiText("lista de projetos está inválida"))) throw error;
+  }
+  const active = catalog?.entries.find(entry => entry.id === catalog.activeId && entry.location.kind === 'browser');
+  if (active) await openRegisteredWorkspace(active.id);
+  else await openBrowser();
+}
+
 /** Picks the storage remembered from the last session (spec §9: folder via File System Access, else IndexedDB). */
 export async function bootWorkspace(): Promise<void> {
+  setBrowserGuest(false);
   const preview = isBrowserPreview();
   const hosted = globalThis.document?.querySelector('meta[name="strukt-mode"]')?.getAttribute('content') === 'remote';
+  const optional = hosted && allowsOptionalLogin();
+  const query = new URLSearchParams(location.search);
   try {
+    if (import.meta.env.DEV && query.has('mock')) return await openMock(query.get('mock') ?? '');
+    if (optional && query.get('account') === 'local') return await openBrowserGuest();
     const remote = preview ? null : await remoteSession();
     if (remote?.kind === 'login') {
+      if (optional && query.get('account') !== 'login' && !query.has('workspace')) return await openBrowserGuest();
       bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: remote.mcpUrl } });
       return;
     }
@@ -187,12 +242,14 @@ export async function bootWorkspace(): Promise<void> {
       return;
     }
     if (remote?.kind === 'ready') {
+      if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       await loadAccessPlan('/api/remote/plan');
       // The shared diagram stays locked until the bridge mounts: fetch its chunk while the workspace loads.
       void import('../app/CollaborationBridge').catch(() => {});
       const conflicts = await initializeRemote(remote.session);
       folder = null;
       sharedSession = remote.session;
+      catalogStore.setState({cloud:remote.session.mode==='cloud'&&remote.session.owner===true});
       // The invite may be revoked or expire while this tab is open: the workspace turns read-only and says why.
       setAccessEndedHandler((message) => {
         enforceViewOnly(diagramStore);
@@ -206,6 +263,7 @@ export async function bootWorkspace(): Promise<void> {
       // The list of items is one file every guest writes: keep this sidebar in step with the others'.
       setManifestSync(createManifestSync(remoteAdapter, { apply: (update) => workspace.applyRemoteManifest(update), say: showToast }));
       announce([remote.session.mode === 'cloud' ? uiText('Workspace salvo no Joinlet Cloud.') : remote.session.mode === 'lan' ? uiText("Workspace compartilhado na rede local.") : uiText("Workspace conectado ao GitHub: {0}.", [remote.session.repo]), ...(conflicts.length ? [uiText("Confira a configuração MCP existente: {0}.", [conflicts.join(', ')])] : [])], warnings);
+      if(catalogStore.getState().cloud)await loadCatalog().catch(error=>catalogStore.setState({error:reason(error),available:false}));
       return;
     }
     if (hosted) {
@@ -213,6 +271,17 @@ export async function bootWorkspace(): Promise<void> {
     }
     if (preview) acceptAccessPlan({ plan: { id: 'free-beta' }, accountPlan: { id: 'free-beta' } });
     else await loadAccessPlan('/api/plan', false, SELF_HOSTED_PLAN);
+    const requestedConnection = new URLSearchParams(location.search).get('connection');
+    if(requestedConnection) {
+      for(let attempt=0;attempt<240;attempt++) {
+        const response=await fetch(`/api/repositories/${encodeURIComponent(requestedConnection)}`);
+        if(!response.ok) break;
+        const status=await response.json() as {root?:string;persistedRevision?:string;phase:string;error?:string};
+        if(status.persistedRevision&&status.root) { await fetch(`/api/repositories/${encodeURIComponent(requestedConnection)}/open`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'}); await openConnectedRepositoryNow(status.root); return; }
+        if(status.phase==='error'||status.phase==='conflict')throw Error(status.error??'Repository initialization failed.');
+        await new Promise(done=>setTimeout(done,500));
+      }
+    }
     let catalog = null;
     try { catalog = await loadCatalog(); }
     catch (error) {
@@ -267,6 +336,9 @@ export function connectRepository(dir: string, options: { allowInitialize?: bool
 }
 
 export async function connectRepositoryNow(dir: string, options: { allowInitialize?: boolean; projectId?: string; quiet?: boolean } = {}): Promise<{ changed: string[]; conflicts: string[]; initialized: boolean }> {
+  const native=await fetch('/api/repositories/open',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dir})}).catch(()=>null);
+  if(native?.ok) { const result=await native.json() as {root:string}; await openConnectedRepositoryNow(result.root,options.projectId); return {changed:[],conflicts:[],initialized:false}; }
+  if(native && native.headers.get('content-type')?.includes('application/json') && ![404,503].includes(native.status)) {const result=await native.json().catch(()=>({}));throw Error(result.error??uiText("Falha ao acessar o repositório."));}
   const catalog = catalogStore.getState().catalog;
   const previous = catalog?.entries.find((entry) => entry.id === catalogStore.getState().activeId)?.location;
   const connect = async (files?: Record<string, string>) => {
@@ -430,17 +502,19 @@ workspace.store.subscribe((state, previous) => {
   if (!state.data || state.source !== previous.source || (state.data.manifest.name === previous.data?.manifest.name && state.data.manifest.logo === previous.data?.manifest.logo)) return;
   const activeId = catalogStore.getState().activeId;
   if (!activeId) return;
+  if(catalogStore.getState().cloud) {
+    void workspace.flush().then(()=>loadCatalog()).catch(()=>catalogStore.setState({error:uiText('O nome foi salvo no workspace, mas não foi atualizado na lista de projetos.')}));
+    return;
+  }
   void updateCatalog((catalog) => catalog ? { ...catalog, entries: catalog.entries.map((entry) => entry.id === activeId ? { ...entry, name: state.data!.manifest.name, logo: state.data!.manifest.logo } : entry) } : { version: 1, activeId: null, entries: [] })
     .catch(() => catalogStore.setState({ error: uiText("O nome foi salvo no workspace, mas não foi atualizado na lista de projetos.") }));
 });
 
 /** "Abrir pasta…": opens `<pasta>/.arch`, or copies the current workspace there when it has none. */
 export async function openFolderPicker(): Promise<void> {
-  if (!canPickFolder()) {
-    showToast(uiText("Este navegador não escreve direto na pasta. Conecte o repositório pelo painel GitHub informando o caminho."));
-    return;
-  }
   try {
+    if(await (await import('./openRepositoryFolder')).openRepositoryFolder())return;
+    if(!canPickFolder())throw Error(uiText('Execute joinlet connect no computador para escolher uma pasta.'));
     const handle = await pickFolder();
     if (!handle) return;
     await changeProject(async () => {
@@ -477,6 +551,7 @@ export async function retrySave(): Promise<void> {
 }
 
 export async function exportZip(): Promise<void> {
+  const captured=journey.token();
   try {
     const data = workspace.store.getState().data;
     if (!data) return;
@@ -484,6 +559,7 @@ export async function exportZip(): Promise<void> {
     const extra = adapter ? await extraFiles(adapter) : {};
     const { zipFiles } = await import('@strukt/workspace/zip'); // fflate loads on the first zip
     downloadBlob(new Blob([zipFiles({ ...extra, ...workspace.files() })], { type: 'application/zip' }), `${slugify(data.manifest.name)}.zip`);
+    journey.complete('backup',captured);
     trackAnalytics('export_generated', false, { format: 'zip' });
   } catch (err) {
     trackAnalytics('export_failed', false, { format: 'zip' });
@@ -546,19 +622,38 @@ export async function importZip(file: File): Promise<void> {
   }
 }
 
-/** Closing the tab loses something: writes still pending, or a memory workspace (nothing of it is ever saved). */
+/** Confirmed durable saves leave quietly; pending, failed, unapplied or volatile changes still need protection. */
 export function shouldWarnOnUnload(): boolean {
-  return workspace.hasUnsaved() || workspace.store.getState().source?.kind === 'memory';
+  const state = workspace.store.getState();
+  return state.source?.kind === 'memory' || state.save === 'error' || workspace.hasUnsaved() || hasPendingCodeEdits() || hasUnappliedCodeEdits();
 }
 
 export function guardUnsavedChanges(): void {
+  // Page lifecycle events cannot await asynchronous saves. Flush opportunistically, but never claim durability.
+  const flush = () => { void flushCodeEdits().then(() => workspace.flush()).catch(() => {}); };
   window.addEventListener('beforeunload', (event) => {
     if (!shouldWarnOnUnload()) return;
-    void workspace.flush();
+    flush();
     event.preventDefault();
-    event.returnValue = ''; // Safari still needs it for the prompt
+    event.returnValue = ''; // Safari also requires returnValue for its native confirmation.
   });
+  window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') void workspace.flush();
+    if (document.visibilityState === 'hidden') flush();
   });
+}
+
+/** Opens an initialized repository, including folders without Git, without importing browser content. */
+export function openConnectedRepository(root: string): Promise<void> {
+  return changeProject(() => openConnectedRepositoryNow(root));
+}
+async function openConnectedRepositoryNow(root: string, projectId?: string): Promise<void> {
+  const warnings = await openWith(createRepositoryAdapter(root), () => { throw new Error(uiText("O repositório não tem um workspace do Joinlet.")); });
+  const catalog=catalogStore.getState().catalog;
+  const existing=catalog?.entries.find(entry=>entry.location.kind==='repository'&&entry.location.root===root);
+  await rememberOpened({ kind: 'repository', root },projectId??existing?.id);
+  await resetProjectContext(root);
+  void import('./repositoryEvents').then(m=>m.followRepository(root));
+  announce([uiText("Workspace conectado a {0}/.arch.", [root])], warnings);
+  catalogStore.setState({ open: false });
 }

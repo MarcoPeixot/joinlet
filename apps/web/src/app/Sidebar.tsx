@@ -1,14 +1,15 @@
 import { siteUrl } from '../ui/urls';
+import { isBrowserGuest } from '../settings/publicAccess';
+import { CloudSignIn } from '../auth/GuestCloudPrompt';
 import { openSettings } from '../settings/store';
 import { LanguagePicker } from '../i18n/LanguagePicker';
 import { uiText } from '../i18n';
 import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
-import { Settings2, Bot, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Pencil, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
+import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Pencil, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { m } from 'motion/react';
 import { useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { generateAgentContext } from '../context/session';
 import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
 import { Logo } from '../ui/Logo';
@@ -47,7 +48,7 @@ function BoardLink() {
   );
 }
 
-/** The workspace's name opens its menu: rename, agent context, storage and .zip. */
+/** The workspace's name opens its project list, settings, storage and exports. */
 function WorkspaceHeader() {
   const name = useWorkspace((s) => s.data?.manifest.name ?? '');
   const logo = useWorkspace((s) => s.data?.manifest.logo);
@@ -91,7 +92,7 @@ function WorkspaceHeader() {
           </button>
         }
       >
-        {!collaborationSession() && <>
+        {(!collaborationSession() || (collaborationSession()?.mode==='cloud'&&collaborationSession()?.owner)) && <>
           <MenuItem icon={<LayoutDashboard size={15} />} disabled={busy} onSelect={showProjects}>{uiText("Meus projetos")}</MenuItem>
           <MenuItem icon={<Plus size={15} />} disabled={busy || !available} onSelect={showCreateWorkspace}>{uiText("Novo workspace")}</MenuItem>
           <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
@@ -101,10 +102,10 @@ function WorkspaceHeader() {
           <MenuSeparator />
         </>}
         <MenuLabel>{"Workspace"}</MenuLabel>
+        {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
         {!isViewOnly() && <>
           <MenuItem icon={<Pencil size={14} />} onSelect={() => setEditing(true)}>{uiText("Renomear workspace")}</MenuItem>
-          <MenuItem icon={<Bot size={15} />} hint=".arch/context" onSelect={() => void generateAgentContext()}>{uiText("Gerar contexto para agentes")}</MenuItem>
         </>}
         <MenuSeparator />
         <MenuItem icon={<FolderOpen size={15} />} hint="<pasta>/.arch" onSelect={() => void openFolderPicker()}>{uiText("Abrir pasta…")}</MenuItem>
@@ -140,12 +141,13 @@ function WorkspaceHeader() {
 function StorageFooter() {
   const source = useWorkspace((s) => s.source);
   const Icon = source?.kind === 'folder' ? FolderOpen : source?.kind === 'memory' ? TriangleAlert : HardDrive;
-  return (
+  return (<>
+    {isBrowserGuest() && <div className="px-3 pb-2"><CloudSignIn /></div>}
     <div className="flex h-10 shrink-0 items-center gap-2 px-3.5 text-caption text-faint" title={uiText("Salvo em: {0}", [source?.label ?? ''])}>
       <Icon size={13} className={source?.kind === 'memory' ? 'text-danger' : ''} />
       <span className="min-w-0 flex-1 truncate">{source?.label}</span>
       <SaveIndicator />
-    </div>
+    </div></>
   );
 }
 
@@ -186,7 +188,7 @@ export function Sidebar({ divider }: { divider?: ReactNode }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [folderEditing, setFolderEditing] = useState<FolderEditing>(null);
   return (
-    <nav aria-label={"Workspace"} inert={!open || undefined} aria-hidden={!open || undefined} onKeyDown={walkRows} className="pointer-events-auto group/sidebar flex h-full w-full flex-col overflow-hidden bg-bg">
+    <nav data-tour="workspace" aria-label={"Workspace"} inert={!open || undefined} aria-hidden={!open || undefined} onKeyDown={walkRows} className="pointer-events-auto group/sidebar flex h-full w-full flex-col overflow-hidden bg-bg">
       <a href={siteUrl()} aria-label={uiText("Joinlet, início")} className="flex h-12 shrink-0 items-center gap-2.5 px-5 text-[20px] font-semibold tracking-[-0.06em] text-ink"><Logo size={22} />{"Joinlet"}</a>
       <div className="flex h-(--sk-header-height) shrink-0 items-center gap-1 px-3">
         <div className="min-w-0 flex-1"><WorkspaceHeader /></div>

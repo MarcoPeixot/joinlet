@@ -1,12 +1,13 @@
+import { GuestCloudPrompt } from '../auth/GuestCloudPrompt';
 import { useAccessPlan } from '../settings/accessPlan';
-import { isBrowserPreview } from '../settings/publicAccess';
+import { isBrowserGuest, isBrowserPreview } from '../settings/publicAccess';
 import { getLocale, systemMessage, uiText as baseUiText } from '../i18n';
 import { sdkText } from './sdkCopy';
 const uiText = (source: string, values?: readonly unknown[]) => {
   const translated = sdkText(source, values);
   return translated === source ? baseUiText(source, values) : translated;
 };
-import { ArrowLeft, ArrowUp, ArrowUpRight, Check, FolderOpen, GitPullRequest, HardDrive, LoaderCircle, Plus, Search } from 'lucide-react';
+import { ArrowLeft, ArrowUp, ArrowUpRight, Check, Cloud, FolderOpen, GitPullRequest, HardDrive, LoaderCircle, Plus, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { trackAnalytics } from '../analytics/client';
 import { Button } from '../ui/Button';
@@ -15,6 +16,7 @@ import { Logo } from '../ui/Logo';
 import { Modal } from '../ui/Modal';
 import { Toast } from '../ui/Toast';
 import { showToast } from '../ui/uiStore';
+import { openGithub } from '../github/session';
 import { workspace } from './appWorkspace';
 import { createBrowserWorkspace, openFolderPicker, openLocalProject, openRegisteredWorkspace, connectRepository } from './boot';
 import { catalogStore, locationLabel, showCreateWorkspace, useCatalog } from './catalog';
@@ -35,15 +37,18 @@ interface DirListing {
 }
 
 export function CreateWorkspaceDialog() {
+  const cloud = useCatalog(state=>state.cloud);
   const { accountPlan: plan } = useAccessPlan();
   const open = useCatalog((state) => state.creating);
   const count = useCatalog(state => state.catalog?.entries.length ?? 0);
   const full = plan.limits.workspaces !== null && count >= plan.limits.workspaces;
   const preview = isBrowserPreview();
   const previewFull = preview && full;
+  const guestFull = isBrowserGuest() && full;
+  const browserOnly = preview || cloud || isBrowserGuest();
   useEffect(() => { if (open && previewFull) trackAnalytics('workspace_limit_viewed'); }, [open, previewFull]);
   const busy = useCatalog((state) => state.busy);
-  const [target, setTarget] = useState<'local' | 'browser'>(preview ? 'browser' : 'local');
+  const [target, setTarget] = useState<'local' | 'browser'>(browserOnly ? 'browser' : 'local');
   const [name, setName] = useState('');
   const [dirPath, setDirPath] = useState('');
   const [picking, setPicking] = useState(false);
@@ -53,11 +58,11 @@ export function CreateWorkspaceDialog() {
 
   useEffect(() => {
     if (open) {
-      setTarget(preview ? 'browser' : 'local');
+      setTarget(browserOnly ? 'browser' : 'local');
       setError(null);
       setBrowsing(false);
     }
-  }, [open, preview]);
+  }, [open, browserOnly]);
 
   const close = () => {
     if (!busy && !picking) {
@@ -115,12 +120,12 @@ export function CreateWorkspaceDialog() {
 
   return (
     <Modal open={open} onClose={close} label={previewFull ? uiText("Um workspace por enquanto") : uiText("Novo workspace")} width={previewFull ? 440 : 520} icon={<Plus size={17} />} closeLabel={busy || picking ? null : uiText("Fechar")}>
-      {previewFull ? <div className="flex flex-col gap-5 p-5">
+      {guestFull ? <div className="p-5"><GuestCloudPrompt /><Button variant="ghost" onClick={close}>{uiText('Continuar no meu workspace')}</Button></div> : previewFull ? <div className="flex flex-col gap-5 p-5">
         <p className="text-body leading-relaxed text-muted">{uiText("Seu primeiro workspace está liberado sem conta e fica salvo neste navegador.")}</p>
         <p className="text-body leading-relaxed text-muted">{uiText("Login, cadastro e novos workspaces estão pausados. Continue editando e exportando seu workspace.")}</p>
         <Button variant="primary" onClick={close}>{uiText("Continuar no meu workspace")}</Button>
       </div> : <div className="flex flex-col gap-4 p-5">
-        {!preview && (
+        {!browserOnly && (
           <div className="grid grid-cols-2 gap-2" role="tablist" aria-label={uiText("Destino do projeto")}>
             <button
               type="button"
@@ -147,7 +152,7 @@ export function CreateWorkspaceDialog() {
           </div>
         )}
 
-        {target === 'local' && !preview ? (
+        {target === 'local' && !browserOnly ? (
           <form className="flex flex-col gap-4" onSubmit={(event) => {
             event.preventDefault();
             setError(null);
@@ -252,8 +257,8 @@ export function CreateWorkspaceDialog() {
               {error && <p id="workspace-create-error" role="alert" className="text-caption text-danger">{error}</p>}
             </div>
             <div className="flex items-start gap-2 rounded-control border border-line bg-panel-2/40 p-3 text-caption text-muted">
-              <HardDrive size={15} className="mt-0.5 shrink-0" />
-              <p>{uiText("Salvo neste navegador. Você pode conectar uma pasta ou repositório depois.")}</p>
+              {cloud ? <Cloud size={15} className="mt-0.5 shrink-0" /> : <HardDrive size={15} className="mt-0.5 shrink-0" />}
+              <p>{cloud ? uiText("Salvo no Joinlet Cloud. Você pode conectar uma pasta ou repositório depois.") : uiText("Salvo neste navegador. Você pode conectar uma pasta ou repositório depois.")}</p>
             </div>
             <div className="flex justify-end gap-2">
               <Button onClick={close} disabled={busy}>{uiText("Cancelar")}</Button>
@@ -267,6 +272,7 @@ export function CreateWorkspaceDialog() {
 }
 
 export function ProjectsView() {
+  const cloud = useCatalog(state=>state.cloud);
   const { accountPlan: plan } = useAccessPlan();
   const catalog = useCatalog((state) => state.catalog);
   const activeId = useCatalog((state) => state.activeId);
@@ -320,7 +326,7 @@ export function ProjectsView() {
             <h1 className="text-2xl font-semibold tracking-tight">{uiText("Meus projetos")}</h1>
             <p className="mt-2 text-body text-muted">{uiText("Uma arquitetura por workspace. Abra um projeto ou comece outro.")}</p>
           </div>
-          <Button variant="primary" disabled={busy || !available || (!isBrowserPreview() && plan.limits.workspaces !== null && entries.length >= plan.limits.workspaces)} icon={<Plus size={16} />} onClick={showCreateWorkspace}>{uiText("Novo workspace")}</Button>
+          <Button variant="primary" disabled={busy || !available || (!isBrowserPreview() && !isBrowserGuest() && plan.limits.workspaces !== null && entries.length >= plan.limits.workspaces)} icon={<Plus size={16} />} onClick={showCreateWorkspace}>{uiText("Novo workspace")}</Button>
         </div>
         <p className="text-caption text-muted">{plan.name} · {plan.limits.workspaces === null ? uiText('Sem limite') : uiText('{0} de {1} workspace próprio', [entries.length, plan.limits.workspaces])}. {uiText('Participar de workspaces compartilhados não consome essa cota.')}</p>
         <div className="flex flex-wrap items-center gap-3">
@@ -329,7 +335,7 @@ export function ProjectsView() {
             <input aria-label={uiText("Buscar projetos")} className={`${inputClass} h-10 w-full pl-10`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={uiText("Buscar projetos…")} />
           </div>
           <Button disabled={busy} icon={<FolderOpen size={15} />} onClick={() => void openFolderSmart().catch(report)}>{uiText("Abrir pasta")}</Button>
-          <Button disabled={busy} icon={<GitPullRequest size={15} />} onClick={() => setRepoOpen(true)}>{uiText("Conectar repositório")}</Button>
+          <Button disabled={busy} icon={<GitPullRequest size={15} />} onClick={() => {if(cloud){catalogStore.setState({open:false});openGithub();}else setRepoOpen(true);}}>{uiText("Conectar repositório")}</Button>
         </div>
         {error && <p role="alert" className="rounded-control border border-line bg-panel-2 p-4 text-body text-danger">{error}</p>}
         <section aria-label={uiText("Projetos")} className="min-w-0">
@@ -340,7 +346,7 @@ export function ProjectsView() {
           <div className="divide-y divide-line border-y border-line">
             {filtered.map((entry) => {
               const active = entry.id === activeId;
-              const Icon = entry.location.kind === 'browser' ? HardDrive : entry.location.kind === 'folder' ? FolderOpen : GitPullRequest;
+              const Icon = entry.location.kind === 'cloud' ? Cloud : entry.location.kind === 'browser' ? HardDrive : entry.location.kind === 'folder' ? FolderOpen : GitPullRequest;
               return <button key={entry.id} type="button" disabled={busy} aria-label={uiText("Abrir workspace {0}", [entry.name])} onClick={() => void openRegisteredWorkspace(entry.id).catch(report)} className="group flex w-full items-center gap-4 px-3 py-5 text-left transition-colors hover:bg-panel-2 disabled:opacity-50">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line bg-panel text-lg font-semibold text-accent">{entry.logo ? <img src={entry.logo} alt="" className="h-full w-full rounded-control object-contain" /> : entry.name.slice(0, 1).toLocaleUpperCase(getLocale())}</span>
                 <span className="min-w-0 flex-1">

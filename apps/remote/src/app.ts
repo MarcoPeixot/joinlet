@@ -1,3 +1,4 @@
+import { createRepositoryHub } from './repositoryHub';
 import { withAccessPlan, setRequestPlans } from '@strukt/workspace/access-context';
 import { BetaLimitError } from '@strukt/workspace';
 import express from 'express';
@@ -21,7 +22,7 @@ const html = (text: string) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;
 const cookie = (header: string | undefined, name: string) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
 
 export function createRemoteApp(options: RemoteAuthOptions) {
-  const hosting = webHosting(options.publicUrl, options.siteUrl, options.analyticsPath);
+  const hosting = webHosting(options.publicUrl, options.siteUrl, options.analyticsPath, options.optionalLogin);
   const auth = createRemoteAuth(options);
   const app = express();
   const dist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -39,6 +40,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   app.use(hosting.gate);
   app.use((_req, _res, next) => withAccessPlan(auth.accessPlan, next));
   app.set('trust proxy', options.trustProxyHops ?? 1);
+  app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use('/api/repository-connector', express.json({ limit: '22mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
@@ -62,6 +65,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     for (const path of paths) for (const listener of githubChangeListeners) listener(repo, path);
   };
   app.use(accountDirectory(auth, options.accountDirectoryToken));
+  const repositories = createRepositoryHub(options, auth, hosted);
+  hosted.onChanged(repositories.changed);
+  app.use(repositories.router);
   app.use(hosted.middleware);
 
   const issuerUrl = new URL(`${auth.publicUrl}/`);
@@ -312,5 +318,5 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     res.status(status).json({ error: status === 413 ? 'Request body is too large.' : status === 400 ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
   };
   app.use(errors);
-  return { app, auth, hosted, onGithubChanged, drain: () => { draining = true; } };
+  return { app, auth, hosted, repositories, onGithubChanged, drain: () => { draining = true; repositories.close(); } };
 }
