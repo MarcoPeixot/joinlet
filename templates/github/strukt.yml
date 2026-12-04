@@ -27,7 +27,7 @@ permissions:
 
 env:
   # Troque pelo repositório do Joinlet (ou pelo seu fork).
-  STRUKT_REPO: https://github.com/owner/strukt.git
+  STRUKT_REPO: https://github.com/MarcoPeixot/joinlet.git
   STRUKT_REF: main
 
 jobs:

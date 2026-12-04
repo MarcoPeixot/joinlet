@@ -20,6 +20,7 @@ import { SaveIndicator } from './SaveIndicator';
 import { toggleVersions } from '../versions/session';
 import { createItem, deleteItem, openItem, renameItem } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
+import { openProjectSdk } from '../workspace/sdkSession';
 import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicker, openRegisteredWorkspace } from '../workspace/boot';
 import { locationLabel, showCreateWorkspace, showProjects, useCatalog } from '../workspace/catalog';
 import { ITEM_ICONS, ITEM_LABELS } from '../workspace/labels';
@@ -108,6 +109,14 @@ function WorkspaceHeader() {
         <MenuSeparator />
         <MenuItem icon={<FolderOpen size={15} />} hint="<pasta>/.arch" onSelect={() => void openFolderPicker()}>{uiText("Abrir pasta…")}</MenuItem>
         <MenuItem icon={<GitPullRequest size={15} />} onSelect={openGithub}>{uiText("Conectar repositório…")}</MenuItem>
+        {!collaborationSession() && workspace.store.getState().source?.kind === 'folder' && workspace.store.getState().source?.label.startsWith('/') && (
+          <MenuItem icon={<Bot size={15} />} onSelect={() => {
+            const label = workspace.store.getState().source?.label ?? '';
+            const root = label.endsWith('/.arch') ? label.slice(0, -'/.arch'.length) : label;
+            const data = workspace.store.getState().data;
+            openProjectSdk({ root, name: data?.manifest.name ?? name, initialized: false, diagramCount: data?.manifest.diagrams.length ?? 0 });
+          }}>{uiText("Inicializar SDK / Mapear projeto…")}</MenuItem>
+        )}
         <MenuItem icon={<Download size={15} />} onSelect={() => void exportZip()}>{uiText("Exportar .zip")}</MenuItem>
         {!isViewOnly() && (
           <MenuItem icon={<Upload size={15} />} onSelect={() => fileInput.current?.click()}>{uiText("Importar .zip")}</MenuItem>

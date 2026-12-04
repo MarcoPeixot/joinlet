@@ -11,12 +11,8 @@ import {
 import { createPasswordAuth } from './passwordAuth';
 import { createHostedAi } from "./hostedAi";
 
-export const heldCookie = (header: string | undefined, name: string) =>
-  header
-    ?.split(";")
-    .map((p) => p.trim())
-    .find((p) => p.startsWith(`${name}=`))
-    ?.slice(name.length + 1);
+import { heldCookie } from './cookies';
+import { repositoryRoutes } from './repositoryRoutes';
 export function createHostedBackend(
   options: RemoteAuthOptions,
   auth: RemoteAuth,
@@ -70,7 +66,10 @@ export function createHostedBackend(
     if (!session) return null;
     if (session.repo) return null;
     const access = store.access(session);
-    access.valid = () => !!auth.webSession(token!);
+    access.valid = () => {
+      const current = auth.webSession(token!);
+      return !!current && !current.repo;
+    };
     return access;
   };
   const guard = (req: Request, access: { csrf: string }) => {
@@ -87,6 +86,7 @@ export function createHostedBackend(
     if (!req.is("application/json"))
       throw new HostedError(415, "Send JSON (Content-Type: application/json).");
   };
+  const repositories = repositoryRoutes(options, auth, guard, limit, () => accessChanged());
   const status = (access: HostedAccess) => ({
     active: true,
     hosted: true,
@@ -104,6 +104,7 @@ export function createHostedBackend(
   ) => {
     try {
       if (req.path.startsWith("/api/auth/")) return await passwordAuth(req, res, next);
+      if (req.path.startsWith("/api/github/")) return await repositories(req, res);
       if (req.path === "/auth/login" && req.method === "GET") {
         if (!options.githubClientId || !options.githubClientSecret) return res.status(503).json({ error: "GitHub sign-in is not enabled." });
         limit(req);
@@ -127,6 +128,7 @@ export function createHostedBackend(
             req.query.code,
             req.query.state,
             heldCookie(req.headers.cookie, "joinlet_oauth") ?? "",
+            heldCookie(req.headers.cookie, "joinlet_session"),
           )
           .catch(() => {
             throw new HostedError(
@@ -136,12 +138,7 @@ export function createHostedBackend(
           });
         res.clearCookie("joinlet_oauth", { path: "/" });
         res.clearCookie("joinlet_guest", { path: "/" });
-        if (session.browserToken)
-          res.cookie("strukt_session", session.browserToken, {
-            ...cookieOptions,
-            maxAge: 30 * 86400_000,
-          });
-        else res.clearCookie("strukt_session", { path: "/" });
+        res.clearCookie("strukt_session", { path: "/" });
         res.cookie("joinlet_session", session.token, {
           ...cookieOptions,
           maxAge: 30 * 86400_000,
@@ -193,8 +190,7 @@ export function createHostedBackend(
           ? { userId: access.userId, csrf: access.csrf }
           : null;
         if (!identity) {
-          const token = heldCookie(req.headers.cookie, "strukt_session"),
-            grant = token ? auth.browserGrant(token) : null;
+          const grant = auth.browserAccess(req.headers.cookie);
           if (grant) {
             const github = await auth.githubForGrant(grant);
             identity = { userId: github.userId, csrf: grant.csrf };

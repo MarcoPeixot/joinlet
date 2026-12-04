@@ -1,5 +1,6 @@
 import { identifyNavigation } from './navigation';
 import { uiText } from '../i18n';
+import { StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 
 export function createRepositoryAdapter(root: string): StorageAdapter {
@@ -8,7 +9,10 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
   async function response(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
     const result = await fetch(url, init);
     const data = await result.json() as Record<string, unknown>;
-    if (!result.ok) throw new Error(typeof data.error === 'string' ? data.error : uiText("Falha ao acessar o repositório."));
+    if (!result.ok) {
+      const message = typeof data.error === 'string' ? data.error : uiText("Falha ao acessar o repositório.");
+      throw result.status === 409 ? new StorageConflict(message) : new Error(message);
+    }
     return data;
   }
   const update = (body: Record<string, unknown>) => response('/api/workspace', {

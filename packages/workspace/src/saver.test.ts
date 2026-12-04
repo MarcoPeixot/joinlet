@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSaver } from './saver';
-import { createMemoryAdapter } from './storage';
+import { createMemoryAdapter, StorageConflict } from './storage';
 import type { StorageAdapter } from './storage';
 
 beforeEach(() => vi.useFakeTimers());
@@ -216,4 +216,42 @@ it('keeps persistence usable when a completion observer fails',async()=>{
   const adapter=createMemoryAdapter();const saver=createSaver(adapter,{onSettled:()=>{throw Error('observer failure');}});
   saver.schedule('a','first');await saver.flush();saver.schedule('a','second');await saver.flush();
   expect(adapter.files.get('a')).toBe('second');expect(saver.status).toBe('saved');
+});
+
+it('fails immediately on StorageConflict instead of blindly retrying stale writes', async () => {
+  const adapter = createMemoryAdapter();
+  const write = vi.fn(async () => { throw new StorageConflict('mudou no disco'); });
+  const saver = createSaver({ ...adapter, write }, { delay: 10, retries: 2, retryDelay: 50 });
+  saver.schedule('docs/a.md', 'novo');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(saver.status).toBe('error');
+  expect(saver.error).toContain('mudou no disco');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it('groups queued writes and removals into one writeBatch call when supported', async () => {
+  const adapter = createMemoryAdapter({ 'docs/old.md': 'x' });
+  const batches: { path: string; text: string | null }[][] = [];
+  const saver = createSaver({
+    ...adapter,
+    async writeBatch(entries) {
+      batches.push([...entries]);
+      for (const { path, text } of entries) {
+        if (text === null) adapter.files.delete(path);
+        else adapter.files.set(path, text);
+      }
+    },
+  });
+  saver.schedule('docs/old.md', null);
+  saver.schedule('strukt.json', '{}');
+  saver.schedule('docs/new.md', '# New');
+  await saver.flush();
+  expect(batches).toEqual([[
+    { path: 'docs/new.md', text: '# New' },
+    { path: 'strukt.json', text: '{}' },
+    { path: 'docs/old.md', text: null },
+  ]]);
+  expect(saver.status).toBe('saved');
 });

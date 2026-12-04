@@ -26,6 +26,7 @@ import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestP
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
 import { createRepositoryAdapter } from './repository';
+import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
@@ -314,6 +315,45 @@ export async function connectRepositoryNow(dir: string, options: { allowInitiali
   await rememberOpened({ kind: 'repository', root }, projectId);
   await resetProjectContext(root);
   return { changed: result.changed ?? [], conflicts: result.conflicts ?? [], initialized: result.initialized === true };
+}
+
+/**
+ * Initializes (if needed) and opens a local computer folder (git or non-git) via the local server,
+ * then automatically opens the Project SDK setup modal when `.arch/` was just initialized or has no diagrams.
+ */
+export function openLocalProject(dir: string, options: { name?: string; openSdk?: boolean } = {}): Promise<{ root: string; name: string; initialized: boolean; isGit: boolean; diagramCount: number }> {
+  return changeProject(async () => {
+    const response = await fetch('/api/project/init', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dir, ...(options.name?.trim() ? { name: options.name.trim() } : {}) }),
+    }).catch(() => { throw new Error(uiText("Servidor local indisponível. Inicie o app com bun run dev.")); });
+    const result = await response.json() as { ok?: boolean; root?: string; name?: string; initialized?: boolean; isGit?: boolean; diagramCount?: number; error?: string };
+    if (!response.ok || !result.ok || !result.root) {
+      throw new Error(result.error ?? uiText("Não foi possível inicializar a pasta do projeto."));
+    }
+    const root = result.root;
+    const catalog = catalogStore.getState().catalog;
+    const existing = catalog?.entries.find((entry) => entry.location.kind === 'repository' && entry.location.root === root);
+    const projectId = existing?.id;
+    if (!projectId) assertBetaGrowth('workspaces', catalog?.entries.length ?? 0, (catalog?.entries.length ?? 0) + 1);
+    if (workspace.storage()?.label !== `${root}/.arch`) {
+      const warnings = await openWith(createRepositoryAdapter(root), () => { throw new Error(uiText("O repositório não tem um workspace do Joinlet.")); });
+      requestFit();
+      announce([result.initialized ? uiText("Projeto inicializado em {0}/.arch.", [root]) : uiText("Workspace conectado a {0}/.arch.", [root])], warnings);
+    }
+    folder = null;
+    await rememberOpened({ kind: 'repository', root }, projectId);
+    await resetProjectContext(root);
+    catalogStore.setState({ open: false, creating: false });
+    const name = result.name ?? root.split('/').at(-1) ?? 'Projeto';
+    const initialized = result.initialized === true;
+    const diagramCount = result.diagramCount ?? 0;
+    if (options.openSdk !== false && (initialized || diagramCount === 0)) {
+      openProjectSdk({ root, name, initialized, diagramCount });
+    }
+    return { root, name, initialized, isGit: result.isGit === true, diagramCount };
+  });
 }
 
 /** Join the owner's room through the same-origin local relay, retaining all local app services. */

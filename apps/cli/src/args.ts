@@ -1,6 +1,6 @@
 import { parseStage } from '@strukt/workspace';
 
-export const COMMANDS = ['verify', 'context', 'check', 'evidence', 'diff', 'list', 'export', 'site', 'publish', 'pr-comment', 'sync', 'sources', 'import'] as const;
+export const COMMANDS = ['init', 'verify', 'context', 'check', 'evidence', 'diff', 'list', 'export', 'site', 'publish', 'pr-comment', 'sync', 'sources', 'import'] as const;
 export type Command = (typeof COMMANDS)[number] | 'help';
 
 export interface CliArgs {
@@ -63,6 +63,7 @@ Uso:
   joinlet <comando> [opções]
 
 Comandos:
+  init [--title <nome>] [--json]            Inicializa .arch/ e .arch/context/ nesta pasta (idempotente)
   verify [--json] [--strict]                Verifica código vinculado, fontes, diagramas e contexto; strict exige cobertura e revisão das divergências
   context [--out .arch/context] [--check]   Gera o contexto para agentes (.arch/context/)
   check [--json] [--drift] [--strict]       Valida o manifesto e todos os diagramas; --drift compara as evidências

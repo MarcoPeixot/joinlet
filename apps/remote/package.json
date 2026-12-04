@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",
+    "@strukt/git": "workspace:*",
     "@strukt/mcp": "workspace:*",
     "@strukt/workspace": "workspace:*",
     "express": "^5.1.0",

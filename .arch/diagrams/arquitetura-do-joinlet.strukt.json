@@ -90,7 +90,7 @@
       "presentation": "card",
       "layoutRole": "shared",
       "icon": "github",
-      "description": "OAuth e workspace por branch/PR quando um repositório está conectado."
+      "description": "OAuth e workspace por branch compartilhada. A sessão web seleciona repositórios autorizados pela GitHub App. A revisão compara o ancestral comum com a revisão do PR. O Git local troca branches com árvore limpa e atualiza a upstream em fast-forward."
     },
     {
       "id": "AI",

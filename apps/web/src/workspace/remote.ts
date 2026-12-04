@@ -136,6 +136,36 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       baseline.set(path, null);
       knownFiles = knownFiles.filter((file) => file !== path);
     },
+    ...(session.mode ? {} : {
+      async writeBatch(entries: readonly { path: string; text: string | null }[]) {
+        const active = entries.filter(({ path }) => !blocked(path));
+        if (!active.length) return;
+        const toWrite = ({ path, text }: { path: string; text: string | null }) => ({
+          path, ...(text === null ? { remove: true } : { text }), ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}),
+        });
+        const record = (items: typeof active) => {
+          for (const { path, text } of items) {
+            baseline.set(path, text);
+            if (path === MANIFEST_PATH) seenManifest = text;
+            if (text === null) knownFiles = knownFiles.filter((file) => file !== path);
+            else if (!knownFiles.includes(path)) knownFiles.push(path);
+          }
+        };
+        const manifestEntry = active.find(({ path, text }) => path === MANIFEST_PATH && text !== null);
+        if (manifestEntry) manifestWrites++;
+        try {
+          await post('/api/remote/workspace', { writes: active.map(toWrite) });
+          record(active);
+          if (manifestEntry) manifestWrites++;
+        } catch (error) {
+          if (manifestEntry) manifestWrites++;
+          if (!(error instanceof StorageConflict) || !manifestEntry) throw error;
+          const others = active.filter(({ path }) => path !== MANIFEST_PATH);
+          if (others.length) { await post('/api/remote/workspace', { writes: others.map(toWrite) }); record(others); }
+          await writeManifest(manifestEntry.text!);
+        }
+      },
+    }),
     async list() {
       knownFiles = (await request(endpoint)).files as string[];
       return knownFiles;

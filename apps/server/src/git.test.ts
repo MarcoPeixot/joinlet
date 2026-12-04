@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fakeRunner } from '@strukt/git/testing';
 import { newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { createProcessRunner } from '@strukt/git';
 import type { CommandRunner } from '@strukt/git';
 import { afterEach, describe, expect, it } from 'vitest';
-import { gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitStatus, initializeRepoWorkspace, withGithubToken } from './git';
+import { gitBranches, gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitStatus, initializeRepoWorkspace, updateGitWorktree, withGithubToken } from './git';
 import type { FakeCall } from '@strukt/git/testing';
 
 const dirs: string[] = [];
@@ -41,6 +42,43 @@ afterEach(async () => {
 
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 const nodeJson = (...ids: string[]) => `${JSON.stringify({ version: 1, nodes: ids.map((id) => ({ id })), connections: [] }, null, 2)}\n`;
+
+it('switches a clean worktree and fast-forwards its configured upstream without discarding edits', async () => {
+  const source = await tempRepo(nodeJson('API'));
+  const clone = await mkdtemp(join(tmpdir(), 'joinlet-git-clone-'));
+  dirs.push(clone);
+  const runner = createProcessRunner();
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await runner('git', args, { cwd });
+    expect(result.code, result.stderr).toBe(0);
+  };
+  await git(source, 'init', '-b', 'main');
+  const commit = (cwd: string, message: string) => git(cwd, '-c', 'user.name=Joinlet test', '-c', 'user.email=test@example.invalid', 'commit', '-m', message);
+  await git(source, 'add', '.arch');
+  await commit(source, 'Initial workspace');
+  await git(clone, 'clone', '--', source, '.');
+  await git(clone, 'branch', 'review');
+  expect(await gitBranches(runner, clone)).toMatchObject({ branches: ['main', 'review'], current: 'main', upstream: 'origin/main' });
+  await writeFile(join(clone, 'draft.txt'), 'Keep this file');
+  expect(await updateGitWorktree(runner, clone, 'switch', 'main', 'review')).toMatchObject({ ok: false });
+  expect(await readFile(join(clone, 'draft.txt'), 'utf8')).toBe('Keep this file');
+  await rm(join(clone, 'draft.txt'));
+  expect(await updateGitWorktree(runner, clone, 'switch', 'main', 'review')).toEqual({ ok: true });
+  expect(await updateGitWorktree(runner, clone, 'switch', 'main', 'review')).toMatchObject({ ok: false });
+  expect(await updateGitWorktree(runner, clone, 'switch', 'review', 'main')).toEqual({ ok: true });
+  await writeFile(join(source, '.arch/diagrams/a.strukt.json'), nodeJson('API', 'Queue'));
+  await git(source, 'add', '.arch');
+  await commit(source, 'Add queue');
+  expect(await updateGitWorktree(runner, clone, 'pull', 'main')).toEqual({ ok: true });
+  expect(await readFile(join(clone, '.arch/diagrams/a.strukt.json'), 'utf8')).toContain('Queue');
+  for (const dir of [clone, source]) {
+    await writeFile(join(dir, 'divergent.txt'), dir);
+    await git(dir, 'add', 'divergent.txt');
+    await commit(dir, 'Independent change');
+  }
+  expect(await updateGitWorktree(runner, clone, 'pull', 'main')).toMatchObject({ ok: false });
+  expect(await readFile(join(clone, 'divergent.txt'), 'utf8')).toBe(clone);
+});
 
 describe('withGithubToken', () => {
   it('passes OAuth to gh and the per-command git credential helper without changing global config', async () => {

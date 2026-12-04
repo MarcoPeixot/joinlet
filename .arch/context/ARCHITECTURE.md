@@ -107,7 +107,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
       "presentation": "card",
       "layoutRole": "shared",
       "icon": "github",
-      "description": "OAuth e workspace por branch/PR quando um repositório está conectado."
+      "description": "OAuth e workspace por branch compartilhada. A sessão web seleciona repositórios autorizados pela GitHub App. A revisão compara o ancestral comum com a revisão do PR. O Git local troca branches com árvore limpa e atualiza a upstream em fast-forward."
     },
     {
       "id": "AI",
@@ -206,13 +206,14 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 | `Workspace` | nó | — | Manifesto, versões, contexto, evidências e Yjs; política self-hosted separada das cotas da Cloud, isoladas por requisição. | — |
 | Armazenamento local (`Browser`) | nó | IndexedDB · File System Access | Persistência em IndexedDB ou pasta do usuário. O salvador distingue gravação efetiva, erro terminal, cancelamento e dados já conhecidos; telemetria de conteúdo salvo só acompanha gravações reais após interação significativa. Memória volátil não é tratada como persistência. | — |
 | Persistência hospedada (`SQLite`) | nó | SQLite | Dados e segredos de runtime pertencem ao operador e ficam fora do Git. Contas têm IDs internos independentes de subjects GitHub; migração versionada reserva IDs legados e preserva dados. Senhas são hashes; trocar senha invalida sessões antigas. A ferramenta recovery invalida acessos e convites em snapshots restaurados sem apagar workspaces. Migração v2 adiciona foto e datas sem inventar datas históricas. Nome/foto pertencem ao ID interno; sessões existentes leem o nome atual. Cadastros novos e logins passam a registrar seus instantes. | — |
-| `GitHub` | nó | — | OAuth e workspace por branch/PR quando um repositório está conectado. | — |
+| `GitHub` | nó | — | OAuth e workspace por branch compartilhada. A sessão web seleciona repositórios autorizados pela GitHub App. A revisão compara o ancestral comum com a revisão do PR. O Git local troca branches com árvore limpa e atualiza a upstream em fast-forward. | — |
 | Providers de IA (`AI`) | nó | — | BYOK; hosted usa chaves pessoais cifradas e origens públicas permitidas. | — |
 
 ### Evidências no código
 
 - `AI`: `apps/remote/src/hostedAi.ts#L149` — trecho esperado: `export function createHostedAi`
 - `Agents`: `apps/mcp/src/server.ts#L39` — trecho esperado: `export function createStruktServer`
+- `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
@@ -220,14 +221,21 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `Lay out each boundary`
 - `Extension`: `apps/vscode/src/extension.ts#L22` — trecho esperado: `export function activate`
-- `GitHub`: `apps/remote/src/githubWorkspace.ts#L54` — trecho esperado: `export async function openGithubWorkspace`
-- `Local`: `apps/server/src/app.ts#L163` — trecho esperado: `export function createApp`
+- `GitHub`: `apps/remote/src/githubWorkspace.ts#L101` — trecho esperado: `export async function openGithubWorkspace`
+- `GitHub`: `apps/remote/src/githubWorkspace.ts` — trecho esperado: `export async function githubReview`
+- `GitHub`: `apps/server/src/git.ts` — trecho esperado: `export async function updateGitWorktree`
+- `Local`: `apps/server/src/app.ts#L167` — trecho esperado: `export function createApp`
+- `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
+- `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
+- `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
 - `Remote`: `apps/remote/src/app.ts#L23` — trecho esperado: `export function createRemoteApp`
 - `Remote`: `apps/remote/src/config.ts#L40` — trecho esperado: `JOINLET_DEPLOYMENT_MODE`
 - `Remote`: `apps/remote/src/passwordAuth.ts` — trecho esperado: `export function createPasswordAuth`
 - `Remote`: `apps/remote/src/passwordSmoke.ts` — trecho esperado: `Joinlet password smoke passed:`
 - `Remote`: `apps/remote/src/accountDirectory.ts` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts` — trecho esperado: `Joinlet profile smoke passed:`
+- `Remote`: `apps/remote/src/repositoryRoutes.ts` — trecho esperado: `export function repositoryRoutes`
+- `Remote`: `apps/remote/src/auth.ts` — trecho esperado: `selectWebRepo(token:`
 - `SQLite`: `apps/remote/src/hostedStore.ts#L51` — trecho esperado: `export function createHostedStore`
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
@@ -260,6 +268,8 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/workspace/collaborativeSource.ts` — trecho esperado: `export function isCollaborativeSource`
 - `Web`: `apps/web/src/chat/edit.test.ts` — trecho esperado: `keeps an in-flight Cloud chat edit valid`
 - `Web`: `apps/web/e2e/hosted.spec.ts` — trecho esperado: `Cloud collaboration keeps an icon response valid`
+- `Web`: `apps/web/src/panels/RemoteGithubControls.tsx` — trecho esperado: `export function RemoteGithubControls`
+- `Web`: `apps/web/src/panels/LocalGitBranches.tsx` — trecho esperado: `export function LocalGitBranches`
 - `Workspace`: `packages/workspace/src/workspace.ts#L32` — trecho esperado: `export interface WorkspaceData`
 - `Workspace`: `packages/workspace/src/beta.ts#L24` — trecho esperado: `SELF_HOSTED_PLAN`
 

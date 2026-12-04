@@ -14,6 +14,10 @@
         "line": 39,
         "path": "apps/mcp/src/server.ts",
         "snippet": "9cd3748e"
+      },
+      {
+        "contains": "export async function runInit",
+        "path": "apps/cli/src/commands/init.ts"
       }
     ],
     "Browser": [
@@ -59,17 +63,37 @@
     "GitHub": [
       {
         "contains": "export async function openGithubWorkspace",
-        "line": 54,
+        "line": 101,
         "path": "apps/remote/src/githubWorkspace.ts",
         "snippet": "93ac10ab"
+      },
+      {
+        "contains": "export async function githubReview",
+        "path": "apps/remote/src/githubWorkspace.ts"
+      },
+      {
+        "contains": "export async function updateGitWorktree",
+        "path": "apps/server/src/git.ts"
       }
     ],
     "Local": [
       {
         "contains": "export function createApp",
-        "line": 163,
+        "line": 167,
         "path": "apps/server/src/app.ts",
         "snippet": "e272ac4d"
+      },
+      {
+        "contains": "export async function initLocalProject",
+        "path": "apps/server/src/projectInit.ts"
+      },
+      {
+        "contains": "export async function buildDefaultArchitecture",
+        "path": "apps/server/src/repoDiscovery.ts"
+      },
+      {
+        "contains": "export async function runLocalAgentMap",
+        "path": "apps/server/src/agentRunner.ts"
       }
     ],
     "Remote": [
@@ -100,6 +124,14 @@
       {
         "contains": "Joinlet profile smoke passed:",
         "path": "apps/remote/src/profileSmoke.ts"
+      },
+      {
+        "contains": "export function repositoryRoutes",
+        "path": "apps/remote/src/repositoryRoutes.ts"
+      },
+      {
+        "contains": "selectWebRepo(token:",
+        "path": "apps/remote/src/auth.ts"
       }
     ],
     "SQLite": [
@@ -238,6 +270,14 @@
       {
         "contains": "Cloud collaboration keeps an icon response valid",
         "path": "apps/web/e2e/hosted.spec.ts"
+      },
+      {
+        "contains": "export function RemoteGithubControls",
+        "path": "apps/web/src/panels/RemoteGithubControls.tsx"
+      },
+      {
+        "contains": "export function LocalGitBranches",
+        "path": "apps/web/src/panels/LocalGitBranches.tsx"
       }
     ],
     "Workspace": [

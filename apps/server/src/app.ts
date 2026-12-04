@@ -27,12 +27,16 @@ import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { MODELS } from './anthropic';
-import { setupAgents } from './agentSetup';
+import { agentUrl, setupAgents } from './agentSetup';
+import type { AgentTarget } from './agentSetup';
+import { buildAgentMapPrompt, detectLocalAgents, isAgentTarget, isPrimaryAgent, runLocalAgentMap } from './agentRunner';
+import { initLocalProject, listLocalDirectory, pickLocalDirectory } from './projectInit';
+import { buildDefaultArchitecture, mapRepoWithAi } from './repoDiscovery';
 import type { AiClient } from './anthropic';
 import { proposeOps } from './diagram';
 import { writeDoc } from './doc';
 import type { GithubAuth } from './githubAuth';
-import { gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitRepoRoot, gitStatus, initializeRepoWorkspace, withGithubToken } from './git';
+import { gitBranches, gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitRepoRoot, gitStatus, initializeRepoWorkspace, updateGitWorktree, withGithubToken } from './git';
 import { ChatFailure, parseChatBody, replyToChat, streamChatEvents } from './chat';
 import { allowedOrigins, originRefusal } from './origin';
 import { ProviderError } from './openrouter';
@@ -206,6 +210,8 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
   app.use('/mcp', mcpGuard);
   app.use('/mcp/*', mcpGuard);
 
+  const oauthConfigured = () => Boolean(githubAuth?.view().configured);
+
   const handleMcp = async (c: Context) => {
     const dir = selectedRepo?.get();
     if (!dir) return c.json({ error: 'Conecte um repositório no painel GitHub do Joinlet antes de usar o MCP.' }, 503);
@@ -221,7 +227,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const token = await githubAuth?.token() ?? null;
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     if (integrations) ws.notify = (event) => void integrations.notify(event);
-    const server = createStruktServer(ws, { runner: withGithubToken(runner, token, !!githubAuth) });
+    const server = createStruktServer(ws, { runner: withGithubToken(runner, token, oauthConfigured()) });
     await server.connect(transport);
     return transport.handleRequest(c.req.raw);
   };
@@ -444,7 +450,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const dir = c.req.query('dir');
     if (!dir) return c.json({ error: 'Informe "dir" (o caminho da pasta do repositório).' }, 400);
     const token = await githubAuth?.token() ?? null;
-    const result = await gitStatus(withGithubToken(runner, token, !!githubAuth), dir, { cacheKey: token });
+    const result = await gitStatus(withGithubToken(runner, token, oauthConfigured()), dir, { cacheKey: token });
     return c.json(result, result.ok ? 200 : 400);
   });
 
@@ -454,6 +460,28 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     if (!dir) return c.json({ error: 'Informe "dir" (o caminho da pasta do repositório).' }, 400);
     const result = await gitChanges(runner, dir);
     return c.json(result, result.ok ? 200 : 400);
+  });
+
+  app.get('/api/git/branches', async (c) => {
+    const dir = c.req.query('dir');
+    if (!dir) return c.json({ error: 'Informe o repositório atual.' }, 400);
+    const result = await gitBranches(runner, dir);
+    return c.json(result, result.ok ? 200 : 400);
+  });
+
+  app.post('/api/git/worktree', async (c) => {
+    const raw = await readJson(c);
+    const body = parseGitBody(raw);
+    if (typeof body === 'string') return c.json({ error: body }, 400);
+    const { action, current } = raw as { action?: unknown; current?: unknown };
+    if ((action !== 'pull' && action !== 'switch') || typeof current !== 'string' || current.length > LIMITS.ref) return c.json({ error: 'Operação Git inválida.' }, 400);
+    if (selectedRepo?.get() !== body.dir) return c.json({ error: 'Outro repositório está conectado.' }, 409);
+    const token = await githubAuth?.token() ?? null;
+    const result = await serializeWorkspaceWrite(join(body.dir, '.arch'), async () => {
+      if (selectedRepo?.get() !== body.dir) return { ok: false as const, error: 'Outro repositório está conectado.' };
+      return updateGitWorktree(withGithubToken(runner, token, oauthConfigured()), body.dir, action, current, body.branch);
+    });
+    return c.json(result, result.ok ? 200 : 409);
   });
 
   app.post('/api/git/connect', async (c) => {
@@ -481,7 +509,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
       return c.json({ error: 'A pasta .arch/ já existe sem strukt.json. Confira o conteúdo antes de conectar.' }, 400);
     }
     const token = await githubAuth?.token() ?? null;
-    const result = await gitStatus(withGithubToken(runner, token, !!githubAuth), located.root);
+    const result = await gitStatus(withGithubToken(runner, token, oauthConfigured()), located.root);
     if (!result.ok) return c.json({ error: result.error }, 400);
     try {
       const setup = await setupAgents(result.repo.root);
@@ -628,7 +656,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const body = parseGitBody(await readJson(c));
     if (typeof body === 'string') return c.json({ error: body }, 400);
     const token = await githubAuth?.token() ?? null;
-    const result = await gitDiff(withGithubToken(runner, token, !!githubAuth), body.dir, body.base);
+    const result = await gitDiff(withGithubToken(runner, token, oauthConfigured()), body.dir, body.base);
     return c.json(result, result.ok ? 200 : 400);
   });
 
@@ -655,8 +683,8 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     if (typeof body === 'string') return c.json({ error: body }, 400);
     if (!body.title?.trim()) return c.json({ error: 'Corpo inválido: "title" é obrigatório.' }, 400);
     const token = await githubAuth?.token() ?? null;
-    if (githubAuth && !token) return c.json({ error: 'Conecte sua conta GitHub no painel antes de publicar.' }, 401);
-    const result = await gitPublish(withGithubToken(runner, token, !!githubAuth), { ...body, title: body.title });
+    if (oauthConfigured() && !token) return c.json({ error: 'Conecte sua conta GitHub no painel antes de publicar.' }, 401);
+    const result = await gitPublish(withGithubToken(runner, token, oauthConfigured()), { ...body, title: body.title });
     if (result.ok) void integrations?.notify({ event: 'pr', title: body.title, url: result.url, branch: result.branch });
     return c.json(result, result.ok ? 200 : 400);
   });
@@ -665,9 +693,96 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const body = parseGitBody(await readJson(c));
     if (typeof body === 'string') return c.json({ error: body }, 400);
     const token = await githubAuth?.token() ?? null;
-    if (githubAuth && !token) return c.json({ error: 'Conecte sua conta GitHub no painel para consultar o pull request.' }, 401);
-    const result = await gitPrStatus(withGithubToken(runner, token, !!githubAuth), body.dir, body.pr);
+    if (oauthConfigured() && !token) return c.json({ error: 'Conecte sua conta GitHub no painel para consultar o pull request.' }, 401);
+    const result = await gitPrStatus(withGithubToken(runner, token, oauthConfigured()), body.dir, body.pr);
     return c.json(result, result.ok ? 200 : 400);
+  });
+
+  // Local project picker, clean auto-init (.arch/), deterministic discovery, LLM mapping & local coding agents (P1).
+  app.post('/api/project/pick', async (c) => {
+    const result = await pickLocalDirectory();
+    return c.json(result, result.ok ? 200 : result.cancelled ? 200 : 400);
+  });
+
+  app.get('/api/project/list', async (c) => {
+    const dir = c.req.query('dir');
+    const result = await listLocalDirectory(dir);
+    return c.json(result, result.ok ? 200 : 400);
+  });
+
+  app.post('/api/project/init', async (c) => {
+    if (!selectedRepo) return c.json({ error: 'Seleção de projeto local indisponível neste servidor.' }, 503);
+    const raw = await readJson(c) as { dir?: unknown; name?: unknown } | null;
+    if (!raw || typeof raw.dir !== 'string' || !raw.dir.trim() || raw.dir.length > LIMITS.dir) {
+      return c.json({ error: 'Informe o caminho absoluto da pasta do projeto.' }, 400);
+    }
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, LIMITS.title) : undefined;
+    const result = await initLocalProject(raw.dir.trim(), { name, runner });
+    if (!result.ok) return c.json({ error: result.error }, 400);
+    await selectedRepo.set(result.root);
+    return c.json(result);
+  });
+
+  app.post('/api/project/discover', async (c) => {
+    const dir = selectedRepo?.get();
+    const raw = await readJson(c) as { dir?: unknown } | null;
+    if (!dir || raw?.dir !== dir) return c.json({ error: 'Conecte e inicialize a pasta do projeto antes de mapear.' }, 409);
+    const result = await buildDefaultArchitecture(dir);
+    return c.json(result, result.ok ? 200 : 400);
+  });
+
+  app.post('/api/ai/map-repo', async (c) => {
+    const active = provider(c.req.header('x-strukt-session'));
+    if (!active) return c.json({ error: NO_KEY }, 503);
+    const dir = selectedRepo?.get();
+    const raw = await readJson(c) as { dir?: unknown } | null;
+    if (!dir || raw?.dir !== dir) return c.json({ error: 'Conecte e inicialize a pasta do projeto antes de mapear.' }, 409);
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(deadlineMs)]);
+    try {
+      const result = await mapRepoWithAi(active.client, dir, active.models, signal);
+      return c.json(result, result.ok ? 200 : 422);
+    } catch (err) {
+      const { status, error } = describeError(err);
+      return c.json({ error }, status);
+    }
+  });
+
+  app.get('/api/agents/detect', async (c) => {
+    const agents = await detectLocalAgents();
+    return c.json({ agents });
+  });
+
+  app.post('/api/agents/setup', async (c) => {
+    const dir = selectedRepo?.get();
+    const raw = await readJson(c) as { dir?: unknown; agents?: unknown } | null;
+    if (!dir || raw?.dir !== dir) return c.json({ error: 'Conecte a pasta do projeto antes de configurar agentes.' }, 409);
+    const requested = Array.isArray(raw.agents) ? raw.agents.filter(isAgentTarget) : undefined;
+    try {
+      const setup = await setupAgents(dir, { agents: requested as AgentTarget[] | undefined });
+      const mcpUrl = agentUrl(setup.id);
+      const ws = await openMcpWorkspace(dir);
+      const projectName = 'error' in ws ? dir.split('/').at(-1) || 'Projeto' : ws.data.manifest.name;
+      return c.json({ ok: true, ...setup, mcpUrl, prompt: buildAgentMapPrompt(projectName, mcpUrl) });
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : 'Não foi possível configurar o MCP para o agente.' }, 500);
+    }
+  });
+
+  app.post('/api/agents/run', async (c) => {
+    const dir = selectedRepo?.get();
+    const raw = await readJson(c) as { dir?: unknown; agent?: unknown } | null;
+    if (!dir || raw?.dir !== dir) return c.json({ error: 'Conecte a pasta do projeto antes de executar o agente.' }, 409);
+    if (!isPrimaryAgent(raw.agent)) return c.json({ error: 'Agente inválido. Use claude, antigravity, codex ou opencode.' }, 400);
+    try {
+      const setup = await setupAgents(dir, { agents: [raw.agent] });
+      const mcpUrl = agentUrl(setup.id);
+      const ws = await openMcpWorkspace(dir);
+      const projectName = 'error' in ws ? dir.split('/').at(-1) || 'Projeto' : ws.data.manifest.name;
+      const run = await runLocalAgentMap({ root: dir, agent: raw.agent, mcpUrl, projectName });
+      return c.json({ ...run, mcpUrl, changed: setup.changed, conflicts: setup.conflicts, prompt: buildAgentMapPrompt(projectName, mcpUrl) }, run.ok ? 200 : 422);
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : 'Não foi possível executar o agente local.' }, 500);
+    }
   });
 
   app.notFound((c) => c.json({ error: 'Rota não encontrada.' }, 404));

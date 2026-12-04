@@ -4,6 +4,8 @@ import { m } from 'motion/react';
 import { useState } from 'react';
 import { aiStore } from '../ai/session';
 import { openGithub } from '../github/session';
+import { isBrowserPreview } from '../settings/publicAccess';
+import { openSettings } from '../settings/store';
 import { useDiagram } from '../state/appStore';
 import { IconButton } from '../ui/IconButton';
 import { FADE } from '../ui/motion';
@@ -23,8 +25,14 @@ const LABELS: Record<ChecklistItem, string> = {
 };
 
 const RUN: Record<ChecklistItem, () => void> = {
-  node: () => {},
+  node: () => {
+    void import('../actions/elements').then((m) => m.addNodeAt({ x: 320, y: 200 }, 'shape'));
+  },
   ai: () => {
+    if (isBrowserPreview()) {
+      openSettings('ai');
+      return;
+    }
     const ai = aiStore.getState();
     ai.setMode('generate');
     ai.setOpen(true);
@@ -32,6 +40,8 @@ const RUN: Record<ChecklistItem, () => void> = {
   version: openSaveVersion,
   publish: openGithub,
 };
+
+const AUTO_DERIVED_ITEMS = new Set<ChecklistItem>(['node', 'version']);
 
 /**
  * "Primeiros passos" in the sidebar footer: small, collapsible, progress kept in localStorage. It waits while the
@@ -76,7 +86,9 @@ export function Checklist() {
                   className="flex h-7 w-full items-center gap-2 rounded-control pl-1.5 text-left text-caption text-muted transition-colors hover:bg-panel-3/60 hover:text-ink"
                   onClick={() => {
                     RUN[item]();
-                    if (!checked) update({ ...state, done: { ...state.done, [item]: true } });
+                    if (!checked && !AUTO_DERIVED_ITEMS.has(item) && !(item === 'ai' && isBrowserPreview())) {
+                      update({ ...state, done: { ...state.done, [item]: true } });
+                    }
                   }}
                 >
                   <span className={`flex h-4 w-4 flex-none items-center justify-center rounded-full border ${checked ? 'border-accent bg-accent-soft text-accent' : 'border-line-strong'}`}>

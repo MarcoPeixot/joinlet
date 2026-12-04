@@ -1,6 +1,6 @@
 import { uiText } from '../i18n';
 import type { DiffMark } from '../diagram/toFlow';
-import { Check, History, Save, Sparkles, User } from 'lucide-react';
+import { Bot, Check, History, Save, Sparkles, User } from 'lucide-react';
 import { m } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
@@ -107,6 +107,7 @@ export function VersionsPanel() {
         {entries.map((entry, index) => {
           const active = compare?.entry.path === entry.path;
           const ai = entry.version.author === 'ai';
+          const agent = entry.version.author === 'agent';
           return (
             <m.li key={entry.path} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(index, 8) * 0.025 } }}>
               <button
@@ -116,13 +117,13 @@ export function VersionsPanel() {
                 onClick={() => void (active ? store.stopCompare() : store.startCompare(entry))}
               >
                 {active && <m.span layoutId="version-active" transition={GLIDE} className="absolute inset-0 rounded-control border border-accent/40 bg-accent-soft" />}
-                <span className={`relative mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full ${ai ? 'bg-(image:--sk-brand) text-white' : 'bg-panel-3 text-muted'}`}>
-                  {ai ? <Sparkles size={11} /> : <User size={11} />}
+                <span className={`relative mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full ${ai ? 'bg-(image:--sk-brand) text-white' : agent ? 'bg-accent-soft text-accent' : 'bg-panel-3 text-muted'}`}>
+                  {ai ? <Sparkles size={11} /> : agent ? <Bot size={11} /> : <User size={11} />}
                 </span>
                 <span className="relative flex min-w-0 flex-col gap-0.5">
                   <span className="truncate text-body">{versionTitle(entry.version)}</span>
                   <span className="text-meta text-muted">
-                    {formatVersionDate(entry.version.createdAt)} {"·"} {ai ? uiText("IA") : uiText("Você")}
+                    {formatVersionDate(entry.version.createdAt)} {"·"} {ai ? uiText("IA") : agent ? uiText("Agente") : uiText("Você")}
                     {entry.version.stage && ` · ${STAGE_LABELS[entry.version.stage]}${entry.version.target ? uiText(" até {0}", [goalDate(entry.version.target)]) : ''}`}
                   </span>
                 </span>

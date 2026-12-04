@@ -7,6 +7,7 @@ import { settingsApi } from '../settings/client';
 import type { OpenRouterModel, ProviderId } from '../settings/client';
 import { PROVIDER } from '../settings/providers';
 import { openSettings, refreshSettings, useSettings } from '../settings/store';
+import { isBrowserPreview } from '../settings/publicAccess';
 import { Popover } from '../ui/Popover';
 import { inputClass } from '../ui/controls';
 import { chatStore, useChat } from './session';
@@ -66,7 +67,7 @@ export function ChatModelPicker({ disabled }: { disabled: boolean }) {
           {!loading && !filtered.length && !error && <p className="px-3 py-3 text-caption text-muted">{uiText("Nenhum modelo encontrado.")}</p>}
           {['anthropic', 'openrouter', 'openai'].includes(provider) && readChatModel({ provider, model: query.trim() }) && !all.some(m => m.id === query.trim()) && <button type="button" className="sk-chat-model-option text-accent" onClick={() => pick({ provider, model: query.trim() })}><span className="truncate">{uiText("Usar ID:")} {query.trim()}</span></button>}
         </div>
-      </> : <div className="px-4 py-5"><p className="text-caption text-muted">{!view ? settingsError ?? uiText("Carregando conexões…") : uiText("Conecte {0} para usar seus modelos.", [PROVIDER[provider].name])}</p><button type="button" className="mt-3 text-caption text-accent" onClick={configure}>{uiText("Configurar conexão")}</button></div>}
+      </> : <div className="px-4 py-5"><p className="text-caption text-muted">{!view ? (isBrowserPreview() ? uiText("A IA não está habilitada nesta prévia") : settingsError ?? uiText("Carregando conexões…")) : uiText("Conecte {0} para usar seus modelos.", [PROVIDER[provider].name])}</p><button type="button" className="mt-3 text-caption text-accent" onClick={configure}>{uiText("Configurar conexão")}</button></div>}
       <div className="mt-1 space-y-1 border-t border-line p-2"><button type="button" className="sk-chat-model-option text-muted" onClick={() => pick(null)}>{uiText("Usar padrão do app")}{!choice && <Check size={13} />}</button><button type="button" className="sk-chat-model-option text-muted" onClick={configure}><Settings2 size={13} />{uiText("Gerenciar providers e modelos")}</button></div>
     </div>
   </Popover>;

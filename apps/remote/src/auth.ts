@@ -9,6 +9,7 @@ import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextproto
 import { InvalidGrantError, InvalidRequestError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthServerProvider, AuthorizationParams } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import { heldCookie } from './cookies';
 
 const GH_HEADERS = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -54,7 +55,7 @@ interface Grant {
   expiresAt?: number;
 }
 
-interface BrowserGrant extends Grant { csrf: string; }
+interface BrowserGrant extends Grant { csrf: string; webToken?: string; }
 
 export interface RemoteAuthOptions {
   /** Trusted operator setting, never read from request bodies or workspace files. */
@@ -210,7 +211,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
 
   const githubRefreshes = new Map<string, Promise<GithubCredentials>>();
   const revokedSessions = new Set<string>();
-  const githubForGrant = async (grant: Grant): Promise<{ token: string; repo: string; userId: number }> => {
+  const githubForGrant = async (grant: Grant, pendingProjection = false): Promise<{ token: string; repo: string; userId: number }> => {
     if (revokedSessions.has(grant.githubSession)) throw new InvalidGrantError('Autorização revogada.');
     const encrypted = get<string>('github', grant.githubSession);
     if (!encrypted) throw new InvalidGrantError('Autorização GitHub expirada.');
@@ -241,12 +242,24 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       }
       credentials = await pending;
     }
+    if ('webToken' in grant && typeof grant.webToken === 'string') {
+      const session = webSession(grant.webToken);
+      if (!session || session.githubSession !== grant.githubSession || (!pendingProjection && grant.repo && session.repo !== grant.repo)) {
+        throw new InvalidGrantError('Sign in again.');
+      }
+      return { token: credentials.accessToken, repo: grant.repo, userId: session.userId };
+    }
     const account = accounts.github(credentials.userId, credentials.login);
     if ((credentials.accountVersion ?? 0) !== account.session_version) throw new InvalidGrantError('Sign in again.');
     return { token: credentials.accessToken, repo: grant.repo, userId: account.id };
   };
 
-  type WebSession = { userId: number; login: string; csrf: string; repo?: string; version?: number };
+  type WebSession = { userId: number; login: string; csrf: string; repo?: string; githubSession?: string; version?: number };
+  type WebFlow = { verifier: string; connection?: string };
+  const browserGrant = (token: string) => get<BrowserGrant>('browser', hash(token));
+  const webGrant = (token: string, session: WebSession, repo: string): BrowserGrant => ({
+    clientId: 'joinlet-web', resource, scopes: ['strukt'], repo, githubSession: session.githubSession!, csrf: session.csrf, webToken: token,
+  });
   const webSession = (token: string): WebSession | null => {
     const session = get<WebSession>('web-session', tokenHash(token));
     const account = session ? accounts.get(session.userId) : null;
@@ -269,11 +282,11 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     beta,
     publicUrl,
     resource,
-    startWebLogin() {
+    startWebLogin(connection?: string) {
       if (!options.githubClientId || !options.githubClientSecret) throw new InvalidRequestError('GitHub sign-in is not enabled.');
       const state = secret();
       const verifier = secret();
-      put('web-flow', hash(state), { verifier: hash(verifier) }, now() + 10 * 60_000);
+      put('web-flow', hash(state), { verifier: hash(verifier), ...(connection ? { connection: hash(connection) } : {}) } satisfies WebFlow, now() + 10 * 60_000);
       const url = new URL('https://github.com/login/oauth/authorize');
       url.searchParams.set('client_id', options.githubClientId);
       url.searchParams.set('redirect_uri', `${publicUrl}/github/callback`);
@@ -281,9 +294,11 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       return { url: url.href, verifier };
     },
     isWebFlow(state: string) { return !!get('web-flow', hash(state)); },
-    async finishWebLogin(code: string, state: string, verifier: string) {
-      const flow = get<{ verifier: string }>('web-flow', hash(state));
-      if (!flow || hash(verifier) !== flow.verifier) throw new InvalidGrantError('Sign-in expired. Please try again.');
+    async finishWebLogin(code: string, state: string, verifier: string, currentToken?: string) {
+      const flow = get<WebFlow>('web-flow', hash(state));
+      if (!flow || hash(verifier) !== flow.verifier || (flow.connection && (!currentToken || hash(currentToken) !== flow.connection || !webSession(currentToken)))) {
+        throw new InvalidGrantError('Sign-in expired. Please try again.');
+      }
       take('web-flow', hash(state));
       const body = await githubJson<{ access_token?: string; refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number }>('https://github.com/login/oauth/access_token', {
         method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -292,19 +307,40 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       if (!body.access_token) throw new InvalidGrantError('GitHub did not authorize sign-in.');
       const user = await githubJson<{ id: number; login: string }>('https://api.github.com/user', { headers: { authorization: `Bearer ${body.access_token}` } });
       if (!Number.isSafeInteger(user.id) || user.id <= 0 || typeof user.login !== 'string') throw new InvalidGrantError('Invalid GitHub identity.');
-      const account = accounts.github(user.id, user.login);
-      const token = secret();
-      const existing = db.query("SELECT repo FROM beta_workspaces WHERE owner = ? AND repo NOT LIKE 'cloud:%' ORDER BY created LIMIT 1").get(String(account.id)) as { repo: string } | null;
-      const session = { userId: account.id, login: user.login, csrf: secret(), version: account.session_version, ...(existing ? { repo: existing.repo } : {}) };
-      put('web-session', hash(token), session, now() + 30 * 24 * 60 * 60_000);
-      let browserToken: string | undefined;
-      if (existing) {
-        const githubSession = randomUUID();
-        put('github', githubSession, encrypt({ userId: user.id, accountVersion: account.session_version, login: user.login, accessToken: body.access_token, refreshToken: body.refresh_token ?? null, accessExpiresAt: body.expires_in ? now() + body.expires_in * 1000 : null, refreshExpiresAt: body.refresh_token_expires_in ? now() + body.refresh_token_expires_in * 1000 : null }), now() + 30 * 24 * 60 * 60_000);
-        browserToken = secret();
-        put('browser', hash(browserToken), {clientId:'joinlet-web',resource,scopes:['strukt'],repo:existing.repo,githubSession,csrf:session.csrf} satisfies BrowserGrant, now() + 30 * 24 * 60 * 60_000);
+      const selected = flow.connection ? webSession(currentToken!)?.repo : undefined;
+      if (selected) {
+        const repository = await githubJson<{ permissions?: { push?: boolean } }>(`https://api.github.com/repos/${selected}`, { headers: { authorization: `Bearer ${body.access_token}` } });
+        if (!repository.permissions?.push) throw new InvalidGrantError('The GitHub account cannot write to the selected repository.');
       }
-      return { token, browserToken, ...session };
+      const githubSession = randomUUID();
+      const credentials = encrypt({ userId: user.id, login: user.login, accessToken: body.access_token, refreshToken: body.refresh_token ?? null, accessExpiresAt: body.expires_in ? now() + body.expires_in * 1000 : null, refreshExpiresAt: body.refresh_token_expires_in ? now() + body.refresh_token_expires_in * 1000 : null });
+      return db.transaction(() => {
+        const current = flow.connection ? webSession(currentToken!) : null;
+        if (flow.connection && !current) throw new InvalidGrantError('Sign in again.');
+        const account = current ? accounts.get(current.userId)! : accounts.github(user.id, user.login);
+        if (current?.repo !== selected) throw new InvalidGrantError('The selected repository changed. Try again.');
+        const token = current ? currentToken! : secret();
+        const existing = current ? null : db.query("SELECT repo FROM beta_workspaces WHERE owner = ? AND repo NOT LIKE 'cloud:%' ORDER BY created LIMIT 1").get(String(account.id)) as { repo: string } | null;
+        const session: WebSession = { userId: account.id, login: account.name, csrf: current?.csrf ?? secret(), version: account.session_version, githubSession, repo: current?.repo ?? existing?.repo };
+        put('github', githubSession, credentials, now() + 30 * 24 * 60 * 60_000);
+        put('web-session', hash(token), session, now() + 30 * 24 * 60 * 60_000);
+        if (current?.githubSession) drop('github', current.githubSession);
+        return { token, ...session };
+      })();
+    },
+    webGithubGrant(token: string) {
+      const session = webSession(token);
+      return session?.githubSession ? webGrant(token, session, '') : null;
+    },
+    selectWebRepo(token: string, githubSession: string, expectedRepo: string | null, repo?: string) {
+      return db.transaction(() => {
+        const session = webSession(token);
+        if (!session || session.githubSession !== githubSession || (session.repo ?? null) !== expectedRepo) return false;
+        if (repo) beta.claim(session.userId, repo);
+        const expires = (db.query("SELECT expires FROM records WHERE kind = 'web-session' AND id = ?").get(hash(token)) as { expires: number }).expires;
+        put('web-session', hash(token), { ...session, repo }, expires);
+        return true;
+      }).immediate();
     },
     webSession,
     revokeWebSession(token: string) { drop('web-session', hash(token)); },
@@ -371,7 +407,16 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       redirect.searchParams.set('iss', `${publicUrl}/`);
       return { redirect: redirect.href, browserToken };
     },
-    browserGrant(token: string): BrowserGrant | null { return get<BrowserGrant>('browser', hash(token)); },
+    browserGrant,
+    browserAccess(cookies: string | undefined): BrowserGrant | null {
+      const token = heldCookie(cookies, 'joinlet_session');
+      const session = token ? webSession(token) : null;
+      if (session?.githubSession) return session.repo ? webGrant(token!, session, session.repo) : null;
+      const legacyToken = heldCookie(cookies, 'strukt_session');
+      const legacy = legacyToken ? browserGrant(legacyToken) : null;
+      if (session && session.repo !== legacy?.repo) return null;
+      return legacy;
+    },
     revokeBrowser(token: string): void {
       const grant = get<BrowserGrant>('browser', hash(token));
       if (!grant) return;

@@ -18,6 +18,7 @@
     "@strukt/mcp": "workspace:*",
     "@strukt/dsl": "workspace:*",
     "@strukt/json": "workspace:*",
+    "@strukt/layout": "workspace:*",
     "@strukt/ops": "workspace:*",
     "@strukt/workspace": "workspace:*",
     "ajv": "^8.20.0",

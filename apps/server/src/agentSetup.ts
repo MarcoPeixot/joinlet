@@ -3,6 +3,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 
+export type AgentTarget = 'claude' | 'antigravity' | 'codex' | 'opencode' | 'cursor' | 'vscode';
+
+export const DEFAULT_AGENT_TARGETS: readonly AgentTarget[] = ['claude', 'cursor', 'vscode', 'codex'];
+
 export const agentUrl = (id: string) => `http://127.0.0.1:8787/mcp/${id}`;
 const agentBlock = '\n## Joinlet\n\nA arquitetura deste projeto fica em `.arch/`. Antes de alterar a arquitetura, consulte as ferramentas MCP `get_architecture` e `list_diagrams` do Joinlet. Use `create_diagram` ou `apply_ops` para diagramas e `write_doc` para documentos. Mantenha diagramas e documentos atualizados junto das mudanças no código.\n';
 
@@ -15,7 +19,11 @@ async function read(path: string): Promise<string | null> {
 }
 
 /** Adds only Joinlet-owned entries; existing user configuration is preserved. */
-export async function setupAgents(root: string): Promise<{ changed: string[]; conflicts: string[]; id: string }> {
+export async function setupAgents(
+  root: string,
+  options: { agents?: readonly AgentTarget[] } = {},
+): Promise<{ changed: string[]; conflicts: string[]; id: string }> {
+  const targets = new Set<AgentTarget>(options.agents?.length ? options.agents : DEFAULT_AGENT_TARGETS);
   const changed: string[] = [];
   const conflicts: string[] = [];
   const identity = join(root, '.arch', 'agent.json');
@@ -31,13 +39,15 @@ export async function setupAgents(root: string): Promise<{ changed: string[]; co
     changed.push('.arch/agent.json');
   }
   const url = agentUrl(id);
-  const jsonConfigs = [
-    ['.mcp.json', 'mcpServers', { type: 'http', url }],
-    ['.cursor/mcp.json', 'mcpServers', { url }],
-    ['.vscode/mcp.json', 'servers', { type: 'http', url }],
-  ] as const;
-  const codexBlock = `\n[mcp_servers.strukt]\nurl = "${url}"\n`;
-  for (const [name, key, entry] of jsonConfigs) {
+  const allJsonConfigs: readonly (readonly [AgentTarget, string, string, Record<string, unknown>])[] = [
+    ['claude', '.mcp.json', 'mcpServers', { type: 'http', url }],
+    ['antigravity', '.antigravity/mcp.json', 'mcpServers', { serverUrl: url, url, type: 'http' }],
+    ['opencode', 'opencode.json', 'mcp', { type: 'remote', url }],
+    ['cursor', '.cursor/mcp.json', 'mcpServers', { url }],
+    ['vscode', '.vscode/mcp.json', 'servers', { type: 'http', url }],
+  ];
+  for (const [target, name, key, entry] of allJsonConfigs) {
+    if (!targets.has(target)) continue;
     const path = join(root, name);
     const original = await read(path);
     let config: Record<string, unknown>;
@@ -56,15 +66,18 @@ export async function setupAgents(root: string): Promise<{ changed: string[]; co
     changed.push(name);
   }
 
-  const codex = '.codex/config.toml';
-  const codexPath = join(root, codex);
-  const currentCodex = await read(codexPath);
-  if (/^\s*\[mcp_servers\.strukt\]/m.test(currentCodex ?? '')) {
-    if (!currentCodex?.includes(url)) conflicts.push(codex);
-  } else {
-    await mkdir(dirname(codexPath), { recursive: true });
-    await writeFile(codexPath, `${currentCodex?.trimEnd() ?? ''}${codexBlock}`);
-    changed.push(codex);
+  if (targets.has('codex')) {
+    const codexBlock = `\n[mcp_servers.strukt]\nurl = "${url}"\n`;
+    const codex = '.codex/config.toml';
+    const codexPath = join(root, codex);
+    const currentCodex = await read(codexPath);
+    if (/^\s*\[mcp_servers\.strukt\]/m.test(currentCodex ?? '')) {
+      if (!currentCodex?.includes(url)) conflicts.push(codex);
+    } else {
+      await mkdir(dirname(codexPath), { recursive: true });
+      await writeFile(codexPath, `${currentCodex?.trimEnd() ?? ''}${codexBlock}`);
+      changed.push(codex);
+    }
   }
 
   const agents = 'AGENTS.md';

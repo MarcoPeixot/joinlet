@@ -11,7 +11,9 @@ import { IconButton } from '../ui/IconButton';
 import { PanelHeader, SidePanel } from '../ui/Panel';
 import { pluralize } from '../ui/plural';
 import { connectRepository } from '../workspace/boot';
-import { useWorkspace, workspace } from '../workspace/appWorkspace';
+import { useWorkspace } from '../workspace/appWorkspace';
+import { RemoteGithubControls } from './RemoteGithubControls';
+import { LocalGitBranches } from './LocalGitBranches';
 import { showToast } from '../ui/uiStore';
 import { branchCompareStore } from '../github/compare';
 
@@ -51,41 +53,14 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: Rea
 
 /** The GitHub panel: what changed in `.arch/`, the semantic diff and the publish (branch + PR) flow. */
 export function GithubPanel() {
-  const source = useWorkspace((s) => s.source);
-  const disconnectRemote = async () => {
-    try {
-      await workspace.flush();
-      const session = await (await fetch('/api/remote/session')).json() as { csrf: string };
-      const response = await fetch('/api/remote/disconnect', { method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf }, body: '{}' });
-      if (!response.ok) throw new Error(uiText("Não foi possível desconectar o Joinlet remoto."));
-      window.location.reload();
-    } catch (error) { showToast(error instanceof Error ? error.message : uiText("Não foi possível desconectar.")); }
-  };
-  if (collaborationSession()?.mode === 'cloud') return <SidePanel label="GitHub"><PanelHeader icon={<GitBranch size={14}/>} title="GitHub" onClose={closeGithub}/><section className="flex flex-col gap-4 p-4 text-body"><p className="font-medium">{uiText('Seu workspace está salvo no Joinlet Cloud.')}</p><p className="text-muted">{uiText('Para trabalhar com a arquitetura em um repositório, conecte o servidor MCP ao seu agente e autorize o repositório no GitHub. Esse fluxo abre o workspace do repositório.')}</p><code className="break-all rounded-control bg-panel p-3 text-caption">{collaborationSession()?.mcpUrl}</code><Button onClick={() => void disconnectRemote()}>{uiText('Sair da conta')}</Button></section></SidePanel>;
-  return source?.label.startsWith('GitHub: ') ? (
-    <SidePanel label={"GitHub"}>
-      <PanelHeader icon={<GitPullRequest size={14} />} title={"GitHub"} onClose={closeGithub} />
-      <section className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 text-body">
-        <p className="font-medium">{source.label}</p>
-        <p className="text-muted">{uiText("O editor e os agentes usam o mesmo workspace autorizado. As alterações em")} <code>{".arch/"}</code> {uiText("são salvas em uma branch do Joinlet e enviadas para revisão em um pull request.")}</p>
-        <RemotePullRequest repo={source.label.slice('GitHub: '.length)} />
-        <Button variant="secondary" onClick={() => void disconnectRemote()}>{uiText("Desconectar")}</Button>
-      </section>
-    </SidePanel>
-  ) : <GithubPanelBody />;
-}
-
-function RemotePullRequest({ repo }: { repo: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void fetch(`/api/remote/pr?repo=${encodeURIComponent(repo)}`)
-      .then((response) => response.ok ? response.json() as Promise<{ url: string | null }> : null)
-      .then((result) => { if (active) setUrl(result?.url ?? null); })
-      .catch(() => {});
-    return () => { active = false; };
-  }, [repo]);
-  return url ? <a className="text-accent hover:underline" href={url} target="_blank" rel="noopener noreferrer">{uiText("Abrir pull request no GitHub")}</a> : null;
+  const session = collaborationSession();
+  if (!session || session.mode === 'lan') return <GithubPanelBody />;
+  return <SidePanel label="GitHub">
+    <PanelHeader icon={<GitPullRequest size={14} />} title="GitHub" onClose={closeGithub} />
+    <section className="min-h-0 flex-1 overflow-y-auto p-4 text-body">
+      <RemoteGithubControls session={session} />
+    </section>
+  </SidePanel>;
 }
 
 /** The two steps of the panel: sign in, then choose the folder. */
@@ -130,14 +105,16 @@ function GithubPanelBody() {
   const [showDiff, setShowDiff] = useState(false);
   const [compareRef, setCompareRef] = useState('');
   const [authConnected, setAuthConnected] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
   const ready = useMarkdownReady();
   const html = useMemo(() => (diff ? renderMarkdown(diff) : ''), [diff, ready]);
   const store = useGithub((s) => s);
+  const authReady = authConnected || (!authConfigured && Boolean(repo?.ghReady));
   const connectBlock = !path.trim() ? uiText("Informe o caminho da pasta") : null;
-  const canPublish = authConnected && Boolean(repo?.ghReady) && changes.length > 0 && title.trim().length > 0 && !publishing;
-  const publishBlock = !authConnected ? uiText("Entre com o GitHub primeiro") : null;
+  const canPublish = authReady && Boolean(repo?.ghReady) && changes.length > 0 && title.trim().length > 0 && !publishing;
+  const publishBlock = !authReady ? uiText("Entre com o GitHub primeiro") : null;
   const connect = async () => {
     setConnecting(true);
     setSetupMessage(null);
@@ -162,8 +139,8 @@ function GithubPanelBody() {
         )}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-body">
-        <Stepper authConnected={authConnected} repoReady={Boolean(repo)} />
-        <GithubConnection onAuthChange={setAuthConnected} />
+        <Stepper authConnected={authReady} repoReady={Boolean(repo)} />
+        <GithubConnection localGhReady={Boolean(repo?.ghReady)} onAuthChange={(connected, configured) => { setAuthConnected(connected); setAuthConfigured(configured); }} />
 
         <section className={card}>
           <div>
@@ -205,6 +182,7 @@ function GithubPanelBody() {
               </code>
             </div>
             {!repo.ghReady && <p className="text-caption text-muted">{uiText("Entre com a conta GitHub acima para habilitar a publicação.")}</p>}
+            <LocalGitBranches key={repo.root} root={repo.root} refresh={store.refresh} publishing={publishing} />
             {diagramSlug && <div className="flex flex-col gap-2 border-t border-line pt-3">
               <Field label={uiText("Ref para comparar")}>
                 <input aria-label={uiText("Ref para comparar")} className={`${inputClass} h-9 font-mono text-caption`} value={compareRef} placeholder={repo.defaultBase ?? 'HEAD'} onChange={(event) => setCompareRef(event.target.value)} />
@@ -254,6 +232,17 @@ function GithubPanelBody() {
           </section>
         )}
 
+        {repo && publishedUrl && (
+          <section className={card}>
+            <p className="flex items-center gap-2 text-caption">
+              <Pill tone="ok">{uiText("PR aberto")}</Pill>
+              <a className="min-w-0 flex-1 truncate text-accent hover:underline" href={publishedUrl} target="_blank" rel="noopener noreferrer">
+                {publishedUrl}
+              </a>
+            </p>
+          </section>
+        )}
+
         {repo && changes.length > 0 && (
           <section className={card}>
             <span className={sectionLabel}>{uiText("Publicar PR")}</span>
@@ -296,14 +285,6 @@ function GithubPanelBody() {
             {publishBlock && <p id="publish-reason" className="text-caption text-muted">{publishBlock}</p>}
             <p className="text-caption leading-relaxed text-muted">{uiText("Cria a branch, commita")} <code>{".arch/"}</code> {uiText("e as configurações MCP do projeto (nunca com force) e abre o PR com o diff semântico no corpo. O título vira o assunto do commit.")}</p>
             {publishError && <p role="alert" className="text-caption text-danger">{publishError}</p>}
-            {publishedUrl && (
-              <p className="flex items-center gap-2 text-caption">
-                <Pill tone="ok">{uiText("PR aberto")}</Pill>
-                <a className="min-w-0 flex-1 truncate text-accent hover:underline" href={publishedUrl} target="_blank" rel="noopener noreferrer">
-                  {publishedUrl}
-                </a>
-              </p>
-            )}
           </section>
         )}
 
@@ -313,7 +294,7 @@ function GithubPanelBody() {
               <span className={sectionLabel}>Pull request</span>
               <button
                 type="button"
-                disabled={!authConnected || !repo.ghReady || prStatus === 'loading'}
+                disabled={!authReady || !repo.ghReady || prStatus === 'loading'}
                 className="ml-auto inline-flex items-center gap-1 text-caption font-medium text-accent hover:underline disabled:opacity-45 disabled:hover:no-underline"
                 onClick={() => void store.loadPr()}
               >

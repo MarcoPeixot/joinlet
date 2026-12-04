@@ -12,6 +12,8 @@ export interface StorageAdapter {
   write(path: string, text: string): Promise<void>;
   /** Removing a missing file is not an error. */
   remove(path: string): Promise<void>;
+  /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
+  writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart
