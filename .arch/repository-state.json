@@ -1051,10 +1051,10 @@
           "snippet": "85452e00"
         },
         {
-          "contains": "\"hono\": \"^4.13.8\"",
+          "contains": "\"hono\": \"^4.13.23\"",
           "line": 25,
           "path": "apps/server/package.json",
-          "snippet": "aed8b4db"
+          "snippet": "56682238"
         },
         {
           "contains": "import { loadWorkspace } from '@strukt/workspace';",
@@ -1470,7 +1470,7 @@
           "contains": "\"express\": \"^5.1.0\",",
           "line": 17,
           "path": "apps/remote/package.json",
-          "snippet": "88e0db3e"
+          "snippet": "07c667d3"
         },
         {
           "contains": "import type { RequestHandler } from 'express';",

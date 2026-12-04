@@ -460,7 +460,7 @@
 - `repo_41ba823706ed42`: `packages/layout/src/sketch.ts#L1` — trecho esperado: `import type { SketchShape } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L2` — trecho esperado: `"name": "@strukt/server",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L14` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
-- `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.8"`
+- `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.23"`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L1` — trecho esperado: `import { loadWorkspace } from '@strukt/workspace';`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L3` — trecho esperado: `'node:child_process'`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L4` — trecho esperado: `'node:fs/promises'`

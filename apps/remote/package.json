@@ -15,7 +15,7 @@
     "@strukt/mcp": "workspace:*",
     "@strukt/workspace": "workspace:*",
     "express": "^5.1.0",
-    "ws": "^8.18.0",
+    "ws": "^8.23.1",
     "@strukt/core": "workspace:*",
     "@anthropic-ai/sdk": "^0.128.0"
   },

@@ -26,7 +26,7 @@ A instrumentação pública não dá acesso ao painel ou dados do operador. Cole
 
 ## Dependências de segurança
 
-Markdown de workspaces e respostas de IA passa pela lista restrita de tags e atributos de apps/web/src/docs/markdown.ts. DOMPurify tem versão mínima 3.4.17 e o lockfile fixa essa correção. O backend hospedável usa ip-address 10.7.4 por override compatível, incluindo a dependência transitiva de express-rate-limit. Atualizar bibliotecas não habilita os serviços hospedados na prévia pública e não substitui a validação de permissões do servidor.
+Markdown de workspaces e respostas de IA passa pela lista restrita de tags e atributos de apps/web/src/docs/markdown.ts. O lockfile fixa DOMPurify 3.5.1 no editor, Hono 4.13.23 no servidor local e ws 8.23.1 no backend hospedável. Overrides fixam @hono/node-server 2.1.11 e cross-spawn 7.1.2 nas dependências transitivas. O CI usa o lockfile congelado e exige que bun audit passe. O backend hospedável usa ip-address 10.7.4 por override compatível, incluindo a dependência transitiva de express-rate-limit. Atualizar bibliotecas não habilita os serviços hospedados na prévia pública e não substitui a validação de permissões do servidor.
 
 ## Contas por senha
 

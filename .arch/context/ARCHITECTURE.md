@@ -265,7 +265,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/settings/AiSetupGuide.tsx` — trecho esperado: `export function AiSetupGuide`
 - `Web`: `apps/web/src/landing/landing.css` — trecho esperado: `.site-header[aria-modal=`
 - `Web`: `apps/web/src/docs/markdown.ts` — trecho esperado: `export function renderMarkdown`
-- `Web`: `apps/web/package.json` — trecho esperado: `"dompurify": "^3.4.17"`
+- `Web`: `apps/web/package.json` — trecho esperado: `"dompurify": "^3.5.1"`
 - `Web`: `apps/web/src/analytics/docs.ts` — trecho esperado: `void startAnalytics()`
 - `Web`: `apps/web/e2e/analytics.spec.ts` — trecho esperado: `content_saved`
 - `Web`: `apps/web/src/analytics/runtime.ts` — trecho esperado: `export function trackAnalytics`
@@ -1440,7 +1440,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_41ba823706ed42`: `packages/layout/src/sketch.ts#L1` — trecho esperado: `import type { SketchShape } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L2` — trecho esperado: `"name": "@strukt/server",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L14` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
-- `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.8"`
+- `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.23"`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L1` — trecho esperado: `import { loadWorkspace } from '@strukt/workspace';`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L3` — trecho esperado: `'node:child_process'`
 - `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L4` — trecho esperado: `'node:fs/promises'`

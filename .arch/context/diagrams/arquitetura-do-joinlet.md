@@ -253,7 +253,7 @@
 - `Web`: `apps/web/src/settings/AiSetupGuide.tsx` — trecho esperado: `export function AiSetupGuide`
 - `Web`: `apps/web/src/landing/landing.css` — trecho esperado: `.site-header[aria-modal=`
 - `Web`: `apps/web/src/docs/markdown.ts` — trecho esperado: `export function renderMarkdown`
-- `Web`: `apps/web/package.json` — trecho esperado: `"dompurify": "^3.4.17"`
+- `Web`: `apps/web/package.json` — trecho esperado: `"dompurify": "^3.5.1"`
 - `Web`: `apps/web/src/analytics/docs.ts` — trecho esperado: `void startAnalytics()`
 - `Web`: `apps/web/e2e/analytics.spec.ts` — trecho esperado: `content_saved`
 - `Web`: `apps/web/src/analytics/runtime.ts` — trecho esperado: `export function trackAnalytics`
