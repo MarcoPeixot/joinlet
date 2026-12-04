@@ -6,8 +6,8 @@ import { remoteConfig } from './config';
 
 const options = remoteConfig(process.env);
 await mkdir(dirname(options.databasePath), { recursive: true, mode: 0o700 });
-const { app, auth, hosted, drain } = createRemoteApp(options);
-const collaboration = createRemoteCollaboration(options, auth, hosted);
+const { app, auth, hosted, onGithubChanged, drain } = createRemoteApp(options);
+const collaboration = createRemoteCollaboration(options, auth, hosted, onGithubChanged);
 const server = app.listen(options.port, '0.0.0.0', () => console.log(`Joinlet remote listening on port ${options.port}`));
 server.on('upgrade', (request, socket, head) => void collaboration.upgrade(request, socket, head));
 

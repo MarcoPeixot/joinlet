@@ -1,4 +1,5 @@
-import { withKnowledgeHarness } from '@strukt/workspace';
+import { loadWorkspace, newWorkspace, withKnowledgeHarness } from '@strukt/workspace';
+import { diffWorkspaces, renderDiffMarkdown } from '@strukt/git';
 import { refreshGeneratedContext } from '@strukt/workspace/context-storage';
 import { assertBetaManifest, MANIFEST_PATH } from '@strukt/workspace';
 import { randomBytes } from 'node:crypto';
@@ -38,14 +39,60 @@ type Ref = { object: { sha: string } };
 type Commit = { tree: { sha: string } };
 type Tree = { truncated?: boolean; tree: { path: string; type: string; sha: string; size?: number }[] };
 type Blob = { content: string; encoding: string };
-type Pull = { html_url: string; body: string | null; head: { ref: string; repo: { full_name: string } } };
+type Pull = { number: number; html_url: string; title: string; draft: boolean; body: string | null; base: { ref: string; sha: string }; head: { ref: string; sha: string; repo: { full_name: string } } };
+type RepoInfo = { default_branch: string; permissions?: { push?: boolean }; archived?: boolean; disabled?: boolean };
 
 export const agentBranchPrefix = (userId: number) => userId === 0 ? 'strukt/shared' : `strukt/agent-${userId}`;
 
 export async function openAgentPull(api: ReturnType<typeof githubApi>, repo: string, userId: number, branchPrefix?: string): Promise<Pull | null> {
   const pulls = await api<Pull[]>(`/repos/${repo}/pulls?state=open&per_page=100`);
   const prefix = branchPrefix ?? agentBranchPrefix(userId);
-  return pulls.find((pull) => (pull.head.ref === prefix || pull.head.ref.startsWith(`${prefix}-`)) && pull.head.repo?.full_name === repo && pull.body?.includes('<!-- strukt:remote -->')) ?? null;
+  return pulls.find((pull) => (pull.head.ref === prefix || pull.head.ref.startsWith(`${prefix}-`)) && pull.head.repo?.full_name.toLowerCase() === repo.toLowerCase() && pull.body?.includes('<!-- strukt:remote -->')) ?? null;
+}
+
+export function validGithubRepo(repo: string) {
+  return REPO.test(repo) && !repo.includes('..') && repo.split('/').every(part => part !== '.');
+}
+
+export async function listWritableRepositories(api: ReturnType<typeof githubApi>, appSlug?: string): Promise<string[]> {
+  type Repository = RepoInfo & { full_name: string };
+  async function pages<T>(get: (page: number) => Promise<T[]>): Promise<T[]> {
+    const items: T[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch = await get(page);
+      items.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return items;
+  }
+  const query = (page: number) => `per_page=100&page=${page}`;
+  const repositories: Repository[] = [];
+  if (appSlug) {
+    type Installation = { id: number; app_slug: string; suspended_at: string | null; permissions: { contents?: string; pull_requests?: string } };
+    const installations = await pages(async page => (await api<{ installations: Installation[] }>(`/user/installations?${query(page)}`)).installations);
+    for (const app of installations) {
+      if (app.app_slug !== appSlug || app.suspended_at || app.permissions.contents !== 'write' || app.permissions.pull_requests !== 'write') continue;
+      repositories.push(...await pages(async page => (await api<{ repositories: Repository[] }>(`/user/installations/${app.id}/repositories?${query(page)}`)).repositories));
+    }
+  } else {
+    repositories.push(...await pages(page => api<Repository[]>(`/user/repos?${query(page)}&sort=updated`)));
+  }
+  return [...new Set(repositories.filter(repo => repo.permissions?.push && !repo.archived && !repo.disabled && validGithubRepo(repo.full_name)).map(repo => repo.full_name.toLowerCase()))].sort();
+}
+
+export async function githubReview(options: { token: string; repo: string; fetch?: typeof fetch }, includeDiff: boolean) {
+  const api = githubApi(options.token, options.fetch);
+  const pull = await openAgentPull(api, options.repo, 0);
+  const details = pull ? { url: pull.html_url, number: pull.number, title: pull.title, draft: pull.draft, branch: pull.head.ref, base: pull.base.ref } : null;
+  if (!includeDiff || !pull) return { pull: details, markdown: null };
+  const compare = await api<{ merge_base_commit: { sha: string } }>(`/repos/${options.repo}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1`);
+  const [before, after] = await Promise.all([compare.merge_base_commit.sha, pull.head.sha].map(async sha => {
+    const snapshot = await openGithubWorkspace({ ...options, userId: 0, snapshot: sha });
+    return (await loadWorkspace(snapshot))?.data;
+  }));
+  if (!after) throw new Error('O pull request não contém um workspace válido do Joinlet.');
+  const result = diffWorkspaces({ label: pull.base.ref, data: before ?? newWorkspace(after.manifest.name) }, { label: pull.head.ref, data: after });
+  return { pull: details, markdown: renderDiffMarkdown(result) };
 }
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
@@ -59,21 +106,22 @@ export async function openGithubWorkspace(options: {
   repo: string;
   userId: number;
   fetch?: typeof fetch;
+  snapshot?: string;
   baseBranch?: string;
   workBranch?: string;
   beforeCommit?: () => Promise<void>;
 }): Promise<GithubWorkspace> {
-  const { repo, token, userId } = options;
-  if (!REPO.test(repo) || repo.includes('..')) throw new Error('Repositório GitHub inválido.');
+  const { repo, token, userId, snapshot } = options;
+  if (!validGithubRepo(repo) || (snapshot && !/^[0-9a-f]{40}$/i.test(snapshot))) throw new Error('Repositório ou revisão GitHub inválida.');
   const api = githubApi(token, options.fetch);
   const base = `/repos/${repo}`;
-  const info = await api<{ default_branch: string; permissions?: { push?: boolean } }>(base);
-  if (!info.permissions?.push) throw new Error('A conta não tem permissão de escrita neste repositório.');
-  const openPull = await openAgentPull(api, repo, userId, options.workBranch);
+  const info = await api<RepoInfo>(base);
+  if (!info.permissions?.push || info.archived || info.disabled) throw new Error('A conta não tem permissão de escrita neste repositório.');
+  const openPull = snapshot ? null : await openAgentPull(api, repo, userId, options.workBranch);
   let legacyBranch: string | null = null;
-  if (userId === 0 && !openPull && !options.workBranch) {
+  if (!snapshot && userId === 0 && !openPull && !options.workBranch) {
     const pulls = await api<Pull[]>(`${base}/pulls?state=open&per_page=100`);
-    const legacy = pulls.filter((pull) => /^strukt\/agent-\d+(?:-[a-f0-9]+)?$/.test(pull.head.ref) && pull.head.repo?.full_name === repo && pull.body?.includes('<!-- strukt:remote -->'));
+    const legacy = pulls.filter((pull) => /^strukt\/agent-\d+(?:-[a-f0-9]+)?$/.test(pull.head.ref) && pull.head.repo?.full_name.toLowerCase() === repo.toLowerCase() && pull.body?.includes('<!-- strukt:remote -->'));
     if (legacy.length > 1) throw new Error('Há vários PRs anteriores do Joinlet. Revise-os antes de iniciar a branch compartilhada.');
     legacyBranch = legacy[0]?.head.ref ?? null;
   }
@@ -81,7 +129,7 @@ export async function openGithubWorkspace(options: {
   const getRef = (name: string) => api<Ref>(`${base}/git/ref/heads/${encodeURIComponent(name)}`);
   let branchExists = true;
   let head: Ref;
-  try { head = await getRef(branch); }
+  try { head = snapshot ? { object: { sha: snapshot } } : await getRef(branch); }
   catch (error) {
     if (!(error instanceof GithubHttpError) || error.status !== 404) throw error;
     branchExists = false;
@@ -90,11 +138,11 @@ export async function openGithubWorkspace(options: {
   // A commit may have succeeded while creating its PR failed. Reuse that branch
   // on the next request; only rotate a branch that already had a closed/merged PR.
   let recoveringPull = false;
-  if (!openPull && branchExists) {
+  if (!snapshot && !openPull && branchExists) {
     const previous = await api<Pull[]>(`${base}/pulls?state=all&head=${encodeURIComponent(`${repo.split('/')[0]}:${branch}`)}&per_page=1`);
     recoveringPull = previous.length === 0;
   }
-  if (!openPull && branchExists && !recoveringPull) {
+  if (!snapshot && !openPull && branchExists && !recoveringPull) {
     branch = `${options.workBranch ?? agentBranchPrefix(userId)}-${randomBytes(4).toString('hex')}`;
     branchExists = false;
     head = await getRef(legacyBranch ?? options.baseBranch ?? info.default_branch);
@@ -103,14 +151,14 @@ export async function openGithubWorkspace(options: {
   let treeSha = (await api<Commit>(`${base}/git/commits/${headSha}`)).tree.sha;
   const rootTree = await api<Tree>(`${base}/git/trees/${treeSha}`);
   if (rootTree.truncated) throw new Error('A raiz do repositório é grande demais para sincronização remota.');
-  const entries: Tree['tree'] = rootTree.tree.filter((item) => item.type === 'blob' && CONFIGS.includes(item.path as typeof CONFIGS[number]));
+  const entries: Tree['tree'] = snapshot ? [] : rootTree.tree.filter((item) => item.type === 'blob' && CONFIGS.includes(item.path as typeof CONFIGS[number]));
   const archRoot = rootTree.tree.find((item) => item.path === '.arch' && item.type === 'tree');
   if (archRoot) {
     const arch = await api<Tree>(`${base}/git/trees/${archRoot.sha}?recursive=1`);
     if (arch.truncated) throw new Error('O .arch/ é grande demais para sincronização remota.');
     entries.push(...arch.tree.filter((item) => item.type === 'blob').map((item) => ({ ...item, path: `.arch/${item.path}` })));
   }
-  for (const folder of ['.cursor', '.vscode', '.codex']) {
+  for (const folder of snapshot ? [] : ['.cursor', '.vscode', '.codex']) {
     const directory = rootTree.tree.find((item) => item.path === folder && item.type === 'tree');
     if (!directory) continue;
     const nested = await api<Tree>(`${base}/git/trees/${directory.sha}`);
@@ -230,6 +278,7 @@ export async function openGithubWorkspace(options: {
     async list() { return [...new Set([...archive.keys(), ...files.keys()])].sort(); },
     flush(this: GithubWorkspace) {
       const run = async () => {
+        if (snapshot) throw new Error('A revisão do GitHub é somente leitura.');
         if (!dirty.size && !pullPending) return pullUrl;
         if (dirty.size) {
           await refreshGeneratedContext(this, dirty.has('AGENTS.md'));
@@ -251,7 +300,7 @@ export async function openGithubWorkspace(options: {
             method: 'POST', body: JSON.stringify({ base_tree: treeSha, tree: changes }),
           });
           const commit = await api<{ sha: string }>(`${base}/git/commits`, {
-            method: 'POST', body: JSON.stringify({ message: 'docs(arch): atualiza arquitetura pelo agente', tree: nextTree.sha, parents: [headSha] }),
+            method: 'POST', body: JSON.stringify({ message: 'docs(arch): atualiza arquitetura no Joinlet', tree: nextTree.sha, parents: [headSha] }),
           });
           try {
             await api(`${base}/git/refs/heads/${branch}`, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
@@ -269,8 +318,8 @@ export async function openGithubWorkspace(options: {
         if (pullPending) {
           // The previous POST may have succeeded even when its response was lost.
           const existing = await api<Pull[]>(`${base}/pulls?state=open&head=${encodeURIComponent(`${repo.split('/')[0]}:${branch}`)}&per_page=100`);
-          const pull = existing.find(p => p.head.ref === branch && p.head.repo?.full_name === repo) ?? await api<Pull>(`${base}/pulls`, {
-            method: 'POST', body: JSON.stringify({ title: 'Atualiza arquitetura no Joinlet', head: branch, base: options.baseBranch ?? info.default_branch, body: 'Mudanças em `.arch/` criadas por um agente via Joinlet MCP.\n\n<!-- strukt:remote -->' }),
+          const pull = existing.find(p => p.head.ref === branch && p.head.repo?.full_name.toLowerCase() === repo.toLowerCase()) ?? await api<Pull>(`${base}/pulls`, {
+            method: 'POST', body: JSON.stringify({ title: 'Atualiza arquitetura no Joinlet', head: branch, base: options.baseBranch ?? info.default_branch, body: 'Mudanças em `.arch/` propostas pelo Joinlet.\n\n<!-- strukt:remote -->' }),
           });
           pullUrl = pull.html_url;
           pullPending = false;

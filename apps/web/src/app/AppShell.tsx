@@ -11,10 +11,9 @@ import { PanelSkeleton } from '../ui/PanelSkeleton';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { DiagramCanvas } from '../canvas/DiagramCanvas';
-import { AiComposer } from '../panels/AiPanel';
-import { DocModal } from '../panels/DocModal';
+import { docSession, useAi, useDoc } from '../ai/session';
+import { ContextModalMount } from '../context/ContextModalMount';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
-import { SketchView } from '../sketch/SketchView';
 import { diagramStore } from '../state/appStore';
 import { SPRING } from '../ui/motion';
 import { startAnnouncements } from '../ui/announcements';
@@ -26,6 +25,7 @@ import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { catalogStore, useCatalog } from '../workspace/catalog';
+import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
 import { CanvasChrome } from './CanvasChrome';
 import { CodeDock } from './CodeDock';
@@ -40,6 +40,9 @@ import { useSaveKeyGuard } from './useSaveKeyGuard';
 /** The Markdown editor (CodeMirror's markdown/html/css/js grammars) only loads when a doc is opened. */
 const DocumentsWorkspace = lazyWithRetry(() => import('../docs/DocumentsWorkspace'));
 const BoardView = lazyWithRetry(() => import('../board/BoardView').then((m) => ({ default: m.BoardView })));
+const SketchView = lazyWithRetry(() => import('../sketch/SketchView').then((m) => ({ default: m.SketchView })));
+const AiComposer = lazyWithRetry(() => import('../panels/AiPanel').then((m) => ({ default: m.AiComposer })));
+const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({ default: m.DocModal })));
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
@@ -48,6 +51,7 @@ const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').th
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
 const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const CreateWorkspaceDialog = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.CreateWorkspaceDialog })));
+const ProjectSdkModal = lazyWithRetry(() => import('../workspace/ProjectSdkModal').then((m) => ({ default: m.ProjectSdkModal })));
 const TemplateGallery = lazyWithRetry(() => import('./TemplateGallery').then((m) => ({ default: m.TemplateGallery })));
 const WorkspaceLibraryEditor = lazyWithRetry(() => import('../panels/WorkspaceLibraryEditor').then((m) => ({ default: m.WorkspaceLibraryEditor })));
 
@@ -58,6 +62,9 @@ const BELOW_BAR = 'absolute inset-x-0 bottom-0 top-(--sk-header-height) overflow
 function MainView() {
   const view = useWorkspace((s) => s.view);
   const presenting = useUi((s) => s.presenting);
+  const aiOpen = useAi((s) => s.open);
+  const [aiSeen, setAiSeen] = useState(false);
+  if (aiOpen && !aiSeen) setAiSeen(true);
   return (
     <>
       {view.kind === 'diagram' && !presenting && <CodeDock />}
@@ -68,7 +75,7 @@ function MainView() {
           <>
             <ChunkBoundary fill><DiagramCanvas /></ChunkBoundary>
             <ChunkBoundary><CanvasChrome /></ChunkBoundary>
-            {!presenting && <AiComposer />}
+            {!presenting && aiSeen && <ChunkBoundary><Suspense fallback={null}><AiComposer /></Suspense></ChunkBoundary>}
           </>
         )}
         {view.kind === 'doc' && (
@@ -81,7 +88,15 @@ function MainView() {
           </div>
         )}
         {(view.kind === 'diagram' || view.kind === 'doc') && !presenting && <CommentsMount />}
-        {view.kind === 'sketch' && <div className={BELOW_BAR}><SketchView key={view.slug} slug={view.slug} /></div>}
+        {view.kind === 'sketch' && (
+          <div className={BELOW_BAR}>
+            <ChunkBoundary fill>
+              <Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando…")}</div>}>
+                <SketchView key={view.slug} slug={view.slug} />
+              </Suspense>
+            </ChunkBoundary>
+          </div>
+        )}
         {view.kind === 'board' && <ChunkBoundary fill><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o overview…")}</div>}><BoardView /></Suspense></ChunkBoundary>}
         <Toast />
       </main>
@@ -176,6 +191,12 @@ export function AppShell() {
   const shareOpen = useShare((st) => st.open);
   const [shareSeen, setShareSeen] = useState(false);
   if (shareOpen && !shareSeen) setShareSeen(true);
+  const docOpen = useDoc((st) => st.open);
+  const [docSeen, setDocSeen] = useState(false);
+  if (docOpen && !docSeen) setDocSeen(true);
+  const sdkOpen = useProjectSdk((st) => st.open);
+  const [sdkSeen, setSdkSeen] = useState(false);
+  if (sdkOpen && !sdkSeen) setSdkSeen(true);
   useSaveKeyGuard();
   useSidebarYield();
   useEffect(() => {
@@ -230,7 +251,9 @@ export function AppShell() {
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
         </div>
-        <DocModal />
+        {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
+        {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
+        <ContextModalMount />
         {templatesOpen && <ChunkBoundary overlay onError={closeTemplateGallery}><Suspense fallback={null}><TemplateGallery /></Suspense></ChunkBoundary>}
         {libraryEditorOpen && <ChunkBoundary overlay><Suspense fallback={null}><WorkspaceLibraryEditor /></Suspense></ChunkBoundary>}
         {shareSeen && <ChunkBoundary overlay onError={closeShare}><Suspense fallback={null}><ShareDialog /></Suspense></ChunkBoundary>}

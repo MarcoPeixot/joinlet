@@ -16,6 +16,7 @@ import { printDiagramJson, printDiagramJsonSchema } from '@strukt/json';
 import { createStore } from 'zustand/vanilla';
 import type { DiagramStore } from '../state/diagramStore';
 import { COLLAB_WAITING_LOCK, VIEW_LOCK, switchLockedMessage } from '../state/locks';
+import { isCollaborativeSource } from './collaborativeSource';
 import { shareWithPrevious } from './collabShare';
 import { mergeManifests } from './manifestMerge';
 import { evidenceFor } from './lookup';
@@ -41,8 +42,6 @@ export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 
 /** `diagramStore.load` silently refuses while an AI draft locks it (`readOnly`); the workspace must not pretend the switch happened. */
 const PREVIOUS_UNSAVED = uiText("Algumas mudanças do workspace anterior não puderam ser salvas.");
-/** Storage whose diagrams and docs are edited through collaboration rooms (the remote adapters' labels). */
-const SHARED = /^(GitHub:|Rede local:|Local network:|Joinlet Cloud$)/;
 
 /**
  * One opened workspace: its in-memory data and the storage it saves to. Every queued write keeps
@@ -329,7 +328,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
   /** `loadSnapshot` for a workspace slug (or the empty diagram), setting `store.diagram` once it sticks. */
   const load = (slug: string | null) => {
-    loadSnapshot((slug && snapshotOf(slug)) || emptyDiagram(), session && SHARED.test(session.adapter.label) ? slug : undefined);
+    loadSnapshot((slug && snapshotOf(slug)) || emptyDiagram(), session && isCollaborativeSource(session.adapter.label) ? slug : undefined);
     store.setState({ diagram: slug });
   };
 
@@ -507,7 +506,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         const loaded = await loadWorkspace(adapter);
         const opened = loaded?.data ?? init();
         const schema = printDiagramJsonSchema();
-        const diskSchema = loaded && !SHARED.test(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;
+        const diskSchema = loaded && !isCollaborativeSource(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;
         if (!loaded) await writeFiles(adapter, workspaceFiles(opened));
         await beforeSwitch(true);
         if (openOptions.requireSaved && saver) {
@@ -526,7 +525,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
           : wanted?.kind === 'doc' && own(opened.docs, wanted.slug) !== undefined ? wanted
           : wanted?.kind === 'sketch' && own(opened.sketches, wanted.slug) !== undefined ? wanted
           : first ? {kind:'diagram'} : {kind:'board'};
-        const shared = SHARED.test(adapter.label);
+        const shared = isCollaborativeSource(adapter.label);
         const snapshot = (first && own(opened.diagrams, first)) || emptyDiagram();
 
         // No `await` from stopping the old mirror until the new saver and mirror are live: a
@@ -670,7 +669,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       if (kind === 'diagram') scheduleShared();
       scheduleManifest();
       scheduleBoard();
-      if (session && SHARED.test(session.adapter.label)) {
+      if (session && isCollaborativeSource(session.adapter.label)) {
         await saver?.flush();
         if (saver?.hasPending()) throw new Error(uiText("Salve o novo item antes de iniciar a colaboração."));
       }
@@ -787,7 +786,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
       }
       const s = session;
-      if (s && SHARED.test(s.adapter.label) && (kind === 'diagram' || kind === 'doc')) {
+      if (s && isCollaborativeSource(s.adapter.label) && (kind === 'diagram' || kind === 'doc')) {
         // A room writes these files, never this saver (and the copy read at load is stale): remove what is on disk
         // now. The host then sees the item deleted and tells its peers; the open one leaves its room below.
         for (const path of kind === 'diagram' ? [diagramPath(slug), layoutPath(slug), perspectivesPath(slug)] : [docPath(slug)]) {

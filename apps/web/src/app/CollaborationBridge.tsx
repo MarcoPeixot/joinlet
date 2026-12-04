@@ -6,8 +6,8 @@ import { aiStore } from '../ai/session';
 import { diagramStore } from '../state/appStore';
 import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { workspace, useWorkspace } from '../workspace/appWorkspace';
+import { matchesCollaborationSession } from '../workspace/collaborativeSource';
 import { collaborationSession } from '../workspace/boot';
-import { matchesRemoteSource } from '../workspace/remote';
 import { closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
@@ -19,12 +19,12 @@ const WAITING = COLLAB_WAITING_LOCK;
 /** Keeps the open diagram and its Yjs room in sync; docs bind directly in DocView. */
 export function CollaborationBridge() {
   const slug = useWorkspace((state) => state.view.kind === 'diagram' ? state.diagram : null);
-  const source = useWorkspace((state) => state.source?.label);
+  const source = useWorkspace((state) => state.source);
   const epoch = useCollaborationEpoch();
 
   useEffect(() => {
     const session = collaborationSession();
-    if (!session || !slug || !matchesRemoteSource(session, source)) return;
+    if (!session || !slug || !matchesCollaborationSession(source?.label, session)) return;
     const client = collaborationClient(session, `diagram:${slug}`);
     const undo = new Y.UndoManager([
       client.doc.getMap('style'), client.doc.getMap('elements'), client.doc.getMap('edges'),

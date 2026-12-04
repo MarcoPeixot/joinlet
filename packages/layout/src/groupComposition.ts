@@ -3,7 +3,7 @@ import type { DiagramModel, ID, NodeBox, Size } from '@strukt/core';
 import { flowOrder, groupCompositionGraph, groupCompositionHints, groupFlowLevels } from './composition';
 import {edgeLabelSize} from './labels';
 
-interface Block { id: ID; w: number; h: number; nodes: Record<ID, NodeBox> }
+export interface CompositionBlock { id: ID; w: number; h: number; nodes: Record<ID, NodeBox> }
 function applicable(model: DiagramModel): boolean {
   const nodes = model.order.filter(id => model.elements[id]?.kind === 'node');
   return nodes.length > 0 && nodes.length <= 160 && nodes.every(id => {
@@ -12,12 +12,12 @@ function applicable(model: DiagramModel): boolean {
   });
 }
 
-function translate(block: Block, x: number, y: number, out: Record<ID, NodeBox>): void {
+function translate(block: CompositionBlock, x: number, y: number, out: Record<ID, NodeBox>): void {
   for (const [id, box] of Object.entries(block.nodes)) out[id] = { ...box, x: Math.round(box.x + x), y: Math.round(box.y + y) };
 }
 
-function columns(blocks: Block[], count: number): Block[][] {
-  const out: Block[][] = Array.from({length:Math.min(count, blocks.length)}, () => []);
+function columns(blocks: CompositionBlock[], count: number): CompositionBlock[][] {
+  const out: CompositionBlock[][] = Array.from({length:Math.min(count, blocks.length)}, () => []);
   const heights = out.map(() => 0);
   for (const block of blocks) {
     const slot = heights.indexOf(Math.min(...heights));
@@ -27,7 +27,7 @@ function columns(blocks: Block[], count: number): Block[][] {
 }
 
 /** Responsibility blocks rather than an unbounded hierarchy of individual dependencies. */
-export function groupCompositionLayout(model: DiagramModel, sizes: Readonly<Record<ID, Size>> = {}, origin = {x:0,y:0}): Record<ID, NodeBox> | undefined {
+export function groupCompositionLayout(model: DiagramModel, sizes: Readonly<Record<ID, Size>> = {}, origin = {x:0,y:0}, nested: ReadonlyMap<ID, CompositionBlock> = new Map()): Record<ID, NodeBox> | undefined {
   if (!['right','left'].includes(model.style.direction) || !applicable(model)) return undefined;
   const graph = groupCompositionGraph(model), hints = groupCompositionHints(model);
   if (!hints || graph.groups.length > 12) return undefined;
@@ -41,7 +41,9 @@ export function groupCompositionLayout(model: DiagramModel, sizes: Readonly<Reco
     }
     return stored ?? defaultSize(el);
   };
-  const build = (id: ID, horizontal = false): Block => {
+  const build = (id: ID, horizontal = false): CompositionBlock => {
+    const prepared = nested.get(id);
+    if (prepared) return prepared;
     const el = model.elements[id]!;
     const kids = flowOrder(model,children.get(id) ?? []);
     if (el.kind !== 'group' || !kids.length) {
@@ -75,7 +77,7 @@ export function groupCompositionLayout(model: DiagramModel, sizes: Readonly<Reco
   const auxiliary = other.filter(id=>!causal.has(id));
   const support=graph.groups.filter(id=>hints.shared.includes(id)&&(graph.outgoing.get(id)?.size??0)>=3&&(graph.incoming.get(id)?.size??0)>=2);
   const levels=groupFlowLevels(model,new Set([...actors.map(block=>block.id),...support]));
-  const stages=new Map<number,Block[]>();
+  const stages=new Map<number,CompositionBlock[]>();
   for(const id of [...graph.groups.filter(id=>!support.includes(id)),...other.filter(id=>!auxiliary.includes(id))]){
     const rank=levels.get(id)??0;stages.set(rank,[...(stages.get(rank)??[]),blocks.get(id)!]);
   }
@@ -88,7 +90,12 @@ export function groupCompositionLayout(model: DiagramModel, sizes: Readonly<Reco
   }
   const candidates: {nodes:Record<ID,NodeBox>;width:number;score:number}[] = [];
   const choices:number[][]=[[]];
-  for(const stage of ordered){const prior=choices.splice(0);for(const choice of prior)for(let count=1;count<=Math.min(2,stage.units.length);count++)choices.push([...choice,count]);}
+  for (const stage of ordered) {
+    // Keep a pair of nested boundaries side by side even when feedback puts them in one causal layer.
+    const minimum = graph.groups.length === 2 && nested.size ? Math.min(2, stage.units.length) : 1;
+    const prior = choices.splice(0);
+    for (const choice of prior) for (let count = minimum; count <= Math.min(2, stage.units.length); count++) choices.push([...choice, count]);
+  }
   for (const choice of choices) {
     const lanes=[...(actors.length?[actors]:[]),...ordered.flatMap((stage,i)=>columns(stage.units,choice[i]!))].filter(lane=>lane.length);
     const gap=160;

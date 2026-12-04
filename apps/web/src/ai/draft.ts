@@ -53,7 +53,8 @@ export async function createDraft(
   const changes = compareModels(model, next, renamesIn(model, proposal.ops));
   // Preserve manual placement for edits, but reflow the full diagram when the AI adds a node or group.
   const placement = placeBatch(next, syncLayout(layout, next, proposal.ops), proposal.ops);
-  const autoLayout = placement.autoLayout || proposal.ops.some((op) => op.op === 'add_node' || op.op === 'add_group' || op.op === 'insert_between');
+  const directionChanged = next.style.direction !== model.style.direction;
+  const autoLayout = directionChanged || placement.autoLayout || proposal.ops.some((op) => op.op === 'add_node' || op.op === 'add_group' || op.op === 'insert_between');
   let positions = placement.positions;
   if (autoLayout) {
     try {

@@ -110,3 +110,63 @@ test("signs in from the browser, saves workspace settings and releases a persist
   ).toHaveCount(0);
   await guest.close();
 });
+
+test('Cloud collaboration keeps an icon response valid across remote revision notifications', async ({page}) => {
+  await page.route('**/auth/login', async route => {
+    const response=await route.fetch({maxRedirects:0});
+    const state=new URL(response.headers().location!).searchParams.get('state');
+    await route.fulfill({response,headers:{...response.headers(),location:`${origin}/github/callback?code=test&state=${state}`}});
+  });
+  await page.goto(`${origin}/app/?lang=en`);
+  await page.getByRole('button',{name:'Continue with GitHub'}).click();
+  await page.getByRole('button',{name:'New diagram',exact:true}).click();
+  await page.getByRole('textbox',{name:/diagram/i}).fill('Icon flow');
+  await page.keyboard.press('Enter');
+  const add=page.getByRole('button',{name:'Add node (N)',exact:true});
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect.poll(()=>page.locator('.react-flow__node').count()).toBeGreaterThan(0);
+  let release!:()=>void;
+  let nodeId='', diagramSlug='';
+  await page.route('**/api/ai/chat', async route=>{
+    const {parseDiagramJson}=await import('@strukt/json');
+    const target=route.request().postDataJSON().target;
+    diagramSlug=target.slug;
+    const model=parseDiagramJson(target.content).model;
+    nodeId=model.order.find(id=>model.elements[id]?.kind==='node')!;
+    await new Promise<void>(resolve=>{release=resolve;});
+    await route.fulfill({contentType:'application/x-ndjson',body:[{t:'Change prepared.'},{edit:{kind:'diagram',summary:'Icons added.',ops:[{op:'update',id:nodeId,set:{icon:'git-branch'}}]}},{done:true}].map(event=>JSON.stringify(event)).join('\n')+'\n'});
+  });
+  await page.getByRole('button',{name:'AI chat',exact:true}).click();
+  const panel=page.getByRole('complementary',{name:'AI chat',exact:true});
+  await panel.getByRole('textbox',{name:'Message to AI'}).fill('Add icons to the nodes');
+  await panel.getByRole('button',{name:'Send',exact:true}).click();
+  await expect.poll(()=>!!release).toBe(true);
+  // An unrelated file write advances the same host revision polled by the filesystem watcher.
+  await page.evaluate(async()=>{
+    const session=await (await fetch('/api/remote/session')).json();
+    const old=await (await fetch(`/api/remote/workspace?repo=${encodeURIComponent(session.repo)}&path=board.json`)).json();
+    const response=await fetch('/api/remote/workspace',{method:'POST',headers:{'content-type':'application/json','x-strukt-csrf':session.csrf},body:JSON.stringify({repo:session.repo,path:'board.json',text:old.text??'{"version":1,"positions":{}}',expected:old.text??null})});
+    if(!response.ok)throw Error(`Revision fixture: ${response.status}`);
+  });
+  // The adapter caches revisions for 15 seconds; a focus event forces a watcher check afterwards.
+  await page.clock.install();
+  await page.clock.fastForward(20_000);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  release();
+  await expect(panel.getByText('Icons added.',{exact:true})).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  const savedIcon = async () => {
+    const json = await page.evaluate(async slug => {
+      const session=await (await fetch('/api/remote/session')).json();
+      const response=await fetch(`/api/remote/workspace?repo=${encodeURIComponent(session.repo)}&path=${encodeURIComponent(`diagrams/${slug}.strukt.json`)}`);
+      return (await response.json()).text;
+    },diagramSlug);
+    const {parseDiagramJson}=await import('@strukt/json');
+    return parseDiagramJson(json).model.elements[nodeId]?.icon;
+  };
+  await expect.poll(savedIcon,{timeout:10_000}).toBe('git-branch');
+  await page.reload();
+  await expect(add).toBeEnabled();
+  expect(await savedIcon()).toBe('git-branch');
+});

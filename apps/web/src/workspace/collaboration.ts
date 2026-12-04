@@ -256,6 +256,10 @@ function parsePeers(data: Uint8Array): Collaborator[] {
 
 const clients = new Map<string, CollaborationClient>();
 
+export function hasUnacknowledgedCollaborationEdits(): boolean {
+  return [...clients.values()].some(client => client.pending > 0);
+}
+
 export function collaborationClient(session: RemoteSession, item: string): CollaborationClient {
   const key = JSON.stringify([session.repo, item]);
   let client = clients.get(key);

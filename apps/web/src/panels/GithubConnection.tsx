@@ -19,7 +19,7 @@ interface DeviceFlow {
   intervalSeconds: number;
 }
 
-export function GithubConnection({ onAuthChange }: { onAuthChange: (connected: boolean) => void }) {
+export function GithubConnection({ onAuthChange, localGhReady = false }: { onAuthChange: (connected: boolean, configured: boolean) => void; localGhReady?: boolean }) {
   const [auth, setAuth] = useState<AuthView>({ configured: false, connected: false, login: null });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export function GithubConnection({ onAuthChange }: { onAuthChange: (connected: b
         if (!response.ok) setError(data.error ?? uiText("Não foi possível consultar a conta GitHub."));
         else {
           setAuth({ configured: data.configured === true, connected: data.connected === true, login: data.login ?? null });
-          onAuthChange(data.connected === true);
+          onAuthChange(data.connected === true, data.configured === true);
         }
       })
       .catch(() => { if (active) setError(uiText("Servidor local indisponível. Inicie o app com bun run dev.")); })
@@ -57,7 +57,7 @@ export function GithubConnection({ onAuthChange }: { onAuthChange: (connected: b
           setFlow(null);
         } else if (result.state === 'connected' && result.login) {
           setAuth({ configured: true, connected: true, login: result.login });
-          onAuthChange(true);
+          onAuthChange(true, true);
           setFlow(null);
           void store.refresh();
         } else {
@@ -101,7 +101,7 @@ export function GithubConnection({ onAuthChange }: { onAuthChange: (connected: b
       if (!response.ok) setError(data.error ?? uiText("Não foi possível desconectar a conta."));
       else {
         setAuth({ configured: data.configured === true, connected: data.connected === true, login: data.login ?? null });
-        onAuthChange(data.connected === true);
+        onAuthChange(data.connected === true, data.configured === true);
       }
       setFlow(null);
       void store.refresh();
@@ -116,11 +116,11 @@ export function GithubConnection({ onAuthChange }: { onAuthChange: (connected: b
     <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          {auth.connected ? <CheckCircle2 size={17} className="text-(--sk-diff-added)" /> : <GitBranch size={17} className="text-muted" />}
+          {auth.connected || (!auth.configured && localGhReady) ? <CheckCircle2 size={17} className="text-(--sk-diff-added)" /> : <GitBranch size={17} className="text-muted" />}
           <div className="min-w-0">
             <h2 className="text-title font-semibold">{uiText("1. Conta GitHub")}</h2>
             <p className="mt-0.5 text-caption text-muted">
-              {loading ? uiText("Verificando conexão…") : auth.connected ? uiText("Conectado como @{0}", [auth.login]) : auth.configured ? uiText("Entre para publicar branches e pull requests.") : uiText("Login indisponível até configurar o OAuth no servidor.")}
+              {loading ? uiText("Verificando conexão…") : auth.connected ? uiText("Conectado como @{0}", [auth.login]) : auth.configured ? uiText("Entre para publicar branches e pull requests.") : localGhReady ? uiText("Conectado via gh CLI local.") : uiText("Use gh auth login no terminal ou configure o OAuth no servidor.")}
             </p>
           </div>
         </div>

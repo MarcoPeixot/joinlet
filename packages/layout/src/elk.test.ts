@@ -1,4 +1,4 @@
-import { GROUP_PADDING, applyOps, computeRects, emptyModel, intersects, own, visualBox } from '@strukt/core';
+import { GROUP_PADDING, applyOps, computeRects, emptyModel, intersects, own, syncLayout, visualBox } from '@strukt/core';
 import type { DiagramModel, DiagramOp } from '@strukt/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { autoLayout } from './elk';
@@ -60,13 +60,13 @@ describe('autoLayout', () => {
 
   it('pads groups exactly like the canvas (GROUP_PADDING, 44px on top for the title chip)', async () => {
     const m = build([{ op: 'add_group', id: 'G' }, { op: 'add_node', id: 'A', parentId: 'G' }]);
-    expect(await autoLayout(m)).toEqual({ A: { x: GROUP_PADDING.left, y: GROUP_PADDING.top } });
+    expect(await autoLayout(m)).toEqual({ A: { x: GROUP_PADDING.left, y: GROUP_PADDING.top, w: 160, h: 64 } });
   });
 
   it('starts the drawing at the origin, measuring icon captions', async () => {
     const m = build([{ op: 'add_node', id: 'Solo', icon: 'redis' }]);
     // Icon nodes are 56px wide with a 140px caption: the node box sits 42px inside the visual box.
-    expect(await autoLayout(m, {}, 'right', { x: 100, y: 50 })).toEqual({ Solo: { x: 142, y: 50 } });
+    expect(await autoLayout(m, {}, 'right', { x: 100, y: 50 })).toEqual({ Solo: { x: 142, y: 50, w: 56, h: 56 } });
   });
 
   it('uses stored sizes and handles an empty diagram', async () => {
@@ -124,4 +124,24 @@ describe('autoLayout when the ELK worker cannot run', () => {
     expect(second).toEqual(first);
     expect(workers).toHaveLength(1);
   });
+});
+
+it('replaces previous oversized boxes with the dimensions used by generic layout', async () => {
+  const model = build([{op:'set_style',set:{direction:'down'}},{op:'add_node',id:'A',presentation:'card'},{op:'add_node',id:'B',presentation:'card'}]);
+  const prev = {nodes:{A:{x:0,y:0,w:600,h:400},B:{x:0,y:0,w:600,h:400}},edges:{}};
+  const layout = syncLayout(prev, model, [], await autoLayout(model));
+  const rects = computeRects(model, layout);
+  expect(intersects(rects.A!, rects.B!)).toBe(false);
+  expect(layout.nodes.A).toMatchObject({w:204,h:84});
+});
+
+it('honors horizontal direction inside nested groups with explicit flow shapes', async () => {
+  const model = build([
+    {op:'add_group',id:'Local'}, {op:'add_group',id:'Objects',parentId:'Local'}, {op:'add_group',id:'Remote'},
+    {op:'add_node',id:'Blob',parentId:'Objects',shape:'rectangle'}, {op:'add_node',id:'Tree',parentId:'Objects',shape:'rectangle'},
+    {op:'add_node',id:'RemoteDB',parentId:'Remote',shape:'cylinder'},
+    {op:'connect',from:'Blob',to:'Tree'}, {op:'connect',from:'Tree',to:'RemoteDB'},
+  ]);
+  const nodes = await autoLayout(model, {}, 'right');
+  expect(nodes.Blob!.x).toBeLessThan(nodes.Tree!.x);
 });

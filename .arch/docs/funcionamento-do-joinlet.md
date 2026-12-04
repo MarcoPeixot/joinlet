@@ -26,7 +26,7 @@ A instrumentação pública não dá acesso ao painel ou dados do operador. Cole
 
 ## Dependências de segurança
 
-Markdown de workspaces e respostas de IA passa pela lista restrita de tags e atributos de apps/web/src/docs/markdown.ts. DOMPurify tem versão mínima 3.4.17 e o lockfile fixa essa correção. O backend hospedável usa ip-address 10.7.4 por override compatível, incluindo a dependência transitiva de express-rate-limit. Atualizar bibliotecas não habilita os serviços hospedados na prévia pública e não substitui a validação de permissões do servidor.
+Markdown de workspaces e respostas de IA passa pela lista restrita de tags e atributos de apps/web/src/docs/markdown.ts. O lockfile fixa DOMPurify 3.5.1 no editor, Hono 4.13.23 no servidor local e ws 8.23.1 no backend hospedável. Overrides fixam @hono/node-server 2.1.11 e cross-spawn 7.1.2 nas dependências transitivas. O CI usa o lockfile congelado e exige que bun audit passe. O backend hospedável usa ip-address 10.7.4 por override compatível, incluindo a dependência transitiva de express-rate-limit. Atualizar bibliotecas não habilita os serviços hospedados na prévia pública e não substitui a validação de permissões do servidor.
 
 ## Contas por senha
 
@@ -77,3 +77,25 @@ Uma sessão válida continua abrindo o workspace Cloud. URLs de workspace remoto
 `BoardView` ignora os estados intermediários de um gesto e compara seu resultado ao snapshot anterior ao início para persistir o movimento ou redimensionamento ao soltar. As chaves estáveis de conexão acompanham o mapa de renumeração de `applyOps` e são guardadas nos snapshots de undo/redo. Metadados de conexões removidas são lembrados enquanto esse histórico existe, preservando seus IDs e curvas manuais ao desfazer. Recarregar ou trocar o filtro reconstrói o store a partir do quadro persistido.
 
 Gravações concluídas em IndexedDB, pasta ou outro adaptador persistente permitem sair sem confirmação. Memória volátil, gravações pendentes/falhas e código pendente ou não aplicado mantêm a proteção de saída. `pagehide` e `visibilitychange` tentam concluir gravações; o ciclo de vida do navegador não espera essas promessas e não comprova durabilidade.
+
+## Orientação e composição do diagrama
+
+O seletor Horizontal/Vertical executa a composição e salva direção e posições no mesmo passo do histórico. Pedidos da IA que alteram a direção também recalculam posições; alterações de cor ou texto preservam a disposição manual. Grupos aninhados reservam o espaço completo dos descendentes antes de distribuir irmãos, com camadas internas na direção escolhida. Um par de limites aninhados fica lado a lado na composição horizontal mesmo com relações de retorno. O layout genérico devolve dimensões junto das posições para não reutilizar tamanhos incompatíveis de uma composição anterior.
+
+Testes cobrem um fluxo semelhante ao Git com grupos aninhados, ciclos, troca de orientação sem sobreposição e persistência após recarregar o navegador. A proteção do chat contra respostas aplicadas a um item alterado continua ativa. Não há importadores configurados para estes arquivos: as evidências e os testes documentam cobertura parcial, sem comprovar implantação em produção.
+
+## Colaboração Cloud e respostas da IA
+
+O identificador visual Joinlet Cloud participa da detecção de fontes colaborativas, junto de GitHub e rede local. Diagramas aguardam a sincronização inicial e enviam edições pela sala Yjs, sem competir com gravações REST de snapshots completos. Diagramas e documentos reconhecem a sessão Cloud mesmo quando o rótulo não contém o ID do workspace; o vínculo acompanha a identidade da fonte ao trocar de workspace.
+
+Avisos de revisão do armazenamento remoto não provocam recarga integral de uma fonte colaborativa. Isso evita invalidar uma proposta de IA pendente sem alteração do conteúdo. A proteção do chat continua rejeitando respostas quando há edição real do item ou troca de workspace. Testes cobrem a notificação de revisão durante uma resposta, a preservação de edição manual e a gravação de ícones por um backend Cloud local com colaboração real, incluindo recarga da página. Essa validação não comprova implantação em produção.
+
+## Repositórios GitHub no editor hospedado
+
+Em Configurações › GitHub ou Painéis › GitHub, a sessão web autoriza a GitHub App e seleciona um repositório gravável. A autorização para uma conta com senha preserva a identidade do Joinlet. Credenciais permanecem cifradas no servidor. Cada sessão abre um repositório por vez, com seleção validada pelo servidor, proteção CSRF e as cotas existentes. Contas autenticadas podem manter vários projetos Cloud e conectar repositórios com permissão de escrita. A prévia anônima continua com um workspace. A autorização MCP continua vinculada ao repositório aprovado para o agente.
+
+A troca de fonte abre o .arch/ do repositório na branch compartilhada. Em um repositório com histórico e sem manifesto, o Joinlet inicializa .arch/ na branch e abre um PR. O painel mostra a branch, a base, o estado aberto ou rascunho e o link do PR, com nova tentativa de abertura quando houver uma branch pendente. O diff semântico compara o ancestral comum e a revisão do PR para apresentar mudanças de arquitetura. Revisão e merge são concluídos no GitHub. O backend consulta os snapshots dos arquivos necessários ao diff, com cobertura semântica do formato Joinlet.
+
+No servidor local, o painel GitHub lista as branches existentes e atualiza a upstream da branch atual por fast-forward. A operação exige um repositório conectado, árvore limpa e um manifesto Joinlet no destino. O editor relê o workspace após a alteração.
+
+A CLI preserva a análise do repositório em `joinlet init`. Para inicializar um workspace vazio, use `joinlet init --empty`, com `--title` opcional.

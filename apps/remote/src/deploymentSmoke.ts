@@ -14,8 +14,8 @@ const mockGithub = (async (input: string | URL | Request, init?: RequestInit) =>
   const path = url.pathname;
   if (url.hostname === 'github.com' && path === '/login/oauth/access_token') return Response.json({ access_token: 'github-test-only', expires_in: 3600 });
   if (path === '/user') return Response.json({ id: 42, login: 'test-user' });
-  if (path === '/user/repos') return Response.json([{ full_name: 'org/project', permissions: { push: true } }]);
-  if (path === '/repos/org/project') return Response.json({ default_branch: 'main', permissions: { push: true } });
+  if (path === '/user/repos') return Response.json(['org/project', 'Org/alternate', 'org/unclaimed'].map(full_name => ({ full_name, permissions: { push: true } })));
+  if (/^\/repos\/org\/(project|alternate|unclaimed)$/.test(path)) return Response.json({ default_branch: 'main', permissions: { push: true } });
   if (path.endsWith('/pulls')) {
     if (init?.method === 'POST') { pullCreated = true; return Response.json({ html_url: 'https://github.com/org/project/pull/1' }); }
     return Response.json(pullCreated ? [{ html_url: 'https://github.com/org/project/pull/1', body: '<!-- strukt:remote -->', head: { ref: 'strukt/shared', repo: { full_name: 'org/project' } } }] : []);
@@ -87,11 +87,48 @@ try {
   const flowCookie = webLogin.headers.getSetCookie().find(value => value.startsWith('joinlet_oauth='))!.split(';')[0]!;
   const webCallback = await request(`/github/callback?state=${webState}&code=test`, {headers:{cookie:flowCookie}});
   assert.equal(webCallback.status, 302);
-  const repoCookie = webCallback.headers.getSetCookie().find(value => value.startsWith('strukt_session='))!.split(';')[0]!;
   const webAccountCookie = webCallback.headers.getSetCookie().find(value => value.startsWith('joinlet_session='))!.split(';')[0]!;
-  const webSession = await request('/api/remote/session', {headers:{cookie:`${repoCookie}; ${webAccountCookie}`}});
+  const webSession = await request('/api/remote/session', {headers:{cookie:webAccountCookie}});
   assert.equal(webSession.status, 200);
-  assert.equal((await webSession.json() as {repo:string}).repo, 'org/project');
+  const web = await webSession.json() as { repo: string; csrf: string };
+  assert.equal(web.repo, 'org/project');
+  const webHeaders = { cookie: webAccountCookie };
+  const selectWeb = (current: string, repo: string, csrf = web.csrf) => request('/api/github/select', {
+    ...json({ current, repo }),
+    headers: { ...webHeaders, 'content-type': 'application/json', 'x-strukt-csrf': csrf },
+  });
+  const list = await request('/api/github/repositories', { headers: webHeaders });
+  assert.deepEqual((await list.json()).repos, ['org/alternate', 'org/project', 'org/unclaimed']);
+  assert.equal((await selectWeb(web.repo, 'org/alternate', 'wrong')).status, 403);
+  assert.equal((await selectWeb(web.repo, 'org/unknown')).status, 403);
+  assert.equal((await selectWeb(web.repo, 'org/unclaimed')).status, 200);
+  remote.auth.beta.claim(44, 'org/alternate');
+  assert.equal((await selectWeb('org/unclaimed', 'org/alternate')).status, 200);
+  assert.equal((await selectWeb(web.repo, 'org/project')).status, 409);
+  assert.equal((await request('/api/remote/workspace?repo=org%2Fproject', { headers: webHeaders })).status, 409);
+  assert.equal((await request('/api/github/review?repo=org%2Fproject', { headers: webHeaders })).status, 403);
+  assert.equal((await (await request('/api/remote/session', { headers: webHeaders })).json()).repo, 'org/alternate');
+  // Connect GitHub from a Cloud account without changing its sign-in identity.
+  remote.auth.accounts.register('cloud@example.invalid', 'test-only-hash');
+  const cloudAccount = remote.auth.accounts.byEmail('cloud@example.invalid')!;
+  const cloudLogin = remote.auth.createWebSession(cloudAccount.id);
+  const cloudCookie = `joinlet_session=${cloudLogin.token}`;
+  const cloudHeaders = { cookie: cloudCookie };
+  const cloudSession = await (await request('/api/remote/session', { headers: cloudHeaders })).json();
+  const integration = (path: string, body: unknown) => request(`/api/github/${path}`, {
+    ...json(body), headers: { ...cloudHeaders, 'content-type': 'application/json', 'x-strukt-csrf': cloudLogin.csrf },
+  });
+  const connect = await integration('authorize', {});
+  assert.equal(connect.status, 200);
+  const connectState = new URL((await connect.json()).url).searchParams.get('state');
+  const connectCookie = connect.headers.getSetCookie().find(value => value.startsWith('joinlet_oauth='))!.split(';')[0];
+  assert.equal((await request(`/github/callback?state=${connectState}&code=test`, { headers: { cookie: connectCookie! } })).status, 400);
+  assert.equal((await request(`/github/callback?state=${connectState}&code=test`, { headers: { cookie: `${connectCookie}; ${cloudCookie}` } })).status, 302);
+  assert.equal(remote.auth.webSession(cloudLogin.token)?.userId, cloudAccount.id);
+  assert.equal((await integration('select', { current: null, repo: 'org/project' })).status, 200);
+  assert.equal((await (await request('/api/remote/session', { headers: cloudHeaders })).json()).repo, 'org/project');
+  assert.equal((await integration('select', { current: 'org/project', repo: null })).status, 200);
+  assert.equal((await (await request('/api/remote/session', { headers: cloudHeaders })).json()).repo, cloudSession.repo);
   // Snapshot includes committed WAL data and restores independently of the running database.
   remote.auth.beta.claim(43, 'org/backup');
   const snapshot = join(dir, 'backup.sqlite');

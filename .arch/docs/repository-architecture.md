@@ -46,7 +46,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/remote — `apps/remote`
 
-- **Express** (ícone): `apps/remote/package.json:16`, `apps/remote/src/app.ts:4`
+- **Express** (ícone): `apps/remote/package.json:17`, `apps/remote/src/app.ts:4`
 - **MCP**: `apps/remote/package.json:13`, `apps/remote/src/app.ts:7`
 - **TypeScript**: `apps/remote/src/accountDirectory.ts:1`, `apps/remote/src/accounts.ts:1`, `apps/remote/src/app.ts:1`, `apps/remote/src/auth.ts:1`, `apps/remote/src/backup.ts:1`
 - **Bun**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:6`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
@@ -56,11 +56,11 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/server — `apps/server`
 
-- **Hono** (ícone): `apps/server/package.json:24`, `apps/server/src/app.ts:1`
+- **Hono** (ícone): `apps/server/package.json:25`, `apps/server/src/app.ts:1`
 - **MCP**: `apps/server/package.json:14`, `apps/server/src/app.ts:26`
-- **TypeScript**: `apps/server/src/agentSetup.ts:1`, `apps/server/src/anthropic.ts:1`, `apps/server/src/app.ts:1`, `apps/server/src/audit.ts:1`, `apps/server/src/chat.ts:1`
+- **TypeScript**: `apps/server/src/agentRunner.ts:1`, `apps/server/src/agentSetup.ts:1`, `apps/server/src/anthropic.ts:1`, `apps/server/src/app.ts:1`, `apps/server/src/audit.ts:1`
 - **Bun**: `apps/server/src/collaborationHost.ts:7`, `apps/server/src/collaborationHost.ts:8`, `apps/server/src/connector.ts:1`, `apps/server/src/shareStack.ts:1`, `apps/server/src/shareStack.ts:11`
-- **Node.js**: `apps/server/src/agentSetup.ts:2`, `apps/server/src/agentSetup.ts:3`, `apps/server/src/agentSetup.ts:4`, `apps/server/src/app.ts:12`, `apps/server/src/app.ts:29`
+- **Node.js**: `apps/server/src/agentRunner.ts:3`, `apps/server/src/agentRunner.ts:4`, `apps/server/src/agentRunner.ts:5`, `apps/server/src/agentRunner.ts:6`, `apps/server/src/agentRunner.ts:7`
 - **SQLite**: `apps/server/src/collaborationHost.ts:7`
 
 ### strukt-vscode — `apps/vscode`
@@ -196,6 +196,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @anthropic-ai/sdk — `apps/remote/src/hostedAi.ts:1`
 - @modelcontextprotocol/sdk — `apps/remote/src/app.ts:7`
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
+- @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:10`
 - @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:5`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accounts.ts:3`
@@ -229,9 +230,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/server/src/anthropic.ts:17`
 - @strukt/git — `packages/git` — `apps/server/src/app.ts:23`
 - @strukt/json — `packages/json` — `apps/server/src/chatEdit.ts:5`
+- @strukt/layout — `packages/layout` — `apps/server/src/repoDiscovery.ts:4`
 - @strukt/mcp — `apps/mcp` — `apps/server/src/app.ts:27`
 - @strukt/ops — `packages/ops` — `apps/server/src/chatEdit.ts:6`
-- @strukt/workspace — `packages/workspace` — `apps/server/src/agentSetup.ts:1`
+- @strukt/workspace — `packages/workspace` — `apps/server/src/agentRunner.ts:1`
 - hono — `apps/server/src/app.ts:1`
 
 #### Tipos
@@ -239,6 +241,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @anthropic-ai/sdk — `apps/server/src/anthropic.ts:1`
 - @strukt/core — `packages/core` — `apps/server/src/chatEdit.ts:4`
 - @strukt/git — `packages/git` — `apps/server/src/app.ts:24`
+- @strukt/mcp — `apps/mcp` — `apps/server/src/projectInit.ts:4`
 - @strukt/ops — `packages/ops` — `apps/server/src/prompt.ts:5`
 - @strukt/workspace — `packages/workspace` — `apps/server/src/app.ts:9`
 - hono — `apps/server/src/app.ts:31`
@@ -249,14 +252,14 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @modelcontextprotocol/sdk — `apps/server/src/app.test.ts:5`
 - @strukt/core — `packages/core` — `apps/server/src/chatEdit.test.ts:7`
 - @strukt/dsl — `packages/dsl` — `apps/server/src/diagram.test.ts:3`
-- @strukt/git — `packages/git` — `apps/server/src/git.test.ts:8`
+- @strukt/git — `packages/git` — `apps/server/src/git.test.ts:9`
 - @strukt/git — `packages/git` — `apps/server/src/app.test.ts:11`
 - @strukt/json — `packages/json` — `apps/server/src/chatRepair.test.ts:3`
 - @strukt/ops — `packages/ops` — `apps/server/src/diagram.test.ts:6`
 - @strukt/web — `apps/web` — `apps/server/src/collaborationHttp.test.ts:10`
 - @strukt/workspace — `packages/workspace` — `apps/server/src/collaborationHttp.test.ts:8`
 - @strukt/workspace — `packages/workspace` — `apps/server/src/app.test.ts:7`
-- vitest — `apps/server/src/agentSetup.test.ts:4`
+- vitest — `apps/server/src/agentRunner.test.ts:4`
 
 ### strukt-vscode
 
@@ -285,7 +288,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
 - @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:5`
-- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:11`
+- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
 - @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:6`
 - @codemirror/search — `apps/web/src/panels/CodePanel.tsx:7`
@@ -351,9 +354,9 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/web/e2e/components.spec.ts:2`
 - @strukt/dsl — `packages/dsl` — `apps/web/src/code/importFormats.test.ts:2`
 - @strukt/json — `packages/json` — `apps/web/src/code/sync.test.ts:5`
-- @strukt/json — `packages/json` — `apps/web/e2e/group-composition.spec.ts:5`
+- @strukt/json — `packages/json` — `apps/web/e2e/chat-edit.spec.ts:184`
 - @strukt/layout — `packages/layout` — `apps/web/src/samples/example-routing.test.ts:4`
-- @strukt/layout — `packages/layout` — `apps/web/e2e/group-composition.spec.ts:1`
+- @strukt/layout — `packages/layout` — `apps/web/e2e/composition.spec.ts:26`
 - @strukt/mcp — `apps/mcp` — `apps/web/e2e/architecture-features.spec.ts:4`
 - @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/hosted.ts:6`
 - @strukt/server — `apps/server` — `apps/web/src/integrations/svgCompat.test.ts:7`
@@ -380,7 +383,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
-- ./documents.css — `apps/web/src/docs/DocView.tsx:9`
+- ./documents.css — `apps/web/src/docs/DocView.tsx:10`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:4`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
 - ./styles/app.css — `apps/web/src/main.tsx:7`
@@ -400,8 +403,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 98.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 186.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 185.
 
 ### @strukt/core
 

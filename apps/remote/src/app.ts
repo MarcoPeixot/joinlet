@@ -56,6 +56,14 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   const hosted = createHostedBackend(options, auth);
+  const githubChangeListeners = new Set<(repo: string, path: string) => void>();
+  const onGithubChanged = (listener: (repo: string, path: string) => void) => {
+    githubChangeListeners.add(listener);
+    return () => { githubChangeListeners.delete(listener); };
+  };
+  const notifyGithubChanged = (repo: string, paths: Iterable<string>) => {
+    for (const path of paths) for (const listener of githubChangeListeners) listener(repo, path);
+  };
   app.use(accountDirectory(auth, options.accountDirectoryToken));
   const repositories = createRepositoryHub(options, auth, hosted);
   hosted.onChanged(repositories.changed);
@@ -116,7 +124,14 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     if (!access) return res.sendStatus(401);
     try {
       const grant = await auth.githubToken(access);
-      const adapter = await openGithubWorkspace({ ...grant, userId: 0, fetch: options.fetch });
+      const rawAdapter = await openGithubWorkspace({ ...grant, userId: 0, fetch: options.fetch });
+      const touched = new Set<string>();
+      const adapter: typeof rawAdapter = {
+        ...rawAdapter,
+        async write(path, text) { await rawAdapter.write(path, text); touched.add(path); },
+        async remove(path) { await rawAdapter.remove(path); touched.add(path); },
+        flush() { return rawAdapter.flush(); },
+      };
       auth.beta.claim(grant.userId, grant.repo);
       setRequestPlans(auth.beta.accountPlan(grant.userId), auth.beta.workspacePlan(grant.repo));
       const loaded = await loadWorkspace(adapter);
@@ -132,6 +147,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       await server.connect(transport);
       res.on('close', () => { void transport.close(); void server.close(); });
       await transport.handleRequest(req, res, req.body);
+      if (touched.size) notifyGithubChanged(grant.repo, touched);
     } catch (error) {
       if (error instanceof BetaLimitError && !res.headersSent) return res.status(403).json(error.toJSON());
       if (!res.headersSent) res.status(502).json({ error: error instanceof Error ? error.message : 'Não foi possível acessar o repositório.' });
@@ -139,8 +155,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.get('/api/remote/session', async (req, res) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
+    const grant = auth.browserAccess(req.headers.cookie);
     if (!grant) return res.status(401).json({ error: 'Entre pelo agente para conectar um repositório.', mcpUrl: auth.resource });
     try {
       const github = await auth.githubForGrant(grant);
@@ -150,8 +165,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.get('/api/remote/plan', async (req, res) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
+    const grant = auth.browserAccess(req.headers.cookie);
     if (!grant) return res.status(401).json({ error: 'Sign in to see your beta usage.' });
     try {
       const github = await auth.githubForGrant(grant);
@@ -162,8 +176,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.get('/api/remote/revision', async (req, res) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
+    const grant = auth.browserAccess(req.headers.cookie);
     if (!grant || req.query.repo !== grant.repo) return res.status(401).json({ error: 'Sessão inválida.' });
     try {
       const github = await auth.githubForGrant(grant);
@@ -185,8 +198,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.get('/api/remote/pr', async (req, res) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
+    const grant = auth.browserAccess(req.headers.cookie);
     if (!grant || req.query.repo !== grant.repo) return res.status(401).json({ error: 'Sessão inválida.' });
     try {
       const github = await auth.githubForGrant(grant);
@@ -196,10 +208,10 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.post('/api/remote/disconnect', (req, res) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
+    const grant = auth.browserAccess(req.headers.cookie);
     if (!grant || req.header('x-strukt-csrf') !== grant.csrf) return res.status(401).json({ error: 'Sessão inválida.' });
-    auth.revokeBrowser(token!);
+    const token = cookie(req.headers.cookie, 'strukt_session');
+    if (token) auth.revokeBrowser(token);
     const webToken = cookie(req.headers.cookie, 'joinlet_session');
     if (webToken) auth.revokeWebSession(webToken);
     res.clearCookie('joinlet_session', { path: '/' });
@@ -208,9 +220,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   const browser = async (req: express.Request, res: express.Response) => {
-    const token = cookie(req.headers.cookie, 'strukt_session');
-    const grant = token ? auth.browserGrant(token) : null;
-    if (!grant || (req.method !== 'GET' && req.header('x-strukt-csrf') !== grant.csrf)) {
+    const grant = auth.browserAccess(req.headers.cookie);
+    if (!grant || (req.method !== 'GET' && (req.header('x-strukt-csrf') !== grant.csrf || (req.header('origin') && req.header('origin') !== auth.publicUrl) || req.header('sec-fetch-site') === 'cross-site'))) {
       res.status(401).json({ error: 'Sessão inválida.' });
       return null;
     }
@@ -231,7 +242,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try {
       const adapter = await browser(req, res);
       if (!adapter) return;
-      const setup = adapter.setupAgents(auth.resource);
+      const managed = auth.browserAccess(req.headers.cookie)?.webToken;
+      const setup = managed ? { changed: [], conflicts: [] } : adapter.setupAgents(auth.resource);
       if ((await adapter.read('strukt.json')) === null) {
         await writeWorkspace(adapter, newWorkspace(adapter.repo.split('/')[1]!));
       }
@@ -255,15 +267,31 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try {
       const adapter = await browser(req, res);
       if (!adapter) return;
-      const { path, text, remove, expected } = req.body as { path?: unknown; text?: unknown; remove?: unknown; expected?: unknown };
-      if (typeof path !== 'string' || (text !== undefined && typeof text !== 'string') || (expected !== undefined && expected !== null && typeof expected !== 'string')) {
-        return res.status(400).json({ error: 'Arquivo inválido.' });
+      const body = req.body as { path?: unknown; text?: unknown; remove?: unknown; expected?: unknown; writes?: unknown };
+      const items = Array.isArray(body.writes) ? body.writes : [body];
+      if (!items.length || items.length > 50) return res.status(400).json({ error: 'Lote de arquivos inválido.' });
+      const parsed: { path: string; text?: string; remove?: boolean; expected?: string | null }[] = [];
+      for (const raw of items) {
+        if (!raw || typeof raw !== 'object') return res.status(400).json({ error: 'Arquivo inválido.' });
+        const { path, text, remove, expected } = raw as { path?: unknown; text?: unknown; remove?: unknown; expected?: unknown };
+        if (typeof path !== 'string' || (text !== undefined && typeof text !== 'string') || (expected !== undefined && expected !== null && typeof expected !== 'string')) {
+          return res.status(400).json({ error: 'Arquivo inválido.' });
+        }
+        if (remove !== true && typeof text !== 'string') return res.status(400).json({ error: 'Informe text ou remove.' });
+        parsed.push({ path, text: typeof text === 'string' ? text : undefined, remove: remove === true, expected: expected as string | null | undefined });
       }
-      if (expected !== undefined && await adapter.read(path) !== expected) return res.status(409).json({ error: 'O arquivo mudou no GitHub. Recarregue antes de salvar.' });
-      if (remove === true) await adapter.remove(path);
-      else if (typeof text === 'string') await adapter.write(path, text);
-      else return res.status(400).json({ error: 'Informe text ou remove.' });
-      return res.json({ ok: true, pullRequest: await adapter.flush(), revision: adapter.revision });
+      for (const item of parsed) {
+        if (item.expected !== undefined && await adapter.read(item.path) !== item.expected) {
+          return res.status(409).json({ error: 'O arquivo mudou no GitHub. Recarregue antes de salvar.' });
+        }
+      }
+      for (const item of parsed) {
+        if (item.remove) await adapter.remove(item.path);
+        else await adapter.write(item.path, item.text!);
+      }
+      const pullRequest = await adapter.flush();
+      notifyGithubChanged(adapter.repo, parsed.map((item) => item.path));
+      return res.json({ ok: true, pullRequest, revision: adapter.revision });
     } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
@@ -290,5 +318,5 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     res.status(status).json({ error: status === 413 ? 'Request body is too large.' : status === 400 ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
   };
   app.use(errors);
-  return { app, auth, hosted, repositories, drain: () => { draining = true; repositories.close(); } };
+  return { app, auth, hosted, repositories, onGithubChanged, drain: () => { draining = true; repositories.close(); } };
 }

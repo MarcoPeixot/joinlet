@@ -1,6 +1,8 @@
 import { uiText } from '../i18n';
 import { useLayoutEffect, useRef } from 'react';
-import { BadgeAlert, Boxes, Copy, Eye, Download, FileCode2, GitCommitHorizontal, GitPullRequest, History, ImageDown, LayoutTemplate, Link2, ListVideo, MessageCircle, Presentation, PanelRight, Settings, UsersRound } from 'lucide-react';
+import { BadgeAlert, Boxes, Copy, Eye, Download, FileCode2, GitCommitHorizontal, GitPullRequest, History, ImageDown, LayoutTemplate, Link2, ListVideo, MessageCircle, Presentation, PanelRight, Search, Settings, UsersRound } from 'lucide-react';
+import { startTour } from '../onboarding/tour';
+import { documentationUrl } from '../ui/documentation';
 import { openTemplateGallery } from '../actions/templates';
 import { openSaveTemplate } from '../actions/library';
 import type { ReactNode } from 'react';
@@ -196,9 +198,18 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
             <span className={`${SEP} hidden md:block`} />
           </>
         )}
+        <IconButton data-tour="palette" label={uiText("Comandos (⌘K)")} onClick={() => uiStore.setState({ paletteOpen: true })}>
+          <Search />
+        </IconButton>
         <IconButton data-tour="ai" label={uiText("Chat com a IA")} title={uiText("Conversar com a IA sobre os diagramas e documentos")} pressed={chatOpen} onClick={() => toggleRightPanel('chat')}>
           <MessageCircle />
         </IconButton>
+        <Menu label={uiText("Ajuda")} trigger={<IconButton label={uiText("Ajuda")}><span className="text-caption font-semibold leading-none" aria-hidden>?</span></IconButton>}>
+          {onDiagram && <MenuItem onSelect={startTour}>{uiText("Fazer o tour")}</MenuItem>}
+          <MenuItem onSelect={() => openSettings('shortcuts')}>{uiText("Atalhos")}</MenuItem>
+          <MenuSeparator />
+          <MenuItem hint="↗" onSelect={() => window.open(documentationUrl(), '_blank', 'noopener,noreferrer')}>{uiText("Documentação")}</MenuItem>
+        </Menu>
         <IconButton label={uiText("Configurações (⌘,)")} onClick={() => openSettings()}>
           <Settings />
         </IconButton>

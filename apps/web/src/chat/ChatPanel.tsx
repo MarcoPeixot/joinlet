@@ -5,6 +5,8 @@ import type { Assistant } from '@strukt/workspace';
 import { ArrowDown, ArrowUp, ChevronDown, Copy, FileText, History, MessageCirclePlus, RotateCcw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../ai/markdown';
+import { openSettings } from '../settings/store';
+import { isBrowserPreview } from '../settings/publicAccess';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Menu, MenuCheckItem, MenuGroup, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
@@ -220,6 +222,12 @@ export function ChatPanel() {
           <div className="sk-chat-empty flex flex-col gap-4 text-body">
             {chats.length > 0 && <ChatHistory compact onOpen={openChat} onShowAll={() => setHistoryView(true)} />}
             <div className="pt-4 pb-1"><img src="/brand/jo-connected-v2.webp" width="1536" height="1024" alt="" className="mb-3 h-20 w-30 object-contain" /><h3 className="text-heading font-medium tracking-tight text-ink">{uiText("O que vamos construir?")}</h3><p className="mt-2 text-caption leading-relaxed text-muted">{uiText("Explore a arquitetura ou peça uma alteração em")} {openTitle ? uiText("“{0}”", [openTitle]) : uiText("seu workspace")}.</p></div>
+            {isBrowserPreview() && (
+              <div className="flex flex-col items-start gap-2 rounded-control border border-line bg-panel-2/60 p-3 text-caption text-muted">
+                <p>{uiText("A IA não está habilitada nesta prévia")}</p>
+                <Button size="sm" variant="secondary" onClick={() => openSettings('ai')}>{uiText("Como configurar a IA")}</Button>
+              </div>
+            )}
             <div className="flex flex-col items-start gap-1.5">
               {SUGGESTIONS[kind].map((text) => (
                 <button key={text} type="button" onClick={() => { setDraft(text); input.current?.focus(); }} className="w-full rounded-control bg-panel-2/50 px-3 py-2.5 text-left text-caption text-muted transition-colors hover:bg-panel-2 hover:text-ink">
@@ -274,9 +282,14 @@ export function ChatPanel() {
         {error && (
           <div role="alert" className="flex flex-col items-start gap-2 text-body text-danger">
             <p>{error}</p>
-            {!offline && (
-              <Button size="sm" icon={<RotateCcw size={13} />} onClick={() => void chatStore.getState().retry()}>{uiText("Tentar de novo")}</Button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {!offline && (
+                <Button size="sm" icon={<RotateCcw size={13} />} onClick={() => void chatStore.getState().retry()}>{uiText("Tentar de novo")}</Button>
+              )}
+              {(offline || isBrowserPreview()) && (
+                <Button size="sm" variant="secondary" onClick={() => openSettings('ai')}>{uiText("Configurar IA")}</Button>
+              )}
+            </div>
           </div>
         )}
       </div>}

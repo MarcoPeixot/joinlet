@@ -31,6 +31,7 @@ export interface CliArgs {
   format?: string;
   /** `publish` only. */
   title?: string;
+  empty?: boolean;
   bodyFile?: string;
   branch?: string;
   base?: string;
@@ -66,7 +67,7 @@ Uso:
   joinlet <comando> [opções]
 
 Comandos:
-  init [--check] [--json]                  Inicializa .arch a partir do repositório e documentos
+  init [--check | --empty [--title <nome>]] [--json]                  Inicializa .arch a partir do repositório e documentos
   connect [--cloud-url <url> --pair <code>] Abre o editor local ou conecta este computador à Cloud
   watch                                   Acompanha mudanças do código e atualiza .arch
   verify [--json] [--strict]                Verifica código vinculado, fontes, diagramas e contexto; strict exige cobertura e revisão das divergências
@@ -151,6 +152,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { error: string } 
       continue;
     }
     if (arg === '--check') args.check = true;
+    else if (arg === '--empty') args.empty = true;
     else if (arg === '--json') args.json = true;
     else if (arg === '--drift') args.drift = true;
     else if (arg === '--strict') args.strict = true;
@@ -160,6 +162,8 @@ export function parseArgs(argv: readonly string[]): CliArgs | { error: string } 
     else if (arg.startsWith('-')) return { error: `Opção desconhecida: "${arg}".` };
     else args.refs.push(arg);
   }
+
+  if (args.empty && (args.command !== 'init' || args.check)) return { error: 'Use --empty apenas com init, sem --check.' };
 
   if (['init','connect','watch'].includes(args.command) && args.refs.length) {
     if(args.refs.length!==1 || args.dirExplicit)return {error:'Choose one repository folder, with a positional path or --dir.'};

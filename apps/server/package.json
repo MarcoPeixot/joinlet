@@ -18,10 +18,11 @@
     "@strukt/mcp": "workspace:*",
     "@strukt/dsl": "workspace:*",
     "@strukt/json": "workspace:*",
+    "@strukt/layout": "workspace:*",
     "@strukt/ops": "workspace:*",
     "@strukt/workspace": "workspace:*",
     "ajv": "^8.20.0",
-    "hono": "^4.13.8"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@types/bun": "^1.2.0",

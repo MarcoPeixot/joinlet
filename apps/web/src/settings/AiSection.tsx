@@ -275,7 +275,8 @@ function OpenAiCard({ view, active }: { view: SettingsView; active: boolean }) {
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void save({ openai: { baseUrl: url.trim() || null } });
+          const nextUrl = url.trim() || null;
+          void save({ openai: { baseUrl: nextUrl }, ...(nextUrl && view.models.openai.edit ? { provider: 'openai' } : {}) });
         }}
       >
         <div className="flex items-center gap-2">

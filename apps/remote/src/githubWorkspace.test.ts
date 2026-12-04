@@ -2,7 +2,51 @@ import { withAccessPlan } from '@strukt/workspace/access-context';
 import { BETA_PLAN } from '@strukt/workspace';
 import { addItem, newWorkspace, workspaceFiles } from '@strukt/workspace';
 import { describe, expect, it } from 'vitest';
-import { openGithubWorkspace } from './githubWorkspace';
+import { githubApi, githubReview, listWritableRepositories, openGithubWorkspace } from './githubWorkspace';
+
+it('compares the merge base and exact pull-request head for semantic review', async () => {
+  const mergeBase = 'a'.repeat(40), head = 'b'.repeat(40), base = 'c'.repeat(40);
+  const data = addItem(newWorkspace('Remote'), 'diagram', 'API').data;
+  const after = workspaceFiles(data);
+  after['diagrams/api.strukt.json'] = JSON.stringify({ version: 1, nodes: [{ id: 'Queue' }], connections: [] });
+  const fetcher = (async (input: string | URL | Request) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/pulls')) return Response.json([{
+      number: 42, title: 'Add queue', draft: false, html_url: 'https://github.com/org/repo/pull/42', body: '<!-- strukt:remote -->',
+      head: { ref: 'strukt/shared', sha: head, repo: { full_name: 'Org/Repo' } }, base: { ref: 'main', sha: base },
+    }]);
+    if (path === '/repos/org/repo') return Response.json({ default_branch: 'main', permissions: { push: true } });
+    if (path.endsWith(`/compare/${base}...${head}`)) return Response.json({ merge_base_commit: { sha: mergeBase } });
+    if (path.endsWith(`/commits/${mergeBase}`)) return Response.json({ tree: { sha: 'before' } });
+    if (path.endsWith(`/commits/${head}`)) return Response.json({ tree: { sha: 'after' } });
+    if (path.endsWith('/trees/before')) return Response.json({ tree: [] });
+    if (path.endsWith('/trees/after')) return Response.json({ tree: [{ path: '.arch', type: 'tree', sha: 'arch' }] });
+    if (path.endsWith('/trees/arch')) return Response.json({ tree: Object.keys(after).map((path, i) => ({ path, type: 'blob', sha: String(i) })) });
+    const blob = /\/blobs\/(\d+)$/.exec(path);
+    if (blob) return Response.json({ encoding: 'base64', content: Buffer.from(Object.values(after)[Number(blob[1])]!).toString('base64') });
+    throw new Error(`Unexpected GitHub request ${path}`);
+  }) as typeof fetch;
+  const result = await githubReview({ token: 'test', repo: 'org/repo', fetch: fetcher }, true);
+  expect(result.pull).toMatchObject({ number: 42, base: 'main', branch: 'strukt/shared' });
+  expect(result.markdown).toContain('Queue');
+});
+
+it('lists only active writable repositories installed on the configured GitHub App', async () => {
+  const fetcher = (async (input: string | URL | Request) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === '/user/installations') return Response.json({ installations: [
+      { id: 1, app_slug: 'joinlet', suspended_at: null, permissions: { contents: 'write', pull_requests: 'write' } },
+      { id: 2, app_slug: 'joinlet', suspended_at: null, permissions: { contents: 'read', pull_requests: 'write' } },
+    ] });
+    if (pathname === '/user/installations/1/repositories') return Response.json({ repositories: [
+      { full_name: 'Org/Writable', permissions: { push: true } },
+      { full_name: 'Org/Archived', permissions: { push: true }, archived: true },
+      { full_name: 'Org/Readable', permissions: { push: false } },
+    ] });
+    throw new Error(`Unexpected GitHub request ${pathname}`);
+  }) as typeof fetch;
+  expect(await listWritableRepositories(githubApi('test', fetcher), 'joinlet')).toEqual(['org/writable']);
+});
 
 const legacyPull = (id: number) => ({
   html_url: `https://github.com/org/repo/pull/${id}`,

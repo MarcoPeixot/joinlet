@@ -2,7 +2,7 @@
 
 > Parte da arquitetura de “Joinlet” (visão completa em [ARCHITECTURE.md](../ARCHITECTURE.md)). Gerado pelo Joinlet: não edite à mão.
 
-`.arch/diagrams/repository.strukt.json` · 16 componentes, 44 conexões
+`.arch/diagrams/repository.strukt.json` · 16 componentes, 46 conexões
 
 ```json
 {
@@ -321,6 +321,14 @@
     {
       "from": "repo_8c5967fd8486f3",
       "to": "repo_d4ff4b28356bed"
+    },
+    {
+      "from": "repo_86104d06094ed0",
+      "to": "repo_71391bfad4e6b4"
+    },
+    {
+      "from": "repo_484fb1e9cea553",
+      "to": "repo_41ba823706ed42"
     }
   ]
 }
@@ -356,7 +364,8 @@
 - `edge:repo_3b4e3efd29cd13→repo_e27f3faa9152db`: `apps/web/e2e/group-composition.spec.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_3b4e3efd29cd13→repo_e86a0d465b5caa`: `apps/web/src/code/sync.test.ts#L5` — trecho esperado: `'@strukt/json'`
 - `edge:repo_41ba823706ed42→repo_e27f3faa9152db`: `packages/layout/src/canvasFrames.ts#L2` — trecho esperado: `'@strukt/core'`
-- `edge:repo_484fb1e9cea553→repo_4c5a34d0f0b789`: `apps/server/src/app.ts#L27` — trecho esperado: `'@strukt/mcp'`
+- `edge:repo_484fb1e9cea553→repo_41ba823706ed42`: `apps/server/src/repoDiscovery.ts#L4` — trecho esperado: `'@strukt/layout'`
+- `edge:repo_484fb1e9cea553→repo_4c5a34d0f0b789`: `apps/server/src/projectInit.ts#L4` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_484fb1e9cea553→repo_71391bfad4e6b4`: `apps/server/src/app.ts#L24` — trecho esperado: `'@strukt/git'`
 - `edge:repo_484fb1e9cea553→repo_d4ff4b28356bed`: `apps/server/src/app.ts#L9` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_484fb1e9cea553→repo_d5a16586640c40`: `apps/server/src/prompt.ts#L5` — trecho esperado: `'@strukt/ops'`
@@ -375,6 +384,7 @@
 - `edge:repo_71391bfad4e6b4→repo_e27f3faa9152db`: `packages/git/src/diff.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L27` — trecho esperado: `"../../server/src/anthropic"`
 - `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L11` — trecho esperado: `'@strukt/mcp'`
+- `edge:repo_86104d06094ed0→repo_71391bfad4e6b4`: `apps/remote/src/githubWorkspace.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/betaAccounts.ts#L2` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
 - `edge:repo_8c5967fd8486f3→repo_d4ff4b28356bed`: `scripts/check-repository-parsers.ts#L2` — trecho esperado: `'../packages/workspace/src/repository/syntax.ts'`
@@ -434,7 +444,7 @@
 - `repo_41ba823706ed42`: `packages/layout/src/compositionRoutes.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/elk.ts#L1` — trecho esperado: `import { GROUP_PADDING, defaultSize, own, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/eraserRouter.ts#L1` — trecho esperado: `import { LayoutManager, routeCorridorConnectionBatch } from '@eraserlabs/layout';`
-- `repo_41ba823706ed42`: `packages/layout/src/groupComposition.fixture.json#L1` — trecho esperado: `{`
+- `repo_41ba823706ed42`: `packages/layout/src/gitComposition.fixture.ts#L1` — trecho esperado: `import { applyOps, emptyModel } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/groupComposition.ts#L1` — trecho esperado: `import { cardSize, computeRects, defaultSize, GROUP_PADDING, nodeVariant, own, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/groupRoutes.ts#L1` — trecho esperado: `import { groupTitleBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/index.ts#L1` — trecho esperado: `export * from './route';`
@@ -450,19 +460,19 @@
 - `repo_41ba823706ed42`: `packages/layout/src/sketch.ts#L1` — trecho esperado: `import type { SketchShape } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L2` — trecho esperado: `"name": "@strukt/server",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L14` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
-- `repo_484fb1e9cea553`: `apps/server/package.json#L24` — trecho esperado: `"hono": "^4.13.8"`
+- `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.23"`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L1` — trecho esperado: `import { loadWorkspace } from '@strukt/workspace';`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L3` — trecho esperado: `'node:child_process'`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L4` — trecho esperado: `'node:fs/promises'`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L5` — trecho esperado: `'node:os'`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L6` — trecho esperado: `'node:path'`
+- `repo_484fb1e9cea553`: `apps/server/src/agentRunner.ts#L7` — trecho esperado: `'node:util'`
 - `repo_484fb1e9cea553`: `apps/server/src/agentSetup.ts#L1` — trecho esperado: `import { withKnowledgeHarness } from '@strukt/workspace';`
-- `repo_484fb1e9cea553`: `apps/server/src/agentSetup.ts#L2` — trecho esperado: `'node:fs/promises'`
-- `repo_484fb1e9cea553`: `apps/server/src/agentSetup.ts#L3` — trecho esperado: `'node:crypto'`
-- `repo_484fb1e9cea553`: `apps/server/src/agentSetup.ts#L4` — trecho esperado: `'node:path'`
 - `repo_484fb1e9cea553`: `apps/server/src/anthropic.ts#L1` — trecho esperado: `import type Anthropic from '@anthropic-ai/sdk';`
 - `repo_484fb1e9cea553`: `apps/server/src/app.ts#L1` — trecho esperado: `import { streamSSE } from 'hono/streaming';`
-- `repo_484fb1e9cea553`: `apps/server/src/app.ts#L12` — trecho esperado: `'node:os'`
 - `repo_484fb1e9cea553`: `apps/server/src/app.ts#L26` — trecho esperado: `'@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'`
-- `repo_484fb1e9cea553`: `apps/server/src/app.ts#L29` — trecho esperado: `'node:fs/promises'`
 - `repo_484fb1e9cea553`: `apps/server/src/audit.ts#L1` — trecho esperado: `import { createHash, randomBytes } from 'node:crypto';`
 - `repo_484fb1e9cea553`: `apps/server/src/chat.ts#L1` — trecho esperado: `import { MODELS } from './anthropic';`
-- `repo_484fb1e9cea553`: `apps/server/src/chatEdit.ts#L1` — trecho esperado: `import { DIAGRAM_DESIGN_GUIDANCE } from './diagramDesign';`
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L8` — trecho esperado: `'bun'`
 - `repo_484fb1e9cea553`: `apps/server/src/connector.ts#L1` — trecho esperado: `import { serve, file } from 'bun';`
@@ -518,7 +528,7 @@
 - `repo_86104d06094ed0`: `apps/remote/Dockerfile#L1` — trecho esperado: `FROM oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598 AS build`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L2` — trecho esperado: `"name": "@strukt/remote",`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L13` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
-- `repo_86104d06094ed0`: `apps/remote/package.json#L16` — trecho esperado: `"express": "^5.1.0",`
+- `repo_86104d06094ed0`: `apps/remote/package.json#L17` — trecho esperado: `"express": "^5.1.0",`
 - `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L1` — trecho esperado: `import type { RequestHandler } from 'express';`
 - `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L2` — trecho esperado: `'node:crypto'`
 - `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
@@ -560,13 +570,13 @@
 - `repo_bde7b76204809a`: `apps/cli/src/commands/export.ts#L1` — trecho esperado: `import { basename, dirname, join, resolve } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L1` — trecho esperado: `import { readFile, stat } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L2` — trecho esperado: `'node:path'`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/init.ts#L1` — trecho esperado: `import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/list.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/pr-comment.ts#L1` — trecho esperado: `import { prComment } from '@strukt/git';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/publish.ts#L1` — trecho esperado: `import { readFile } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/repository.ts#L1` — trecho esperado: `import { mkdir, stat } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/site.ts#L1` — trecho esperado: `import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/sources.ts#L1` — trecho esperado: `import { addItem, slugify } from '@strukt/workspace';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/sync.ts#L1` — trecho esperado: `import { own, syncLayout } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/package.json#L2` — trecho esperado: `"name": "@strukt/workspace",`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/accessContext.ts#L1` — trecho esperado: `import { AsyncLocalStorage } from 'node:async_hooks';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/agentHarness.ts#L1` — trecho esperado: `const START = '\<!-- joinlet:knowledge-harness:start --\>';`
@@ -669,6 +679,8 @@
 | `repo_4c5a34d0f0b789` | `repo_484fb1e9cea553` | `>` seta | — |
 | `repo_86104d06094ed0` | `repo_e27f3faa9152db` | `>` seta | — |
 | `repo_8c5967fd8486f3` | `repo_d4ff4b28356bed` | `>` seta | — |
+| `repo_86104d06094ed0` | `repo_71391bfad4e6b4` | `>` seta | — |
+| `repo_484fb1e9cea553` | `repo_41ba823706ed42` | `>` seta | — |
 
 ## Documentos ligados
 

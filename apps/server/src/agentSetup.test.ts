@@ -30,4 +30,17 @@ describe('agent setup', () => {
       expect(JSON.parse(await readFile(join(root, '.mcp.json'), 'utf8')).mcpServers.strukt.url).toBe('http://example.com/mcp');
     } finally { await rm(root, { recursive: true, force: true }); }
   });
+
+  it('writes targeted MCP configs for Antigravity and OpenCode when requested', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'strukt-setup-ext-'));
+    try {
+      await mkdir(join(root, '.arch'));
+      const res = await setupAgents(root, { agents: ['antigravity', 'opencode'] });
+      expect(res.changed).toEqual(expect.arrayContaining(['.arch/agent.json', '.antigravity/mcp.json', 'opencode.json', 'AGENTS.md']));
+      const agy = JSON.parse(await readFile(join(root, '.antigravity', 'mcp.json'), 'utf8'));
+      expect(agy.mcpServers.strukt.serverUrl).toBe(`http://127.0.0.1:8787/mcp/${res.id}`);
+      const oc = JSON.parse(await readFile(join(root, 'opencode.json'), 'utf8'));
+      expect(oc.mcp.strukt).toEqual({ type: 'remote', url: `http://127.0.0.1:8787/mcp/${res.id}` });
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });

@@ -179,3 +179,22 @@ test('chat splits a diagram into two real items, persists them and undoes both p
   await expect(page.locator('.react-flow__node[data-id="Indexador docs"]')).toBeVisible();
   await expect(page.locator('.react-flow__node[data-id="Consulta API"]')).toHaveCount(0);
 });
+
+test('a streamed request can add icons to existing nodes without moving them or reporting a stale item', async ({page}) => {
+  const {parseDiagramJson}=await import('@strukt/json');
+  const before=(await savedDiagram(page))!;
+  await page.route('**/api/ai/chat', async route => {
+    const model=parseDiagramJson(route.request().postDataJSON().target.content).model;
+    const ops=model.order.filter(id=>model.elements[id]!.kind==='node').map(id=>({op:'update',id,set:{icon:'server'}}));
+    await route.fulfill({contentType:'application/x-ndjson',body:[{t:'Alteração preparada.'},{edit:{kind:'diagram',summary:'Ícones adicionados.',ops}},{done:true}].map(event=>JSON.stringify(event)).join('\n')+'\n'});
+  });
+  await page.getByRole('button',{name:'Chat com a IA',exact:true}).click();
+  await send(page,'Coloca ícone nos nós');
+  await expect(chat(page).getByText('Ícones adicionados.',{exact:true})).toBeVisible();
+  await expect(chat(page).getByRole('alert')).toHaveCount(0);
+  await expect.poll(async()=>{
+    const state=(await savedDiagram(page))!;
+    return state.model.order.filter(id=>state.model.elements[id]!.kind==='node').every(id=>state.model.elements[id]!.icon==='server');
+  }).toBe(true);
+  expect((await savedDiagram(page))!.layout.nodes).toEqual(before.layout.nodes);
+});

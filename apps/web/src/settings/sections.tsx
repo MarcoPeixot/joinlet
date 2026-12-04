@@ -10,6 +10,8 @@ import { Segmented, inputClass } from '../ui/controls';
 import { Switch } from '../ui/Switch';
 import { ACCENTS, ACCENT_LABEL, ACCENT_SWATCH } from '../ui/accent';
 import { setAccent, setFlowAnimation, setMinimap, setReduceMotion, setSidebarOpen, setTheme, useUi } from '../ui/uiStore';
+import { collaborationSession, connectRepository } from '../workspace/boot';
+import { RemoteGithubControls } from '../panels/RemoteGithubControls';
 import { settingsApi } from './client';
 import type { GitRepoInfo } from './client';
 import { filterShortcuts } from './shortcuts';
@@ -118,16 +120,23 @@ function readRepo(): string {
 type GitCheck = { state: 'idle' } | { state: 'running' } | { state: 'ok'; repo: GitRepoInfo; changes: number } | { state: 'error'; error: string; unavailable: boolean };
 
 export function GithubSection() {
+  const session = collaborationSession();
+  return session && session.mode !== 'lan' ? <RemoteGithubControls session={session} /> : <LocalGithubSection />;
+}
+
+function LocalGithubSection() {
   const [dir, setDir] = useState(readRepo);
   const [check, setCheck] = useState<GitCheck>({ state: 'idle' });
   const verify = async () => {
     const path = dir.trim();
-    try {
-      globalThis.localStorage?.setItem(REPO_KEY, path);
-    } catch {
-      // still checked for this session
-    }
     setCheck({ state: 'running' });
+    try {
+      await connectRepository(path);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : uiText("Não foi possível conectar o repositório.");
+      setCheck({ state: 'error', error: message, unavailable: message.includes('bun run dev') });
+      return;
+    }
     const res = await settingsApi.git(path);
     setCheck(res.ok ? { state: 'ok', repo: res.value.repo, changes: res.value.changes.length } : { state: 'error', error: res.error, unavailable: res.status === 404 });
   };
@@ -152,7 +161,7 @@ export function GithubSection() {
               <StatusRow label={uiText("Repositório")} value={check.repo.nameWithOwner ?? check.repo.root} />
               <StatusRow label={"Branch"} value={check.repo.branch} />
               <StatusRow label={uiText("Base padrão")} value={check.repo.defaultBase ?? '—'} />
-              <StatusRow label={uiText("Conta GitHub")} value={check.repo.ghReady ? uiText("pronta para publicar") : uiText("não conectada — abra GitHub no topo")} ok={check.repo.ghReady} />
+              <StatusRow label={uiText("Conta GitHub")} value={check.repo.ghReady ? uiText("pronta para publicar") : uiText("não conectada — abra Painéis › GitHub")} ok={check.repo.ghReady} />
               <StatusRow label={uiText("Mudanças no .arch/")} value={check.changes ? uiText("{0} pendente{1}", [check.changes, check.changes === 1 ? '' : 's']) : uiText("nenhuma")} />
             </Group>
           </m.div>

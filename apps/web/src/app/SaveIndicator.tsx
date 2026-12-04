@@ -1,5 +1,5 @@
 import { uiText } from '../i18n';
-import { useWorkspace } from '../workspace/appWorkspace';
+import { reloadWorkspace, useWorkspace } from '../workspace/appWorkspace';
 import { retrySave } from '../workspace/boot';
 
 const dot = 'h-1.5 w-1.5 flex-none rounded-full';
@@ -11,7 +11,8 @@ const dot = 'h-1.5 w-1.5 flex-none rounded-full';
 export function SaveIndicator() {
   const save = useWorkspace((s) => s.save);
   const error = useWorkspace((s) => s.saveError);
-  const memory = useWorkspace((s) => s.source?.kind === 'memory');
+  const source = useWorkspace((s) => s.source);
+  const memory = source?.kind === 'memory';
   if (memory) {
     return (
       <span
@@ -25,7 +26,7 @@ export function SaveIndicator() {
   if (save === 'error') {
     return (
       <span className="flex items-center gap-2 px-1 text-caption text-danger" title={error ?? undefined} role="status" aria-live="polite">
-        <span className={`${dot} bg-danger`} />{uiText("Não salvo")}<button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void retrySave()}>{uiText("Tentar de novo")}</button>
+        <span className={`${dot} bg-danger`} />{uiText("Não salvo")}<button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void retrySave()}>{uiText("Tentar de novo")}</button>{source?.kind === 'folder' && <button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void reloadWorkspace()}>{uiText("Recarregar")}</button>}
       </span>
     );
   }

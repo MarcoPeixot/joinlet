@@ -11,6 +11,7 @@ import { diagramStore } from './state/appStore';
 import { createRouteRunner } from './state/routeRunner';
 import { startRouting } from './state/routing';
 import { bootWorkspace, guardUnsavedChanges, getBootPhase, collaborationSession, createBrowserWorkspace } from './workspace/boot';
+import { isBrowserPreview } from './settings/publicAccess';
 import { showToast } from './ui/uiStore';
 import { startAnalytics, analyticsEditorReady, analyticsEdit, trackAnalytics } from './analytics/client';
 
@@ -44,12 +45,20 @@ void bootWorkspace().then(async () => {
   const applied = url.searchParams.get('stage') === 'applied';
   const source = modelFor(applied ? 'applied' : 'idle');
   const elements = Object.fromEntries(Object.entries(source.elements).map(([id, element]) => [id, { ...element, label: uiText(element.label ?? id) }]));
-  await createBrowserWorkspace(uiText('Exemplo do Joinlet'));
+  let inNewWorkspace = false;
+  if (!isBrowserPreview()) {
+    try {
+      await createBrowserWorkspace(uiText('Exemplo do Joinlet'));
+      inNewWorkspace = true;
+    } catch (error) {
+      if ((error as { code?: unknown })?.code !== 'WORKSPACE_LIMIT_REACHED') throw error;
+    }
+  }
   await workspace.create('diagram', uiText('Pedidos'), { model: { ...source, elements }, layout: { nodes: Object.fromEntries(Object.entries(POSITIONS).filter(([id]) => id in elements)), edges: {} } });
   await workspace.flush();
   url.searchParams.delete('example'); url.searchParams.delete('stage');
   history.replaceState(null, '', url);
-  showToast(uiText('Exemplo aberto em um novo workspace.'));
+  showToast(inNewWorkspace ? uiText('Exemplo aberto em um novo workspace.') : uiText('Exemplo aberto no workspace atual.'));
 }).catch(error => showToast(error instanceof Error ? error.message : uiText('Não foi possível abrir o exemplo.')));
 
 createRoot(document.getElementById('root')!).render(

@@ -167,6 +167,56 @@ export async function gitChanges(runner: CommandRunner, dir: string): Promise<Gi
   return { ok: true, changes: parseChanges(status.stdout) };
 }
 
+export async function gitBranches(runner: CommandRunner, dir: string) {
+  const resolved = await resolveLightRoot(dir);
+  if ('error' in resolved) return { ok: false as const, error: resolved.error };
+  const git = (args: string[]) => runner('git', args, { cwd: resolved.root });
+  const [branches, current, upstream] = await Promise.all([
+    git(['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads/']),
+    git(['branch', '--show-current']),
+    git(['rev-parse', '--symbolic-full-name', '@{upstream}']),
+  ]);
+  if (branches.code || current.code) return { ok: false as const, error: 'Não foi possível listar as branches locais.' };
+  return { ok: true as const, branches: branches.stdout.trim().split('\n').filter(Boolean), current: current.stdout.trim(), upstream: upstream.code === 0 ? upstream.stdout.trim().replace(/^refs\/remotes\//, '') : null };
+}
+
+export async function updateGitWorktree(runner: CommandRunner, dir: string, action: 'switch' | 'pull', expectedBranch: string, branch?: string) {
+  const error = (message: string) => ({ ok: false as const, error: message });
+  const git = (args: string[]) => runner('git', args, { cwd: dir, env: { GIT_TERMINAL_PROMPT: '0' } });
+  const head = () => git(['rev-parse', '--verify', 'HEAD']);
+  const current = () => git(['branch', '--show-current']);
+  const clean = async () => {
+    const status = await git(['status', '--porcelain', '--untracked-files=all']);
+    return status.code === 0 && !status.stdout;
+  };
+  const original = await head();
+  if (original.code || (await current()).stdout.trim() !== expectedBranch) return error('A branch atual mudou. Atualize o painel e tente novamente.');
+  if (!(await clean())) return error('Há mudanças locais. Faça commit ou stash antes de trocar de branch ou atualizar.');
+
+  let next;
+  if (action === 'switch') {
+    if (!branch || branch.startsWith('-') || (await git(['check-ref-format', `refs/heads/${branch}`])).code) return error('Branch local inválida.');
+    next = await git(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`]);
+    if (next.code) return error('A branch local não existe.');
+  } else {
+    if (!expectedBranch || (await git(['rev-parse', '--verify', '@{upstream}'])).code) return error('A branch atual precisa de uma upstream configurada.');
+    const remote = await git(['config', '--get', `branch.${expectedBranch}.remote`]);
+    if (remote.code || !remote.stdout.trim()) return error('A branch atual precisa de uma upstream configurada.');
+    const fetched = await git(['fetch', '--no-recurse-submodules', '--', remote.stdout.trim()]);
+    if (fetched.code) return error('Não foi possível atualizar a upstream. Confira a conexão e as credenciais do Git.');
+    next = await git(['rev-parse', '--verify', '@{upstream}^{commit}']);
+    if (next.code) return error('A branch upstream não existe.');
+  }
+  const sha = next.stdout.trim();
+  const manifest = await git(['ls-tree', sha, '--', '.arch/strukt.json']);
+  if (manifest.code || !/^100(?:644|755) blob /.test(manifest.stdout)) return error('A branch de destino não contém um workspace do Joinlet.');
+  if (!(await clean()) || (await head()).stdout !== original.stdout || (await current()).stdout.trim() !== expectedBranch) return error('O repositório mudou durante a operação. Atualize o painel e tente novamente.');
+  const result = action === 'switch'
+    ? await git(['switch', '--no-guess', '--no-overwrite-ignore', '--', branch!])
+    : await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-overwrite-ignore', sha]);
+  return result.code ? error(result.stderr.trim() || 'Não foi possível atualizar a branch.') : { ok: true as const };
+}
+
 /** Repo info + pending `.arch/` changes, for the GitHub panel. */
 export async function gitStatus(runner: CommandRunner, dir: string, options: GitStatusOptions = {}): Promise<GitStatusReply> {
   const { cache = defaultGhCache, cacheKey = null, now = Date.now } = options;

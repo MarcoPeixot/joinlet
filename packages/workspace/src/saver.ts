@@ -1,4 +1,5 @@
 import { MANIFEST_PATH } from './manifest';
+import { StorageConflict } from './storage';
 import type { StorageAdapter } from './storage';
 
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error';
@@ -83,6 +84,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     const taken = [...queue];
     queue.clear();
     let failed: string | null = null;
+    let conflict = false;
     let written = false;
     /** Lowest rank that failed: nothing ranked after it is attempted (the manifest never lists a file that isn't written). */
     let blocked = Infinity;
@@ -102,40 +104,54 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       }
     }
     batch.sort((a, b) => a.rank - b.rank);
-    if (adapter.batch && failed) for (const item of batch) requeue(item.path,item.content);
-    if (adapter.batch && !failed) {
-      const effective = batch.filter(({path,text}) => text === null || known.get(path) !== text);
-      try {
-        if (effective.length) await adapter.batch(effective.map(({path,text}) => ({path,text,expected:known.get(path) ?? null})));
-        for (const {path,text} of effective) { if (text === null) known.delete(path); else known.set(path,text); }
-        written = effective.length > 0;
-      } catch (err) { for (const item of effective) requeue(item.path,item.content); failed = failure(effective[0]?.path ?? 'workspace',err); }
-    }
-    for (const { path, content, text, rank: order } of adapter.batch ? [] : batch) {
-      if (order > blocked) {
-        requeue(path, content);
-        continue;
-      }
-      try {
-        if (text === null) {
-          await adapter.remove(path);
+    if (adapter.batch || adapter.writeBatch) {
+      if (failed) for (const { path, content } of batch) requeue(path, content);
+      const writeBatch = adapter.batch
+        ? (items: typeof batch) => adapter.batch!(items.map(({ path, text }) => ({ path, text, expected: known.get(path) ?? null })))
+        : (items: typeof batch) => adapter.writeBatch!(items.map(({ path, text }) => ({ path, text })));
+      const pending = batch.filter(({ path, text }) => text === null || known.get(path) !== text);
+      if (!failed && pending.length) {
+        try {
+          await writeBatch(pending);
           written = true;
-          known.delete(path);
-        } else if (known.get(path) !== text) {
-          await adapter.write(path, text);
-          written = true;
-          known.set(path, text);
+          for (const { path, text } of pending) {
+            if (text === null) known.delete(path);
+            else known.set(path, text);
+          }
+        } catch (err) {
+          for (const { path, content } of pending) requeue(path, content);
+          if (err instanceof StorageConflict) conflict = true;
+          failed ??= failure(pending[0]!.path, err);
         }
-      } catch (err) {
-        requeue(path, content);
-        failed ??= failure(path, err);
-        blocked = Math.min(blocked, order);
+      }
+    } else {
+      for (const { path, content, text, rank: order } of batch) {
+        if (order > blocked) {
+          requeue(path, content);
+          continue;
+        }
+        try {
+          if (text === null) {
+            await adapter.remove(path);
+            written = true;
+            known.delete(path);
+          } else if (known.get(path) !== text) {
+            await adapter.write(path, text);
+            written = true;
+            known.set(path, text);
+          }
+        } catch (err) {
+          requeue(path, content);
+          if (err instanceof StorageConflict) conflict = true;
+          failed ??= failure(path, err);
+          blocked = Math.min(blocked, order);
+        }
       }
     }
     if (disposed) return;
     if (failed) {
       failures++;
-      if (failures <= retries) {
+      if (!conflict && failures <= retries) {
         setStatus('pending');
         arm(retryDelay * failures);
       } else {

@@ -15,7 +15,7 @@ import { privateValues } from './secrets';
 import { authToken, tokenHash } from './accounts';
 import type { RemoteAuth, RemoteAuthOptions } from './auth';
 import type { HostedBackend } from './hosted';
-import { heldCookie } from './hosted';
+import { heldCookie } from './cookies';
 import { hostedRepositoryAnalyzer } from './hostedAi';
 import { githubApi, GithubHttpError, openGithubWorkspace } from './githubWorkspace';
 import { githubSnapshot } from './repositorySnapshot';

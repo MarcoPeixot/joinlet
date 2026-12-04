@@ -13,9 +13,12 @@ import { openGithubWorkspace } from './githubWorkspace';
 import type { createRemoteAuth } from './auth';
 import type { HostedBackend } from './hosted';
 
-const sessionToken = (header: string | undefined) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith('strukt_session='))?.slice('strukt_session='.length);
-
-export function createRemoteCollaboration(options: RemoteAuthOptions, auth: ReturnType<typeof createRemoteAuth>, hosted?: HostedBackend) {
+export function createRemoteCollaboration(
+  options: RemoteAuthOptions,
+  auth: ReturnType<typeof createRemoteAuth>,
+  hosted?: HostedBackend,
+  onGithubChanged?: (listener: (repo: string, path: string) => void) => () => void,
+) {
   const db = new Database(options.databasePath, { create: true });
   configureRuntimeDatabase(db);
   const persistence = createSqliteCollaborationPersistence(db);
@@ -29,7 +32,8 @@ export function createRemoteCollaboration(options: RemoteAuthOptions, auth: Retu
       if (repo.startsWith('cloud:') && hosted) return hosted.store.adapter(repo);
       const grant = grants.get(repo);
       if (!grant) throw new Error('Sessão do repositório indisponível.');
-      const github = await auth.githubForGrant(grant);
+      // Accepted Yjs updates can still need projection after the browser changes source.
+      const github = await auth.githubForGrant(grant, true);
       return openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
     },
     onError: (room, error) => void rooms.error(room, error),
@@ -44,13 +48,16 @@ export function createRemoteCollaboration(options: RemoteAuthOptions, auth: Retu
     delayMs: 2500,
   });
   rooms = createCollaborationRooms(store);
-  hosted?.onChanged((workspace,path) => {
-    if(publishingProjection)return;
+  const projectExternal = (workspace: string, path: string) => {
     const diagram=/^diagrams\/([A-Za-z0-9_-]+)\.(?:strukt|layout)\.json$/.exec(path);
     const doc=/^docs\/([A-Za-z0-9_-]+)\.md$/.exec(path);
     const item=diagram?`diagram:${diagram[1]}`:doc?`doc:${doc[1]}`:null;
     if(item)store.project(collaborationRoomName(workspace,item));
+  };
+  hosted?.onChanged((workspace, path) => {
+    if (!publishingProjection) projectExternal(workspace, path);
   });
+  onGithubChanged?.(projectExternal);
   const reconcile=setInterval(()=>{if(!hosted)return;for(const[room,state]of watchedRooms){if(state.peers===0&&Date.now()-state.lastActive>120_000){watchedRooms.delete(room);continue;}const revision=hosted.store.revision(state.workspace);if(revision!==state.revision){state.revision=revision;store.project(room);}}},1000);reconcile.unref();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
   const accessChecks=new Map<import('ws').WebSocket,()=>boolean>();
@@ -69,15 +76,18 @@ export function createRemoteCollaboration(options: RemoteAuthOptions, auth: Retu
       if (url.pathname !== '/api/collaboration') return reject(socket, 403);
       if (options.siteUrl && request.headers.host?.toLowerCase() !== new URL(options.publicUrl).host) return reject(socket, 403);
       if (request.headers.origin !== allowedOrigin) return reject(socket, 403);
-      const requestedRepo=url.searchParams.get('repo')??undefined;
-      const cloud = hosted?.context(request.headers.cookie,requestedRepo?.startsWith('cloud:')?requestedRepo:undefined);
-      const token = sessionToken(request.headers.cookie);
-      const grant = token ? auth.browserGrant(token) : null;
+      const requestedRepo = url.searchParams.get('repo') ?? undefined;
+      const cloud = hosted?.context(request.headers.cookie, requestedRepo?.startsWith('cloud:') ? requestedRepo : undefined);
+      const grant = auth.browserAccess(request.headers.cookie);
       if ((!cloud && !grant) || url.searchParams.get('repo') !== (cloud?.workspace ?? grant?.repo)) return reject(socket, 401);
       const github = cloud ? null : await auth.githubForGrant(grant!);
       const scope = cloud?.workspace ?? grant!.repo;
       const member = cloud?.member ?? String(github!.userId);
-      const valid = () => cloud ? cloud.valid() : !!auth.browserGrant(token!);
+      const valid = () => {
+        if (cloud) return cloud.valid();
+        const current = auth.browserAccess(request.headers.cookie);
+        return current?.repo === grant?.repo && current?.githubSession === grant?.githubSession;
+      };
       const presence = auth.beta.presence(scope);
       if(cloud)hosted!.store.touch(cloud);else presence.touch(member);
       const room = collaborationRoomName(scope, `${url.searchParams.get('kind')}:${url.searchParams.get('slug')}`);

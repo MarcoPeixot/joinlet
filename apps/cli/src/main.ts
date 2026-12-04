@@ -2,6 +2,7 @@
 import { ADMIN_PLAN, SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { withAccessPlan } from '@strukt/workspace/access-context';
 import { parseArgs, USAGE } from './args';
+import { runInit } from './commands/init';
 import { runVerify } from './commands/verify';
 import { runCheck } from './commands/check';
 import { runContext } from './commands/context';
@@ -38,6 +39,7 @@ export async function run(argv: readonly string[], io: CliIo = consoleIo): Promi
   try {
     switch (args.command) {
       case 'init':
+        if (args.empty || (args.title && !args.check)) return await runInit(args, io);
       case 'watch':
       case 'connect':
         return await (await import('./commands/repository')).runRepository(args, io);

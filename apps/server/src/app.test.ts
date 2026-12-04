@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -578,5 +578,70 @@ it('allows only one concurrent local write for the same expected file content', 
     })));
     expect(responses.filter(r => r.status === 200)).toHaveLength(1);
     expect(responses.filter(r => r.status === 409)).toHaveLength(11);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('falls back to local gh CLI auth when OAuth client ID is not configured', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'joinlet-gh-fallback-'));
+  await mkdir(join(root, '.arch'));
+  const storage = createFsAdapter(join(root, '.arch'));
+  try {
+    await writeWorkspace(storage, newWorkspace('LocalGh'));
+    const seenEnv: Array<Record<string, string | undefined> | undefined> = [];
+    const auth = {
+      view: () => ({ configured: false, connected: false, login: null }),
+      startDeviceFlow: async () => ({ ok: false as const, status: 503, error: 'not configured' }),
+      pollDeviceFlow: async () => ({ state: 'error' as const, error: 'not configured' }),
+      disconnect: async () => {},
+      token: async () => null,
+    } as unknown as GithubAuth;
+    const runner = async (cmd: string, args: readonly string[], options?: { env?: Record<string, string | undefined> }) => {
+      if (cmd === 'gh') seenEnv.push(options?.env);
+      if (cmd === 'git' && args[0] === 'rev-parse') return { code: 0, stdout: 'true\n', stderr: '' };
+      if (cmd === 'git' && args[0] === 'branch') return { code: 0, stdout: 'main\n', stderr: '' };
+      if (cmd === 'git' && args[0] === 'status') return { code: 0, stdout: '', stderr: '' };
+      if (cmd === 'gh' && args[0] === 'auth') return { code: 0, stdout: 'logged in\n', stderr: '' };
+      if (cmd === 'gh' && args[0] === 'repo') return { code: 0, stdout: 'owner/repo\nmain\n', stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const app = createApp({ ai: null, githubAuth: auth, runner });
+    const res = await app.request(`/api/git/status?dir=${encodeURIComponent(root)}`);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; repo: { ghReady: boolean; nameWithOwner: string | null } };
+    expect(body.ok).toBe(true);
+    expect(body.repo.ghReady).toBe(true);
+    expect(body.repo.nameWithOwner).toBe('owner/repo');
+    expect(seenEnv.every((env) => env?.GH_TOKEN !== 'strukt-oauth-not-connected')).toBe(true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('initializes a local project, discovers default diagrams, and sets up selected local agents via HTTP routes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'joinlet-p1-routes-'));
+  try {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'demo-shop', dependencies: { react: '^19', hono: '^4', pg: '^8' } }));
+    let current: string | null = null;
+    const app = createApp({ selectedRepo: { get: () => current, set: async (dir) => { current = dir; } } });
+
+    const initRes = await post(app, '/api/project/init', { dir: root });
+    expect(initRes.status).toBe(200);
+    expect(await initRes.json()).toMatchObject({ ok: true, root, name: 'demo-shop', initialized: true, diagramCount: 0 });
+    expect(current).toBe(root);
+
+    const discoverRes = await post(app, '/api/project/discover', { dir: root });
+    expect(discoverRes.status).toBe(200);
+    expect(await discoverRes.json()).toMatchObject({ ok: true, mode: 'default' });
+
+    const detectRes = await app.request('/api/agents/detect');
+    expect(detectRes.status).toBe(200);
+    const detected = await detectRes.json() as { agents: Array<{ id: string }> };
+    expect(detected.agents.map((a) => a.id)).toEqual(['claude', 'antigravity', 'codex', 'opencode']);
+
+    const setupRes = await post(app, '/api/agents/setup', { dir: root, agents: ['antigravity', 'opencode'] });
+    expect(setupRes.status).toBe(200);
+    const setupBody = await setupRes.json() as { ok: boolean; changed: string[]; mcpUrl: string; prompt: string };
+    expect(setupBody.ok).toBe(true);
+    expect(setupBody.changed).toEqual(expect.arrayContaining(['.antigravity/mcp.json', 'opencode.json', 'AGENTS.md']));
+    expect(setupBody.mcpUrl).toContain('http://127.0.0.1:8787/mcp/');
+    expect(setupBody.prompt).toContain('demo-shop');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
