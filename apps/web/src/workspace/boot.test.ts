@@ -577,3 +577,33 @@ describe('openFolderPicker success toast (follow-up): never hides the load warni
     expect(f.ui.uiStore.getState().toast).toBe('Workspace aberto em repo/.arch.');
   });
 });
+
+describe('openFolderPicker without a connector nor a folder picker (Safari/Firefox): says what works here', () => {
+  it('offers a hosted guest to sign in instead of sending them to joinlet connect', async () => {
+    const f = await freshBoot();
+    await bootIntoBrowser(f);
+    (await import('../settings/publicAccess')).setBrowserGuest(true);
+    vi.mocked(f.folder.canPickFolder).mockReturnValue(false);
+
+    await f.boot.openFolderPicker();
+
+    const ui = f.ui.uiStore.getState();
+    expect(ui.toast).toBe('Para abrir uma pasta, entre na sua conta e conecte este computador, ou use o Chrome ou o Edge.');
+    expect(ui.toastAction?.label).toBe('Entrar na conta');
+    expect(f.folder.pickFolder).not.toHaveBeenCalled();
+    expect(f.appWorkspace.workspace.store.getState().source).toEqual({ kind: 'indexeddb', label: 'Navegador' });
+  });
+
+  it('keeps the connector instructions for a local install', async () => {
+    const f = await freshBoot();
+    await bootIntoBrowser(f);
+    vi.mocked(f.folder.canPickFolder).mockReturnValue(false);
+
+    await f.boot.openFolderPicker();
+
+    const ui = f.ui.uiStore.getState();
+    expect(ui.toast).toBe('Execute joinlet connect no computador para escolher uma pasta.');
+    expect(ui.toastAction).toBeNull();
+    expect(f.folder.pickFolder).not.toHaveBeenCalled();
+  });
+});
