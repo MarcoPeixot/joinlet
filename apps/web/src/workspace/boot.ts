@@ -3,7 +3,7 @@ import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
 import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
-import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, setBrowserGuest } from '../settings/publicAccess';
+import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, isHostedApp, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
 import { systemMessage, uiText } from '../i18n';
 import {
@@ -26,6 +26,7 @@ import { workspace } from './appWorkspace';
 import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission } from './folder';
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
+import { folderUnavailable } from './folderUnavailable';
 import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
@@ -225,7 +226,7 @@ async function openBrowserGuest(): Promise<void> {
 export async function bootWorkspace(): Promise<void> {
   setBrowserGuest(false);
   const preview = isBrowserPreview();
-  const hosted = globalThis.document?.querySelector('meta[name="strukt-mode"]')?.getAttribute('content') === 'remote';
+  const hosted = isHostedApp();
   const optional = hosted && allowsOptionalLogin();
   const query = new URLSearchParams(location.search);
   try {
@@ -514,7 +515,11 @@ workspace.store.subscribe((state, previous) => {
 export async function openFolderPicker(): Promise<void> {
   try {
     if(await (await import('./openRepositoryFolder')).openRepositoryFolder())return;
-    if(!canPickFolder())throw Error(uiText('Execute joinlet connect no computador para escolher uma pasta.'));
+    if (!canPickFolder()) {
+      const { message, signIn } = folderUnavailable({ preview: isBrowserPreview(), guest: isBrowserGuest(), hosted: isHostedApp() });
+      showToast(message, signIn ? { label: uiText('Entrar na conta'), run: () => void signInToCloud().catch(err => showToast(reason(err))) } : undefined);
+      return;
+    }
     const handle = await pickFolder();
     if (!handle) return;
     await changeProject(async () => {
