@@ -3,6 +3,11 @@ export function isBrowserPreview(): boolean {
   return globalThis.document?.querySelector('meta[name="strukt-mode"]')?.getAttribute('content') === 'browser-preview';
 }
 
+/** Served by the hosted Joinlet (accounts, Cloud workspaces), not by a local install. */
+export function isHostedApp(): boolean {
+  return globalThis.document?.querySelector('meta[name="strukt-mode"]')?.getAttribute('content') === 'remote';
+}
+
 let browserGuest = false;
 export const isBrowserGuest = () => browserGuest;
 export function setBrowserGuest(value: boolean): void { browserGuest = value; }
