@@ -321,6 +321,9 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       return db.transaction(() => {
         const current = flow.connection ? webSession(currentToken!) : null;
         if (flow.connection && !current) throw new InvalidGrantError('Sign in again.');
+        // Authorizing GitHub while signed in links that identity to this account (when free), so a later
+        // "Sign in with GitHub" opens the same account instead of creating another one.
+        if (current) accounts.linkGithub(current.userId, user.id, user.login);
         const account = current ? accounts.get(current.userId)! : accounts.github(user.id, user.login);
         if (current?.repo !== selected) throw new InvalidGrantError('The selected repository changed. Try again.');
         const token = current ? currentToken! : secret();

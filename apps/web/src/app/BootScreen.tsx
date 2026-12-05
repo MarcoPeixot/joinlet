@@ -9,7 +9,10 @@ import { Logo } from '../ui/Logo';
 import { POP } from '../ui/motion';
 import { Toast } from '../ui/Toast';
 import { bootWorkspace, reopenFolder, switchToBrowserStorage } from '../workspace/boot';
-import type { BootPhase } from '../workspace/boot';
+import type { BootExits, BootPhase } from '../workspace/boot';
+import { returnToCloud, signOut } from '../workspace/remoteAccount';
+import { showToast } from '../ui/uiStore';
+import { appUrl } from '../ui/urls';
 import { showProjects } from '../workspace/catalog';
 
 const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => ({ default: module.AuthForm })));
@@ -31,6 +34,7 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
               <Button variant="primary" onClick={() => void bootWorkspace()}>{uiText("Tentar de novo")}</Button>
               {!phase.remote && <><Button onClick={() => void switchToBrowserStorage()}>{uiText("Usar o navegador")}</Button><Button onClick={showProjects}>{uiText("Meus projetos")}</Button></>}
             </div>
+            {phase.exits && <RemoteExits exits={phase.exits} />}
           </m.div>
         )}
         {phase.kind === 'needs-permission' && (
@@ -46,6 +50,20 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
         )}
       </div>
       <Toast />
+    </div>
+  );
+}
+
+/** A hosted workspace that cannot open (e.g. GitHub unavailable) still lets its owner leave it. */
+function RemoteExits({ exits }: { exits: BootExits }) {
+  const leave = (action: () => Promise<void>) => void action().then(() => location.assign(appUrl()), (error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
+  return (
+    <div className="flex flex-col items-center gap-2 border-t border-line pt-4">
+      {exits.repo && <p className="text-caption text-muted">{uiText("Seus workspaces do Joinlet Cloud continuam salvos.")}</p>}
+      <div className="flex flex-wrap justify-center gap-2">
+        {exits.repo && <Button onClick={() => leave(() => returnToCloud(exits.csrf, exits.repo!))}>{uiText("Voltar ao Joinlet Cloud")}</Button>}
+        <Button variant="ghost" onClick={() => leave(() => signOut(exits.csrf))}>{uiText("Sair da conta")}</Button>
+      </div>
     </div>
   );
 }

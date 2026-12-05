@@ -120,7 +120,13 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const response=await fetcher('https://github.com/login/oauth/access_token',{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({client_id:options.githubClientId,client_secret:options.githubClientSecret,code:req.query.code,redirect_uri:`${auth.publicUrl}/github/callback`})});
     const body=await response.json() as {access_token?:string;refresh_token?:string;expires_in?:number};
     if(!response.ok || !body.access_token) throw Error('GitHub refused authorization.');
-    // This authorizes a repository provider; it does not create or merge Joinlet accounts.
+    // This authorizes a repository provider; it never creates or merges Joinlet accounts. A GitHub identity
+    // no other account holds is linked to this one, so "Sign in with GitHub" later opens the same account.
+    try {
+      const identity=await fetcher('https://api.github.com/user',{headers:{accept:'application/vnd.github+json',authorization:`Bearer ${body.access_token}`,'user-agent':'Joinlet'}});
+      const user=identity.ok?await identity.json() as {id?:unknown;login?:unknown}:null;
+      if(user&&typeof user.id==='number'&&typeof user.login==='string')auth.accounts.linkGithub(session.userId,user.id,user.login);
+    } catch { /* Linking is a convenience; the repository authorization below still stands. */ }
     db.query('INSERT OR REPLACE INTO repository_credentials(owner,value,version) VALUES (?,?,?)').run(session.userId,values.seal(JSON.stringify({token:body.access_token,refreshToken:body.refresh_token,expires:body.expires_in?now()+body.expires_in*1000:null}),`repository-github:${session.userId}`),auth.accounts.get(session.userId)!.session_version);
     res.redirect((options.siteUrl?'/':'/app/')+'?workspace='+encodeURIComponent(flow.workspace??session.workspace));
   }));
