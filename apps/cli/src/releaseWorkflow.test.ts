@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+interface Step { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }
+interface Job {
+  name?: string;
+  needs?: string | string[];
+  if?: string;
+  'runs-on': string;
+  environment?: { name: string; url?: string };
+  permissions: Record<string, string>;
+  steps: Step[];
+}
+interface Workflow { on: Record<string, unknown>; permissions: Record<string, string>; concurrency: { group: string; 'cancel-in-progress': boolean }; jobs: Record<string, Job> }
+
+const raw = readFileSync(resolve(__dirname, '../../../.github/workflows/release.yml'), 'utf8');
+const wf = parse(raw) as Workflow;
+const jobs = Object.entries(wf.jobs);
+const text = (value: unknown) => JSON.stringify(value);
+
+describe('release workflow: a v* tag on main is the only way into production', () => {
+  it('runs only for tags and manual runs, never for pull requests', () => {
+    expect(Object.keys(wf.on).sort()).toEqual(['push', 'workflow_dispatch']);
+    expect(wf.on.push).toEqual({ tags: ['v*'] });
+    expect(raw).not.toMatch(/pull_request/);
+  });
+
+  it('grants nothing by default and never cancels a release in progress', () => {
+    expect(wf.permissions).toEqual({});
+    expect(wf.concurrency['cancel-in-progress']).toBe(false);
+  });
+
+  it('pins every action to a full commit SHA and never persists checkout credentials', () => {
+    for (const [, job] of jobs) for (const step of job.steps) {
+      if (!step.uses) continue;
+      expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      if (step.uses.startsWith('actions/checkout@')) expect(step.with?.['persist-credentials']).toBe(false);
+    }
+  });
+
+  it('never interpolates expressions into shell scripts (values reach run: only through env)', () => {
+    for (const [, job] of jobs) for (const step of job.steps) if (step.run) expect(step.run, step.name).not.toContain('${{');
+  });
+
+  it('exposes production secrets only to the production environment job', () => {
+    for (const [name, job] of jobs) {
+      const usesSecrets = /secrets\./.test(text(job));
+      if (name === 'production') {
+        expect(usesSecrets).toBe(true);
+        expect(job.environment?.name).toBe('production');
+      } else expect(usesSecrets, name).toBe(false);
+    }
+  });
+
+  it('gives write scopes only where they are needed', () => {
+    const writes = jobs.flatMap(([name, job]) => Object.entries(job.permissions).filter(([, level]) => level === 'write').map(([scope]) => `${name}:${scope}`));
+    expect(writes.sort()).toEqual(['image:attestations', 'image:id-token', 'image:packages', 'notes:contents']);
+  });
+
+  it('gates on the tag format, main ancestry and the exact commit\'s required checks', () => {
+    const gate = text(wf.jobs.gate);
+    expect(gate).toContain('git merge-base --is-ancestor');
+    for (const check of ['verify', 'publication', 'performance']) expect(gate).toContain(`\\"${check}\\"`);
+    expect(gate).toContain('.app.slug == \\"github-actions\\"');
+  });
+
+  it('builds once on arm64 from git archive, smokes, publishes by digest with provenance', () => {
+    const image = wf.jobs.image!;
+    expect(image['runs-on']).toBe('ubuntu-24.04-arm');
+    const script = image.steps.map((s) => s.run ?? '').join('\n');
+    expect(script).toContain('git archive "$REVISION"');
+    expect(script).toContain('JOINLET_REVISION=$REVISION');
+    expect(script).toContain('scripts/smoke-container.ts');
+    expect(image.steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@') && s.with?.['push-to-registry'] === true)).toBe(true);
+  });
+
+  it('promotes the attested digest only after the gate and the image, then publishes notes', () => {
+    const production = wf.jobs.production!;
+    expect(production.needs).toEqual(['gate', 'image']);
+    const script = production.steps.map((s) => s.run ?? '').join('\n');
+    expect(script).toContain('gh attestation verify "oci://$IMAGE@$DIGEST"');
+    expect(script).toContain('--source-digest "$REVISION"');
+    expect(script).toContain('StrictHostKeyChecking=yes');
+    expect(script).toMatch(/upload "\$VERSION"[\s\S]*deploy "\$VERSION"/);
+    expect(wf.jobs.notes!.if).toContain("needs.production.result == 'success'");
+  });
+});
