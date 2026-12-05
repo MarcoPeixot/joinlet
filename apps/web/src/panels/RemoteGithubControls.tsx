@@ -5,7 +5,7 @@ import { systemMessage, uiText } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
-import { workspace } from '../workspace/appWorkspace';
+import { prepareToLeave, signOut } from '../workspace/remoteAccount';
 import type { RemoteSession } from '../workspace/remote';
 
 type Repositories = { configured: boolean; webSession: boolean; authorized: boolean; repos: string[]; installUrl: string | null; canOpenCloud: boolean };
@@ -63,11 +63,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
     catch (error) { setActionError(systemMessage(error instanceof Error ? error.message : String(error))); }
     finally { setBusy(false); }
   };
-  const prepare = async () => {
-    await workspace.prepareSwitch();
-    const { hasUnacknowledgedCollaborationEdits } = await import('../workspace/collaboration');
-    if (hasUnacknowledgedCollaborationEdits()) throw new Error(uiText("Aguarde a sincronização das edições antes de trocar de workspace."));
-  };
+  const prepare = prepareToLeave;
   const select = (repo: string | null) => run(async () => {
     await prepare();
     await request('select', undefined, { csrf: session.csrf, body: { current, repo } });
@@ -132,10 +128,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
     </section>}
     {current && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
       await prepare();
-      const response = await fetch('/api/remote/disconnect', {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf }, body: '{}',
-      });
-      if (!response.ok) throw new Error(uiText("Não foi possível desconectar o Joinlet remoto."));
+      await signOut(session.csrf);
       window.location.reload();
     })}>{uiText("Desconectar")}</Button>}
     {busy && <Modal open onClose={() => {}} closeLabel={null} label={uiText("Aguarde…")}>

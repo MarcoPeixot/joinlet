@@ -40,7 +40,10 @@ export type BootPhase =
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
-  | { kind: 'failed'; message: string; remote?: boolean };
+  | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits };
+
+/** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
+export interface BootExits { csrf: string; repo?: string }
 
 const bootStore = createStore<{ phase: BootPhase }>()(() => ({ phase: { kind: 'loading' } }));
 
@@ -229,6 +232,7 @@ export async function bootWorkspace(): Promise<void> {
   const hosted = isHostedApp();
   const optional = hosted && allowsOptionalLogin();
   const query = new URLSearchParams(location.search);
+  let opening: RemoteSession | null = null;
   try {
     if (import.meta.env.DEV && query.has('mock')) return await openMock(query.get('mock') ?? '');
     if (optional && query.get('account') === 'local') return await openBrowserGuest();
@@ -243,6 +247,7 @@ export async function bootWorkspace(): Promise<void> {
       return;
     }
     if (remote?.kind === 'ready') {
+      opening = remote.session;
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       await loadAccessPlan('/api/remote/plan');
       // The shared diagram stays locked until the bridge mounts: fetch its chunk while the workspace loads.
@@ -327,7 +332,9 @@ export async function bootWorkspace(): Promise<void> {
       }
     }
   } catch (err) {
-    bootStore.setState({ phase: { kind: 'failed', message: uiText("Não foi possível abrir o workspace: {0}", [reason(err)]), remote: hosted } });
+    // A GitHub repository or Cloud workspace that cannot open must not trap its owner on this screen.
+    const exits = opening && opening.owner !== false && !opening.readOnly ? { csrf: opening.csrf, ...(opening.mode === undefined ? { repo: opening.repo } : {}) } : undefined;
+    bootStore.setState({ phase: { kind: 'failed', message: uiText("Não foi possível abrir o workspace: {0}", [reason(err)]), remote: hosted, ...(exits ? { exits } : {}) } });
   }
 }
 

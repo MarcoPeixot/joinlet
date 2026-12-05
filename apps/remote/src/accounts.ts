@@ -70,8 +70,26 @@ export function createAccounts(db: Database, now = Date.now) {
     const row = db.query('INSERT INTO accounts(name,github_id,github_login,created_at) VALUES (?,?,?,?) RETURNING *').get(login, subject, login, now()) as Account;
     return row;
   }).immediate;
+  /**
+   * Records a GitHub identity, verified by an OAuth exchange made while signed in, on that account,
+   * so "Sign in with GitHub" opens the same account and its workspaces. Never moves an identity
+   * another account holds (`taken`) nor replaces a different one (`conflict`): merging accounts is an operator task.
+   */
+  const linkGithub = db.transaction((id: number, subject: number, login: string): 'linked' | 'already' | 'taken' | 'conflict' => {
+    if (!Number.isSafeInteger(subject) || subject <= 0) throw new AccountError(400, 'invalid_identity');
+    const account = get(id);
+    if (!account) throw new AccountError(404, 'account_not_found');
+    if (account.github_id === subject) {
+      db.query('UPDATE accounts SET github_login=? WHERE id=?').run(login, id);
+      return 'already';
+    }
+    if (account.github_id !== null) return 'conflict';
+    if (db.query('SELECT 1 FROM accounts WHERE github_id=?').get(subject)) return 'taken';
+    db.query('UPDATE accounts SET github_id=?,github_login=? WHERE id=?').run(subject, login, id);
+    return 'linked';
+  }).immediate;
   return {
-    get, byEmail, github,
+    get, byEmail, github, linkGithub,
     register(email: string, passwordHash: string) {
       return db.query('INSERT INTO accounts(name,email,password_hash,created_at) VALUES (?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING *')
         .get(email.split('@')[0]!, email, passwordHash, now()) as Account | null;

@@ -24,14 +24,40 @@ export class GithubHttpError extends Error {
   constructor(readonly status: number, path: string) { super(`GitHub respondeu ${status} em ${path}.`); }
 }
 
-export function githubApi(token: string, fetcher: typeof fetch = fetch) {
+/** Gateway errors GitHub asks clients to retry. */
+const TRANSIENT = new Set([502, 503, 504]);
+/** Waits before the 2nd and 3rd attempt of a read; a single GitHub hiccup must not fail opening a workspace. */
+export const GITHUB_RETRY_DELAYS_MS: readonly number[] = [300, 1000];
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+/**
+ * Only reads are repeated (on 502/503/504 and network failures): a write is never sent twice,
+ * so a commit, ref update or pull request cannot be applied twice.
+ */
+export function githubApi(token: string, fetcher: typeof fetch = fetch, retryDelays: readonly number[] = GITHUB_RETRY_DELAYS_MS, sleep: (ms: number) => Promise<void> = pause) {
   return async <T>(path: string, init: RequestInit = {}): Promise<T> => {
-    const response = await fetcher(`${API}${path}`, {
-      ...init,
-      headers: { ...HEADERS, authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
-    });
-    if (!response.ok) throw new GithubHttpError(response.status, new URL(path, API).pathname);
-    return response.json() as Promise<T>;
+    const read = !init.method || ['GET', 'HEAD'].includes(init.method.toUpperCase());
+    for (let attempt = 0; ; attempt++) {
+      const retry = read && attempt < retryDelays.length;
+      let response: Response;
+      try {
+        response = await fetcher(`${API}${path}`, {
+          ...init,
+          headers: { ...HEADERS, authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
+        });
+      } catch (error) {
+        if (!retry || !(error instanceof TypeError)) throw error; // fetch reports network failures as TypeError
+        await sleep(retryDelays[attempt]!);
+        continue;
+      }
+      if (retry && TRANSIENT.has(response.status)) {
+        await response.body?.cancel().catch(() => {});
+        await sleep(retryDelays[attempt]!);
+        continue;
+      }
+      if (!response.ok) throw new GithubHttpError(response.status, new URL(path, API).pathname);
+      return response.json() as Promise<T>;
+    }
   };
 }
 

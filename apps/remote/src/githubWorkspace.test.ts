@@ -278,3 +278,46 @@ it('does not reopen a branch whose PR was already closed or merged', async () =>
   expect(adapter.branch).toMatch(/^strukt\/shared-[a-f0-9]+$/);
   await expect(adapter.flush()).resolves.toBeNull();
 });
+
+describe('githubApi: a GitHub hiccup does not fail a read, and writes are never repeated', () => {
+  const answers = (...statuses: (number | Error)[]) => {
+    const calls: string[] = [];
+    const fetcher = (async (_input: string | URL | Request, init?: RequestInit) => {
+      calls.push(init?.method ?? 'GET');
+      const next = statuses.shift();
+      if (next instanceof Error) throw next;
+      return next === 200 ? Response.json({ ok: true }) : Response.json({ message: 'gateway' }, { status: next });
+    }) as typeof fetch;
+    const waits: number[] = [];
+    return { api: githubApi('t', fetcher, [300, 1000], async (ms) => { waits.push(ms); }), calls, waits };
+  };
+
+  it('retries a read on 502/503/504 and network failures, with the configured waits', async () => {
+    const flaky = answers(502, 200);
+    await expect(flaky.api('/repos/o/r/git/ref/heads/strukt%2Fshared')).resolves.toEqual({ ok: true });
+    expect(flaky.waits).toEqual([300]);
+    const offline = answers(new TypeError('fetch failed'), 503, 200);
+    await expect(offline.api('/repos/o/r')).resolves.toEqual({ ok: true });
+    expect(offline.waits).toEqual([300, 1000]);
+  });
+
+  it('gives up after the last retry with the GitHub status', async () => {
+    const down = answers(502, 504, 502);
+    await expect(down.api('/repos/o/r')).rejects.toMatchObject({ status: 502, message: 'GitHub respondeu 502 em /repos/o/r.' });
+    expect(down.calls).toHaveLength(3);
+  });
+
+  it('never repeats writes, client errors or unexpected exceptions', async () => {
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      const write = answers(502, 200);
+      await expect(write.api('/repos/o/r/git/refs', { method, body: '{}' })).rejects.toMatchObject({ status: 502 });
+      expect(write.calls).toEqual([method]);
+    }
+    const missing = answers(404, 200);
+    await expect(missing.api('/repos/o/r')).rejects.toMatchObject({ status: 404 });
+    expect(missing.waits).toEqual([]);
+    const bug = answers(new Error('Unexpected GitHub request'), 200);
+    await expect(bug.api('/repos/o/r')).rejects.toThrow('Unexpected GitHub request');
+    expect(bug.calls).toHaveLength(1);
+  });
+});
