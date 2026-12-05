@@ -151,7 +151,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/diffStage.test.ts:3`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/check.test.ts:3`
 - vitest — `apps/cli/src/args.test.ts:1`
-- yaml — `apps/cli/src/workflowTemplate.test.ts:6`
+- yaml — `apps/cli/src/releaseWorkflow.test.ts:4`
 
 ### @strukt/mcp
 
