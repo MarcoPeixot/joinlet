@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 631,
+        "line": 638,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -71,7 +71,7 @@
     "GitHub": [
       {
         "contains": "export async function openGithubWorkspace",
-        "line": 104,
+        "line": 130,
         "path": "apps/remote/src/githubWorkspace.ts",
         "snippet": "93ac10ab"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 234,
+        "line": 238,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b50fa85d"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 237,
+        "line": 241,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -1596,6 +1596,12 @@
         "snippet": "da51c840"
       },
       {
+        "contains": "import assert from 'node:assert/strict';",
+        "line": 1,
+        "path": "apps/remote/src/accountLinkSmoke.ts",
+        "snippet": "9f29d0c8"
+      },
+      {
         "contains": "import type { Database } from 'bun:sqlite';",
         "line": 1,
         "path": "apps/remote/src/accounts.ts",
@@ -1642,12 +1648,6 @@
         "line": 1,
         "path": "apps/remote/src/auth.ts",
         "snippet": "14e8030d"
-      },
-      {
-        "contains": "'node:crypto'",
-        "line": 5,
-        "path": "apps/remote/src/auth.ts",
-        "snippet": "2f1e7663"
       },
       {
         "contains": "'bun:sqlite'",
@@ -2641,7 +2641,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 257,
+        "line": 263,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2753,7 +2753,7 @@
     "edge:Hub→Runtime": [
       {
         "contains": "queue.command(c.id,{type:'apply'",
-        "line": 297,
+        "line": 303,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "306c5e00"
       }
@@ -2777,13 +2777,13 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 276,
+        "line": 282,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "a34f0271"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 277,
+        "line": 283,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "e5714f98"
       }
@@ -2791,7 +2791,7 @@
     "edge:Worker→GitHub": [
       {
         "contains": "const pullRequest=await target.flush()",
-        "line": 283,
+        "line": 289,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "39d40dc0"
       }
@@ -2799,7 +2799,7 @@
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 259,
+        "line": 265,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }

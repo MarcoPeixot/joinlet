@@ -18,7 +18,10 @@ import { Toast } from '../ui/Toast';
 import { showToast } from '../ui/uiStore';
 import { openGithub } from '../github/session';
 import { workspace } from './appWorkspace';
-import { createBrowserWorkspace, openFolderPicker, openLocalProject, openRegisteredWorkspace, connectRepository } from './boot';
+import { collaborationSession, createBrowserWorkspace, openFolderPicker, openLocalProject, openRegisteredWorkspace, connectRepository } from './boot';
+import type { RemoteSession } from './remote';
+import { prepareToLeave, returnToCloud } from './remoteAccount';
+import { appUrl } from '../ui/urls';
 import { catalogStore, locationLabel, showCreateWorkspace, useCatalog } from './catalog';
 
 interface DirEntry {
@@ -337,6 +340,7 @@ export function ProjectsView() {
           <Button disabled={busy} icon={<FolderOpen size={15} />} onClick={() => void openFolderSmart().catch(report)}>{uiText("Abrir pasta")}</Button>
           <Button disabled={busy} icon={<GitPullRequest size={15} />} onClick={() => {if(cloud){catalogStore.setState({open:false});openGithub();}else setRepoOpen(true);}}>{uiText("Conectar repositório")}</Button>
         </div>
+        <GithubModeNotice />
         {error && <p role="alert" className="rounded-control border border-line bg-panel-2 p-4 text-body text-danger">{error}</p>}
         <section aria-label={uiText("Projetos")} className="min-w-0">
           <div className="mb-2 flex justify-between px-3 text-caption text-faint">
@@ -379,6 +383,26 @@ export function ProjectsView() {
         </form>
       </Modal>
       <Toast />
+    </div>
+  );
+}
+
+/** While the session edits a GitHub repository this list holds only browser projects: the Cloud ones are hidden, not lost. */
+function GithubModeNotice() {
+  const session = collaborationSession();
+  const [busy, setBusy] = useState(false);
+  if (!session || session.mode !== undefined || session.owner === false || session.readOnly) return null;
+  const back = (current: RemoteSession) => {
+    setBusy(true);
+    void prepareToLeave().then(() => returnToCloud(current.csrf, current.repo)).then(() => location.assign(appUrl()), (error: unknown) => {
+      setBusy(false);
+      showToast(error instanceof Error ? error.message : String(error));
+    });
+  };
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-panel-2 p-4 text-body">
+      <p className="min-w-0 flex-1">{uiText("Você está no repositório GitHub {0}. Seus workspaces do Joinlet Cloud continuam salvos e aparecem quando você volta.", [session.repo])}</p>
+      <Button disabled={busy} icon={<Cloud size={15} />} onClick={() => back(session)}>{uiText("Voltar ao Joinlet Cloud")}</Button>
     </div>
   );
 }

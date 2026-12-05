@@ -607,3 +607,39 @@ describe('openFolderPicker without a connector nor a folder picker (Safari/Firef
     expect(f.folder.pickFolder).not.toHaveBeenCalled();
   });
 });
+
+describe('bootWorkspace on a hosted session that cannot open: its owner can always leave it', () => {
+  const failing = (session: Record<string, unknown>) => {
+    vi.stubGlobal('location', { search: '?lang=pt-BR', href: 'https://app.example/', pathname: '/' });
+    vi.stubGlobal('document', { querySelector: (selector: string) => selector.includes('strukt-mode') ? { getAttribute: () => 'remote' } : null });
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.startsWith('/api/remote/session')) return Response.json(session);
+      return Response.json({ error: 'GitHub respondeu 502 em /repos/o/r/git/ref/heads/strukt%2Fshared.' }, { status: 502 });
+    }));
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('offers the way back to Joinlet Cloud and sign-out for a GitHub repository', async () => {
+    const f = await freshBoot();
+    failing({ repo: 'o/r', csrf: 'csrf-1', mcpUrl: 'https://app.example/mcp' });
+    await f.boot.bootWorkspace();
+    expect(f.boot.getBootPhase()).toMatchObject({ kind: 'failed', remote: true, exits: { csrf: 'csrf-1', repo: 'o/r' } });
+    expect((f.boot.getBootPhase() as { message: string }).message).toContain('GitHub respondeu 502');
+  });
+
+  it('offers sign-out (no repository) for a Cloud owner', async () => {
+    const owner = await freshBoot();
+    failing({ repo: 'cloud:w', csrf: 'csrf-2', mcpUrl: 'https://app.example/mcp', mode: 'cloud', owner: true });
+    await owner.boot.bootWorkspace();
+    expect(owner.boot.getBootPhase()).toMatchObject({ kind: 'failed', exits: { csrf: 'csrf-2' } });
+    expect((owner.boot.getBootPhase() as { exits?: { repo?: string } }).exits?.repo).toBeUndefined();
+  });
+
+  it('offers nothing to a shared-link guest, who does not own the account', async () => {
+    const guest = await freshBoot();
+    failing({ repo: 'cloud:w', csrf: 'csrf-3', mcpUrl: 'https://app.example/mcp', mode: 'cloud', owner: false, readOnly: true });
+    await guest.boot.bootWorkspace();
+    expect(guest.boot.getBootPhase()).toMatchObject({ kind: 'failed' });
+    expect((guest.boot.getBootPhase() as { exits?: unknown }).exits).toBeUndefined();
+  });
+});
