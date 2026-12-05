@@ -65,8 +65,9 @@ export function GithubPanel() {
   return <SidePanel label="GitHub">
     <PanelHeader icon={<GitPullRequest size={14} />} title="GitHub" onClose={closeGithub} />
     <section className="min-h-0 flex-1 overflow-y-auto p-4 text-body">
-      {session.mode === 'cloud' && <RepositoryConnection cloud />}
-      <RemoteGithubControls session={session} />
+      {/* In Cloud the repository is linked to the open workspace; switching the whole session to a
+          GitHub repository hid every Cloud workspace, so it is only offered to sessions already in one. */}
+      {session.mode === 'cloud' ? <RepositoryConnection cloud /> : <RemoteGithubControls session={session} />}
     </section>
   </SidePanel>;
 }
