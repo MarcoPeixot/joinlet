@@ -1,0 +1,231 @@
+name: Release
+# A `v*` tag (only repository admins may create one) releases the tagged main commit to the
+# official service: gate → one arm64 image (git archive, smoke, GHCR digest, provenance) →
+# production over the restricted SSH command → GitHub Release. "Run workflow" on a tag ref
+# deploys that tag again, reusing the digest recorded in its GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: joinlet-production-release
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/marcopeixot/joinlet
+
+jobs:
+  gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      revision: ${{ steps.tag.outputs.revision }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      checks: ${{ steps.checks.outputs.checks }}
+      digest: ${{ steps.reuse.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the tag and its place on main
+        id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$REF_TYPE" == tag ]] || { echo "::error::Publique a partir de uma tag v* (Run workflow → escolha a tag)."; exit 1; }
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z.-]{0,39})?$ ]] || { echo "::error::Tag inválida: use vMAJOR.MINOR.PATCH ou vMAJOR.MINOR.PATCH-pre."; exit 1; }
+          revision=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$revision" origin/main || { echo "::error::$TAG ($revision) não está na main."; exit 1; }
+          prerelease=false; [[ "$TAG" == *-* ]] && prerelease=true
+          { echo "version=$TAG"; echo "revision=$revision"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+      - name: Require the exact commit's CI to pass
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?per_page=100")
+            summary=$(jq -c '[ ("verify","publication","performance") as $n
+              | ([.check_runs[] | select(.name == $n and .app.slug == "github-actions")] | sort_by(.id) | last) as $r
+              | {name: $n, status: ($r.status // "missing"), conclusion: ($r.conclusion // ""), url: ($r.html_url // "")} ]' <<<"$runs")
+            if jq -e 'all(.[]; .status == "completed" and .conclusion == "success")' <<<"$summary" >/dev/null; then
+              echo "checks=$(jq -c 'map({name, conclusion, url})' <<<"$summary")" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if jq -e 'any(.[]; .status == "completed" and .conclusion != "success")' <<<"$summary" >/dev/null; then
+              echo "::error::CI falhou neste commit: $summary"; exit 1
+            fi
+            echo "Aguardando CI ($attempt/90): $summary"; sleep 30
+          done
+          echo "::error::CI não terminou a tempo neste commit."; exit 1
+      - name: Reuse the digest of an existing GitHub Release
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.version }}
+          REVISION: ${{ steps.tag.outputs.revision }}
+        run: |
+          set -euo pipefail
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/previous" 2>/dev/null; then
+            jq -e --arg r "$REVISION" '.revision == $r and (.digest | test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/previous/release.json" >/dev/null
+            echo "digest=$(jq -r .digest "$RUNNER_TEMP/previous/release.json")" >> "$GITHUB_OUTPUT"
+          fi
+
+  image:
+    name: Release image
+    needs: gate
+    if: needs.gate.outputs.digest == ''
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.revision }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile
+      - name: Build once from git archive
+        env:
+          REVISION: ${{ needs.gate.outputs.revision }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/context"; mkdir "$context"
+          git archive "$REVISION" | tar -x -C "$context"
+          docker build --build-arg "JOINLET_REVISION=$REVISION" --label "org.opencontainers.image.version=$VERSION" \
+            -f "$context/apps/remote/Dockerfile" -t "$IMAGE:$VERSION" "$context"
+      - name: Smoke the exact image
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: bun scripts/smoke-container.ts "$IMAGE:$VERSION"
+      - name: Publish by digest
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION" | tee "$RUNNER_TEMP/push.log"
+          digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' "$RUNNER_TEMP/push.log" | tail -1 | cut -d' ' -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-name: ghcr.io/marcopeixot/joinlet
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  production:
+    name: Release production
+    needs: [gate, image]
+    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://app.joinlet.co
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    outputs:
+      manifest: ${{ steps.pack.outputs.manifest }}
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+      REVISION: ${{ needs.gate.outputs.revision }}
+      DIGEST: ${{ needs.image.outputs.digest || needs.gate.outputs.digest }}
+    steps:
+      - name: Pull and verify the attested image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE@$DIGEST"
+          gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$REVISION" --deny-self-hosted-runners
+          [[ "$(docker image inspect "$IMAGE@$DIGEST" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$REVISION" ]]
+      - name: Pack the image and its manifest
+        id: pack
+        env:
+          CHECKS: ${{ needs.gate.outputs.checks }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          docker tag "$IMAGE@$DIGEST" "joinlet-release:$VERSION"
+          docker save "joinlet-release:$VERSION" | gzip -6 > "$RUNNER_TEMP/image.tar.gz"
+          archive=$(sha256sum "$RUNNER_TEMP/image.tar.gz" | cut -d' ' -f1)
+          docker image inspect "joinlet-release:$VERSION" | jq -c --arg v "$VERSION" --arg r "$REVISION" --arg d "$DIGEST" --arg a "$archive" \
+            --arg run "$RUN_URL" --argjson checks "$CHECKS" '.[0] | {
+              version: $v, revision: $r, digest: $d, archiveSha256: $a,
+              image: {architecture: .Architecture, os: .Os, diffIds: .RootFS.Layers,
+                      config: (.Config | {Env, Entrypoint, Cmd, Labels, User, WorkingDir})},
+              ci: {run: $run, checks: $checks}}' > "$RUNNER_TEMP/release.json"
+          echo "manifest=$(cat "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+      - name: Deliver and promote over the restricted SSH command
+        env:
+          SSH_KEY: ${{ secrets.JOINLET_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.JOINLET_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.JOINLET_DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ssh/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
+          remote=(ssh -i "$RUNNER_TEMP/ssh/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes
+                  -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o ServerAliveInterval=30 "joinlet-deploy@$DEPLOY_HOST")
+          "${remote[@]}" upload "$VERSION" < "$RUNNER_TEMP/image.tar.gz"
+          "${remote[@]}" deploy "$VERSION" < "$RUNNER_TEMP/release.json"
+      - name: Remove the deploy key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ssh"
+
+  notes:
+    name: Release notes
+    needs: [gate, production]
+    if: always() && needs.production.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub Release with the deployed digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          PRERELEASE: ${{ needs.gate.outputs.prerelease }}
+          MANIFEST: ${{ needs.production.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$MANIFEST" | jq . > "$RUNNER_TEMP/release.json"
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $VERSION já existe; publicada de novo com o mesmo digest."
+            exit 0
+          fi
+          jq -r '"## Publicação\n\n- Revisão: `\(.revision)`\n- Imagem: `ghcr.io/marcopeixot/joinlet@\(.digest)` (linux/arm64, com attestation de proveniência)\n- Run: \(.ci.run)\n- Produção: https://app.joinlet.co\n"' \
+            "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
+          flags=(--latest); [[ "$PRERELEASE" == true ]] && flags=(--prerelease --latest=false)
+          gh release create "$VERSION" "$RUNNER_TEMP/release.json" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$VERSION" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
