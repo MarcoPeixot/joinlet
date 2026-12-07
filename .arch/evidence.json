@@ -143,7 +143,7 @@
       },
       {
         "contains": "Joinlet multiple workspaces smoke passed",
-        "line": 79,
+        "line": 90,
         "path": "apps/remote/src/hostedWorkspacesSmoke.ts",
         "snippet": "0af2dd87"
       },
@@ -943,7 +943,7 @@
       },
       {
         "contains": "\"tailwindcss\": \"^4.3.3\",",
-        "line": 57,
+        "line": 58,
         "path": "apps/web/package.json",
         "snippet": "6cd7782a"
       },
@@ -2607,7 +2607,7 @@
       },
       {
         "contains": "configureRuntimeDatabase(db)",
-        "line": 95,
+        "line": 98,
         "path": "apps/remote/src/auth.ts",
         "snippet": "9305744d"
       },

@@ -37,7 +37,10 @@ interface Flow {
   repos?: string[];
 }
 
-interface Code {
+/** A grant to a Joinlet Cloud workspace (no GitHub): valid while the account keeps this session version. */
+interface CloudScope { workspace?: string; userId?: number; accountVersion?: number }
+
+interface Code extends CloudScope {
   clientId: string;
   redirectUri: string;
   codeChallenge: string;
@@ -47,7 +50,7 @@ interface Code {
   githubSession: string;
 }
 
-interface Grant {
+interface Grant extends CloudScope {
   clientId: string;
   resource: string;
   scopes: string[];
@@ -152,6 +155,8 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     },
   };
 
+  // Signing out everywhere (a new session version) also ends the agents' access to Cloud workspaces.
+  const staleCloud = (grant: Grant) => !!grant.workspace && (grant.userId === undefined || accounts.get(grant.userId)?.session_version !== grant.accountVersion);
   const issue = (grant: Grant): OAuthTokens => {
     const access = secret();
     const refresh = secret();
@@ -166,17 +171,15 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       if (params.resource && params.resource.href !== resource) throw new InvalidRequestError('Recurso MCP diferente do Joinlet.');
       const scopes = params.scopes?.length ? params.scopes : ['strukt'];
       if (scopes.some((scope) => scope !== 'strukt')) throw new InvalidRequestError('Escopo MCP desconhecido.');
-      if (!options.githubClientId || !options.githubClientSecret) throw new InvalidRequestError('GitHub sign-in is not enabled.');
+      const signedIn = !!webSession(heldCookie(res.req.headers.cookie, 'joinlet_session') ?? '');
+      if (!signedIn && !githubEnabled) throw new InvalidRequestError('GitHub sign-in is not enabled.');
       const state = secret();
       put('flow', hash(state), {
         clientId: client.client_id, redirectUri: params.redirectUri, state: params.state,
         codeChallenge: params.codeChallenge, resource, scopes,
       } satisfies Flow, now() + 15 * 60_000);
-      const github = new URL('https://github.com/login/oauth/authorize');
-      github.searchParams.set('client_id', options.githubClientId);
-      github.searchParams.set('redirect_uri', `${publicUrl}/github/callback`);
-      github.searchParams.set('state', state);
-      res.redirect(github.href);
+      // Signed in to Joinlet in this browser: choose a Cloud workspace (or a GitHub repository) on the consent page.
+      res.redirect(signedIn ? `${publicUrl}/mcp/consent?state=${encodeURIComponent(state)}` : githubAuthorizeUrl(state));
     },
     async challengeForAuthorizationCode(client, code) {
       const grant = get<Code>('code', hash(code));
@@ -194,7 +197,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     },
     async exchangeRefreshToken(client, token, scopes, requestedResource) {
       const pending = get<Grant>('refresh', hash(token));
-      if (!pending || pending.clientId !== client.client_id || (requestedResource && requestedResource.href !== pending.resource) || (scopes && scopes.some((scope) => !pending.scopes.includes(scope)))) {
+      if (!pending || staleCloud(pending) || pending.clientId !== client.client_id || (requestedResource && requestedResource.href !== pending.resource) || (scopes && scopes.some((scope) => !pending.scopes.includes(scope)))) {
         throw new InvalidGrantError('Refresh token expirado ou inválido.');
       }
       const grant = take<Grant>('refresh', hash(token));
@@ -203,7 +206,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     },
     async verifyAccessToken(token): Promise<AuthInfo> {
       const grant = get<Grant>('access', hash(token));
-      if (!grant) throw new InvalidTokenError('Token MCP expirado ou inválido.');
+      if (!grant || staleCloud(grant)) throw new InvalidTokenError('Token MCP expirado ou inválido.');
       return { token, clientId: grant.clientId, scopes: grant.scopes, expiresAt: grant.expiresAt, resource: new URL(grant.resource), extra: { repo: grant.repo, githubSession: grant.githubSession } };
     },
     async revokeToken(client, request) {
@@ -213,6 +216,21 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     },
   };
 
+  const githubEnabled = !!options.githubClientId && !!options.githubClientSecret;
+  const githubAuthorizeUrl = (state: string) => {
+    const github = new URL('https://github.com/login/oauth/authorize');
+    github.searchParams.set('client_id', options.githubClientId!);
+    github.searchParams.set('redirect_uri', `${publicUrl}/github/callback`);
+    github.searchParams.set('state', state);
+    return github.href;
+  };
+  const clientRedirect = (flow: Flow, code: string) => {
+    const redirect = new URL(flow.redirectUri);
+    redirect.searchParams.set('code', code);
+    if (flow.state) redirect.searchParams.set('state', flow.state);
+    redirect.searchParams.set('iss', `${publicUrl}/`);
+    return redirect.href;
+  };
   const githubRefreshes = new Map<string, Promise<GithubCredentials>>();
   const revokedSessions = new Set<string>();
   const githubForGrant = async (grant: Grant, pendingProjection = false): Promise<{ token: string; repo: string; userId: number }> => {
@@ -408,11 +426,32 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
         clientId: flow.clientId, redirectUri: flow.redirectUri, resource: flow.resource,
         scopes: flow.scopes, repo, githubSession, csrf: secret(),
       }, now() + 30 * 24 * 60 * 60_000);
-      const redirect = new URL(flow.redirectUri);
-      redirect.searchParams.set('code', code);
-      if (flow.state) redirect.searchParams.set('state', flow.state);
-      redirect.searchParams.set('iss', `${publicUrl}/`);
-      return { redirect: redirect.href, browserToken };
+      return { redirect: clientRedirect(flow, code), browserToken };
+    },
+    /** The pending MCP authorization behind the consent page, or null when it expired or went to GitHub. */
+    consentFlow(state: string): { client: string; redirectOrigin: string; github: boolean } | null {
+      const flow = get<Flow>('flow', hash(state));
+      if (!flow || flow.github) return null;
+      return { client: clientsStore.getClient(flow.clientId)?.client_name ?? 'Agente MCP', redirectOrigin: new URL(flow.redirectUri).origin, github: githubEnabled };
+    },
+    consentGithub(state: string): string | null {
+      const flow = get<Flow>('flow', hash(state));
+      return githubEnabled && flow && !flow.github ? githubAuthorizeUrl(state) : null;
+    },
+    /** Finishes an MCP authorization with Cloud workspace `workspace`, which `ownerOf` says the signed-in account owns. */
+    selectCloudWorkspace(state: string, sessionToken: string, workspace: string, ownerOf: (workspace: string) => number): string {
+      const session = webSession(sessionToken);
+      if (!session) throw new InvalidGrantError('Entre novamente no Joinlet.');
+      if (ownerOf(workspace) !== session.userId) throw new InvalidGrantError('Workspace não autorizado.');
+      const flow = take<Flow>('flow', hash(state));
+      if (!flow || flow.github) throw new InvalidGrantError('Autorização expirada ou já utilizada.');
+      const code = secret();
+      put('code', hash(code), {
+        clientId: flow.clientId, redirectUri: flow.redirectUri, codeChallenge: flow.codeChallenge,
+        resource: flow.resource, scopes: flow.scopes, repo: workspace, githubSession: '',
+        workspace, userId: session.userId, accountVersion: accounts.get(session.userId)!.session_version,
+      } satisfies Code, now() + 5 * 60_000);
+      return clientRedirect(flow, code);
     },
     browserGrant,
     browserAccess(cookies: string | undefined): BrowserGrant | null {
@@ -438,8 +477,16 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     githubForGrant,
     async githubToken(accessToken: string): Promise<{ token: string; repo: string; userId: number }> {
       const grant = get<Grant>('access', hash(accessToken));
-      if (!grant) throw new InvalidGrantError('Token MCP inválido.');
+      if (!grant || grant.workspace) throw new InvalidGrantError('Token MCP inválido.');
       return githubForGrant(grant);
+    },
+    /** What an MCP access token reaches: a Cloud workspace of its account, or a GitHub repository. */
+    async mcpGrant(accessToken: string): Promise<{ kind: 'cloud'; workspace: string; userId: number } | ({ kind: 'github' } & Awaited<ReturnType<typeof githubForGrant>>)> {
+      const grant = get<Grant>('access', hash(accessToken));
+      if (!grant) throw new InvalidGrantError('Token MCP inválido.');
+      if (!grant.workspace) return { kind: 'github', ...(await githubForGrant(grant)) };
+      if (staleCloud(grant)) throw new InvalidGrantError('Entre novamente no Joinlet.');
+      return { kind: 'cloud', workspace: grant.workspace, userId: grant.userId! };
     },
     healthy: () => { db.query('SELECT 1').get(); },
     close: () => db.close(),
