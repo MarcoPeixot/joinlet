@@ -2,7 +2,7 @@ import { uiText, getLocale } from '../i18n';
 import { JoActivity } from './JoActivity';
 import { localizedAssistants as BUILTIN_ASSISTANTS } from '../i18n/assistants';
 import type { Assistant } from '@strukt/workspace';
-import { ArrowDown, ArrowUp, ChevronDown, Copy, FileText, History, MessageCirclePlus, RotateCcw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Copy, FileText, History, MessageCirclePlus, Plug, RotateCcw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../ai/markdown';
 import { openSettings } from '../settings/store';
@@ -17,6 +17,7 @@ import { saveMarkdownAsDoc } from '../workspace/actions';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ChatHistory } from './ChatHistory';
 import { AssistantsDialog } from './AssistantsDialog';
+import { agentMcpUrl, ConnectAgentDialog } from './ConnectAgent';
 import { linkCitations } from './citations';
 import { parseReferenceHref } from './citationAddress';
 import { useCitationResolver } from '../workspace/useCitationResolver';
@@ -84,6 +85,8 @@ export function ChatPanel() {
   const resolve = useCitationResolver();
   const saved = useWorkspace((s) => s.data?.assistants) ?? [];
   const [managing, setManaging] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const mcpUrl = agentMcpUrl();
   const draft = useChat(s => s.draft);
   const setDraft = (text: string) => chatStore.getState().setDraft(text);
   const [historyView, setHistoryView] = useState(false);
@@ -150,6 +153,11 @@ export function ChatPanel() {
         closeLabel={uiText("Fechar chat")}
         actions={
           <>
+            {mcpUrl && (
+              <IconButton label={uiText("Usar com seu agente")} onClick={() => setConnecting(true)}>
+                <Plug />
+              </IconButton>
+            )}
             <Menu
               label={uiText("Assistentes")}
               trigger={
@@ -226,6 +234,12 @@ export function ChatPanel() {
               <div className="flex flex-col items-start gap-2 rounded-control border border-line bg-panel-2/60 p-3 text-caption text-muted">
                 <p>{uiText("A IA não está habilitada nesta prévia")}</p>
                 <Button size="sm" variant="secondary" onClick={() => openSettings('ai')}>{uiText("Como configurar a IA")}</Button>
+              </div>
+            )}
+            {mcpUrl && (
+              <div className="flex flex-col items-start gap-2 rounded-control border border-line bg-panel-2/60 p-3 text-caption text-muted">
+                <p>{uiText("Prefere o Claude Code, Codex ou Cursor do seu computador? Conecte-o a este workspace.")}</p>
+                <Button size="sm" variant="secondary" icon={<Plug size={13} />} onClick={() => setConnecting(true)}>{uiText("Usar com seu agente")}</Button>
               </div>
             )}
             <div className="flex flex-col items-start gap-1.5">
@@ -337,6 +351,7 @@ export function ChatPanel() {
         </div>
       </form>
       <AssistantsDialog open={managing} saved={saved} onClose={() => setManaging(false)} />
+      {mcpUrl && <ConnectAgentDialog url={mcpUrl} open={connecting} onClose={() => setConnecting(false)} />}
     </SidePanel>
   );
 }

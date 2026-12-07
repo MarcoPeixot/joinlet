@@ -60,6 +60,17 @@ try {
  assert.equal((await request('/api/remote/session',undefined,second,guest)).status,403);
  assert.equal((await request('/api/remote/workspaces',undefined,undefined,guest)).status,403);
  assert.equal(remote.hosted.store.invites(first,options.publicUrl)[0]!.url,invitation.url);
+ // A session editing a GitHub repository still lists its Cloud workspaces, and listing never creates one.
+ const editRepo=(userId:number)=>remote.auth.database.query(`UPDATE records SET value=json_set(value,'$.repo','octo/apontech') WHERE kind='web-session' AND json_extract(value,'$.userId')=?`).run(userId);
+ editRepo(account.id);
+ const fromGithub=await (await request('/api/remote/workspaces')).json() as {activeId:null;workspaces:{id:string}[]};
+ assert.equal(fromGithub.activeId,null);
+ assert.deepEqual(fromGithub.workspaces.map(w=>w.id).sort(),[first,second].sort());
+ const githubOnly=remote.auth.accounts.register('github-only@example.test','synthetic')!,githubOnlySession=remote.auth.createWebSession(githubOnly.id);
+ editRepo(githubOnly.id);
+ assert.deepEqual((await (await request('/api/remote/workspaces',undefined,undefined,`joinlet_session=${githubOnlySession.token}`)).json() as {workspaces:unknown[]}).workspaces,[]);
+ assert.equal(remote.auth.database.query('SELECT 1 FROM hosted_workspaces WHERE owner=?').get(githubOnly.id),null);
+ remote.auth.database.query(`UPDATE records SET value=json_remove(value,'$.repo') WHERE kind='web-session' AND json_extract(value,'$.userId')=?`).run(account.id);
  const connectors=new Map<string,{id:string;token:string}>();
  for(const scope of [first,second]) {
    const pairing=await (await request('/api/connectors/pairing',{locale:'pt-BR'},scope)).json() as {code:string};

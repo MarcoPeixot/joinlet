@@ -206,6 +206,11 @@ export function createHostedBackend(
           throw new HostedError(405, "Method not allowed.");
         return await ai(req, res, identity.userId);
       }
+      if (!access && req.path === '/api/remote/workspaces' && req.method === 'GET') {
+        const token = heldCookie(req.headers.cookie, 'joinlet_session'), session = token ? auth.webSession(token) : null;
+        // A GitHub-repository session lists its Cloud workspaces to switch back; listing never creates one.
+        if (session?.repo) return res.json({ workspaces: store.listWorkspaces(session.userId, false), activeId: null });
+      }
       if (!access) return next();
       guard(req, access);
       if (req.method !== "GET") {
