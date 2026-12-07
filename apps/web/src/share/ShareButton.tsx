@@ -9,7 +9,7 @@ import { openShare, shareStore, useShare } from './session';
 const POLL_MS = 4000;
 
 /** "Compartilhar": opens the share dialog; while a link is live it also shows who is online right now. */
-export function ShareButton() {
+export function ShareButton({ people = true }: { people?: boolean }) {
   const status = useShare((s) => s.status);
   const active = status.active;
   // Find out once whether a share from before a reload is still running, then follow the people while it lives.
@@ -21,11 +21,11 @@ export function ShareButton() {
     const timer = setInterval(() => void shareStore.getState().refresh(), POLL_MS);
     return () => clearInterval(timer);
   }, [active]);
-  return <ShareButtonView status={status} />;
+  return <ShareButtonView status={status} people={people} />;
 }
 
 /** The button and what it shows about a live share: who is online, and a mark while it is reachable from the internet. */
-export function ShareButtonView({ status }: { status: ShareStatus }) {
+export function ShareButtonView({ status, people: showPeople = true }: { status: ShareStatus; /** Off while the live room already shows who is here. */ people?: boolean }) {
   const active = status.active;
   const people = status.active ? status.people : [];
   const published = status.active && status.tunnel.active;
@@ -38,7 +38,7 @@ export function ShareButtonView({ status }: { status: ShareStatus }) {
           <span className="hidden lg:inline">{uiText("Público")}</span>
         </span>
       )}
-      {active && (
+      {active && showPeople && (
         <span role="status" aria-label={online ? `${online} ${online === 1 ? uiText("pessoa online") : uiText("pessoas online")}` : uiText("Link ativo, ninguém conectado")} className="flex items-center gap-1.5 px-1 text-caption text-muted">
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${online ? 'bg-accent' : 'bg-line-strong'}`} />
           <PresenceAvatars people={people.map((person, index) => ({ ...person, id: `${index}:${person.name}` }))} />

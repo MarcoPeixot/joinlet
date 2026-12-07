@@ -178,7 +178,7 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
         {collaboration.fatal && <Button onClick={() => window.location.reload()}>{uiText("Recarregar")}</Button>}
         {lanSession && <IconButton label={uiText("Copiar convite de colaboração")} onClick={() => void copyInvite()}><Link2 /></IconButton>}
         {/* Sharing starts from the person's own app; a guest already came through someone's link. */}
-        {(!collaborationSession() || collaborationSession()?.owner) && <ShareButton />}
+        {(!collaborationSession() || collaborationSession()?.owner) && <ShareButton people={!collaboration.status} />}
         <Menu label={uiText("Modelos")} trigger={<IconButton label={uiText("Modelos de diagramas")}><LayoutTemplate /></IconButton>}>
           <MenuItem icon={<LayoutTemplate size={15} />} onSelect={openTemplateGallery}>{uiText("Explorar modelos")}</MenuItem>
           {onDiagram && <MenuItem icon={<Copy size={15} />} onSelect={openSaveTemplate}>{uiText("Salvar diagrama como template")}</MenuItem>}
