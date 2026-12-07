@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { createServer } from 'node:http';
+import { addItem, loadWorkspace, newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { writeWorkspace } from '@strukt/workspace/fs';
 import { createRemoteApp } from '../../../remote/src/app';
 import { createRemoteCollaboration } from '../../../remote/src/collaboration';
 
@@ -56,12 +58,26 @@ const remote = createRemoteApp(options), collab = createRemoteCollaboration(opti
 const a = remote.auth.accounts.register('cloud-agent@example.test', 'synthetic')!, sessionA = remote.auth.createWebSession(a.id);
 const loja = remote.hosted.store.workspaceFor(a.id), storage = remote.hosted.store.adapter(loja);
 const manifest = JSON.parse((await storage.read('strukt.json'))!); manifest.name = 'loja'; await storage.write('strukt.json', JSON.stringify(manifest));
+// A diagram with content (an empty one shows the start card over the canvas) and the edit link the Share dialog offers.
+await writeWorkspace(storage, addItem((await loadWorkspace(storage))!.data, 'diagram', 'Arquitetura').data);
+await storage.write('diagrams/arquitetura.strukt.json', JSON.stringify({ nodes: [{ id: 'Web' }, { id: 'API' }], connections: [{ from: 'Web', to: 'API' }] }));
+await storage.write('diagrams/arquitetura.layout.json', JSON.stringify({ nodes: { Web: { x: 60, y: 80 }, API: { x: 320, y: 120 } } }));
+remote.hosted.store.createInvite(remote.hosted.store.access(sessionA), { name: 'Link de colaboração', role: 'edit', ttl: 'never' });
 const b = remote.auth.accounts.register('github-mode@example.test', 'synthetic')!, sessionB = remote.auth.createWebSession(b.id);
 remote.hosted.store.createWorkspace(b.id, 'Projeto Cloud'); remote.hosted.store.createWorkspace(b.id, 'Outro projeto');
 const flow = remote.auth.startWebLogin(sessionB.token);
 const linked = await remote.auth.finishWebLogin('synthetic', new URL(flow.url).searchParams.get('state')!, flow.verifier, sessionB.token);
 if (!remote.auth.selectWebRepo(sessionB.token, linked.githubSession!, null, 'org/repo')) throw Error('GitHub mode was not selected.');
 
-const server = remote.app.listen(Number(new URL(origin).port), '127.0.0.1', () => console.log(JSON.stringify({ tokenA: sessionA.token, loja, tokenB: sessionB.token })));
+// Production sits behind Caddy, which adds its own CSP and referrer policy to every response: browsers enforce both.
+const PROXY_HEADERS = { 'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'", 'referrer-policy': 'no-referrer' };
+const server = createServer((req, res) => {
+  const writeHead = res.writeHead.bind(res);
+  res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+    for (const [name, value] of Object.entries(PROXY_HEADERS)) { const own = res.getHeader(name); res.setHeader(name, own === undefined ? value : [value, ...[own].flat().map(String)]); }
+    return writeHead(...args);
+  }) as typeof res.writeHead;
+  remote.app(req, res);
+}).listen(Number(new URL(origin).port), '127.0.0.1', () => console.log(JSON.stringify({ tokenA: sessionA.token, loja, tokenB: sessionB.token })));
 server.on('upgrade', (req, socket, head) => void collab.upgrade(req, socket, head));
 process.once('SIGTERM', () => process.exit(0));
