@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { returnToCloud, signOut } from './remoteAccount';
+import { cloudWorkspaces, openCloudWorkspace, returnToCloud, signOut } from './remoteAccount';
+
+vi.mock('./appWorkspace', () => ({ workspace: { prepareSwitch: async () => {} } }));
+vi.mock('./collaboration', () => ({ hasUnacknowledgedCollaborationEdits: () => false }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,5 +34,23 @@ describe('remoteAccount: leaving a GitHub repository or the account without the 
     await expect(returnToCloud('c', 'o/r')).rejects.toThrow(/Joinlet Cloud/);
     respond(502);
     await expect(signOut('c')).rejects.toThrow('Não foi possível sair da conta.');
+  });
+});
+
+describe('remoteAccount: switching from a GitHub repository to a Cloud workspace', () => {
+  it('lists only well-formed Cloud workspaces and nothing when the route fails', async () => {
+    respond(200, { workspaces: [{ id: 'cloud:a', name: 'Apontech' }, { id: 7, name: 'bad' }, null], activeId: null });
+    expect(await cloudWorkspaces()).toEqual([{ id: 'cloud:a', name: 'Apontech' }]);
+    respond(404);
+    expect(await cloudWorkspaces()).toEqual([]);
+  });
+
+  it('deselects the repository, then opens the chosen workspace', async () => {
+    const fetcher = respond(200, { ok: true });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { href: 'https://app.joinlet.co/app/?connection=x&lang=pt-BR', assign });
+    await openCloudWorkspace('csrf-3', 'marcopeixot/apontech', 'cloud:b');
+    expect(fetcher).toHaveBeenCalledWith('/api/github/select', expect.objectContaining({ body: JSON.stringify({ current: 'marcopeixot/apontech', repo: null }) }));
+    expect(assign).toHaveBeenCalledWith('https://app.joinlet.co/app/?lang=pt-BR&workspace=cloud%3Ab');
   });
 });

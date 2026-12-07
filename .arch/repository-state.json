@@ -2605,9 +2605,9 @@
       },
       "docs/agents.md": {
         "folder": "Repositório/docs",
-        "hash": "e9b421f80a74b9d8b01abccdc428a853640577340100f25001fa472e6c7b51bc",
+        "hash": "6b508e47e01eaebc0e0b8eddca6e38a455e8b21fa0e31373eb6d7a10cf99bc0e",
         "slug": "agentes-mcp-cli",
-        "sourceHash": "e44f7844b9fc2018c998dbc02dd592a747118d02140ed5f9919e262bb57fbd21",
+        "sourceHash": "41d9045484540bb0d5605329f3e0f9245d60d3f27362a0139e71a20f01df4b18",
         "title": "Agentes: MCP + CLI"
       },
       "docs/idiomas.md": {

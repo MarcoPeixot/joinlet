@@ -227,8 +227,8 @@ export function createHostedStore(
     adapter,
     workspaceFor,
     createWorkspace,
-    listWorkspaces(userId: number) {
-      workspaceFor(userId);
+    listWorkspaces(userId: number, create = true) {
+      if (create) workspaceFor(userId);
       const rows=db.query("SELECT w.id,w.created,w.opened,f.text FROM hosted_workspaces w LEFT JOIN hosted_files f ON f.workspace=w.id AND f.path='strukt.json' WHERE w.owner=? ORDER BY w.opened DESC,w.created DESC,w.id").all(userId) as {id:string;created:number;opened:number;text:string|null}[];
       return rows.map(row=>{
         let manifest:{name?:string;logo?:string}={};try{manifest=JSON.parse(row.text??'{}');}catch{}

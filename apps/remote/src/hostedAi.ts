@@ -271,7 +271,9 @@ export function createHostedAi(store: HostedStore, fetcher?: typeof fetch) {
           }`,
         ) ?? ai.client;
       client = localized(client, req.body?.locale);
-      if (JSON.stringify(req.body).length > 160_000)
+      // The app's chat sends up to 150k characters of context plus 40 messages; JSON escaping grows them, and
+      // each route's own validator (`parseChatBody`, the 200k diagram JSON) bounds the fields like the local server.
+      if (JSON.stringify(req.body).length > 640_000)
         throw new HostedError(
           413,
           "Use a smaller selection or conversation for this request.",
@@ -283,6 +285,7 @@ export function createHostedAi(store: HostedStore, fetcher?: typeof fetch) {
           !body.instruction.trim() ||
           body.instruction.length > 4000 ||
           typeof body.json !== "string" ||
+          body.json.length > 200_000 ||
           !["edit", "generate"].includes(body.mode) ||
           (body.selection !== undefined &&
             (!Array.isArray(body.selection) ||
@@ -299,7 +302,7 @@ export function createHostedAi(store: HostedStore, fetcher?: typeof fetch) {
         return res.status(result.ok ? 200 : result.status).json(result);
       }
       if (path === "/api/ai/doc") {
-        if (typeof req.body?.json !== "string")
+        if (typeof req.body?.json !== "string" || req.body.json.length > 200_000)
           throw new HostedError(400, "Invalid document request.");
         const result = await writeDoc(client, req.body.json, signal, ai.models);
         return res.status(result.ok ? 200 : result.status).json(result);
