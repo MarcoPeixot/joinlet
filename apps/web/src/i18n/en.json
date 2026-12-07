@@ -3137,10 +3137,10 @@
   "Copiar comando para {0}": "Copy command for {0}",
   "O agente do seu computador lê a arquitetura e edita diagramas e documentos deste workspace pelo MCP do Joinlet. As mudanças aparecem aqui ao vivo.": "The agent on your computer reads the architecture and edits this workspace's diagrams and documents through the Joinlet MCP. Changes show up here live.",
   "Rode o comando do seu agente.": "Run your agent's command.",
-  "Abra uma nova sessão do agente (no Claude Code, entre pelo /mcp): o navegador abre, escolha este workspace e autorize.": "Open a new agent session (in Claude Code, sign in through /mcp): your browser opens, choose this workspace and authorize.",
+  "O navegador abre: escolha este workspace e autorize. Depois, abra uma nova sessão do agente.": "Your browser opens: choose this workspace and authorize. Then open a new agent session.",
   "Instalar no Cursor": "Install in Cursor",
   "Depois, peça ao agente": "Then ask your agent",
   "Use o Joinlet para ler a arquitetura e organizar o diagrama aberto.": "Use Joinlet to read the architecture and tidy up the open diagram.",
   "Copiar pedido": "Copy request",
-  "Prefere o Claude Code, Codex ou Cursor do seu computador? Conecte-o a este workspace.": "Prefer Claude Code, Codex or Cursor on your computer? Connect it to this workspace."
+  "Usar com Claude Code, Codex ou Cursor": "Use with Claude Code, Codex or Cursor"
 }

@@ -236,12 +236,6 @@ export function ChatPanel() {
                 <Button size="sm" variant="secondary" onClick={() => openSettings('ai')}>{uiText("Como configurar a IA")}</Button>
               </div>
             )}
-            {mcpUrl && (
-              <div className="flex flex-col items-start gap-2 rounded-control border border-line bg-panel-2/60 p-3 text-caption text-muted">
-                <p>{uiText("Prefere o Claude Code, Codex ou Cursor do seu computador? Conecte-o a este workspace.")}</p>
-                <Button size="sm" variant="secondary" icon={<Plug size={13} />} onClick={() => setConnecting(true)}>{uiText("Usar com seu agente")}</Button>
-              </div>
-            )}
             <div className="flex flex-col items-start gap-1.5">
               {SUGGESTIONS[kind].map((text) => (
                 <button key={text} type="button" onClick={() => { setDraft(text); input.current?.focus(); }} className="w-full rounded-control bg-panel-2/50 px-3 py-2.5 text-left text-caption text-muted transition-colors hover:bg-panel-2 hover:text-ink">
@@ -260,6 +254,12 @@ export function ChatPanel() {
               ))}
               </div>
             </details>
+            {mcpUrl && (
+              <button type="button" onClick={() => setConnecting(true)} className="-mt-3 flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-caption text-muted transition-colors hover:bg-panel-2 hover:text-ink">
+                <Plug size={13} className="flex-none" aria-hidden />
+                {uiText("Usar com Claude Code, Codex ou Cursor")}
+              </button>
+            )}
           </div>
         )}
         {messages.map((message, index) =>
