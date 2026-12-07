@@ -58,7 +58,7 @@ test('the chat connects a local agent over OAuth and its edits show live on the 
   await page.getByRole('button', { name: 'Chat com a IA' }).click();
   await page.getByRole('button', { name: 'Usar com seu agente' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Usar com seu agente' });
-  await expect(dialog).toContainText(`claude mcp add --transport http joinlet ${origin}/mcp`);
+  await expect(dialog).toContainText(`claude mcp add --scope user --transport http joinlet ${origin}/mcp`);
   await expect(dialog.getByRole('link', { name: 'Instalar no Cursor' })).toHaveAttribute('href', /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=joinlet&config=/);
   await page.keyboard.press('Escape');
 
