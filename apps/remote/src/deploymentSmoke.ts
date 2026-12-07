@@ -34,6 +34,8 @@ const address = server.address();
 assert(address && typeof address !== 'string');
 const base = `http://127.0.0.1:${address.port}`;
 const request = (path: string, init?: RequestInit) => fetch(`${base}${path}`, { redirect: 'manual', ...init });
+// The authorization ends on a page that moves on to the agent's callback by itself (a proxy CSP blocks form redirects).
+const agentRedirect = async (response: Response) => { const page = await response.text(); assert.match(page, /Agente autorizado/); return new URL(/http-equiv="refresh" content="0;url=([^"]+)"/.exec(page)![1]!.replaceAll('&amp;', '&')); };
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 try {
   for (const path of ['/health', '/ready', '/', '/app/', '/docs/en/deployment/']) assert.equal((await request(path)).status, 200, path);
@@ -57,10 +59,10 @@ try {
   const state = new URL(authorize.headers.get('location')!).searchParams.get('state')!;
   assert.equal((await request(`/github/callback?code=test&state=${state}`)).status, 200);
   const selected = await request('/github/select', json({ state, repo: 'org/project' }));
-  assert.equal(selected.status, 302);
+  assert.equal(selected.status, 200);
   const session = selected.headers.getSetCookie().find(value => value.startsWith('strukt_session='))!.split(';')[0]!;
   assert.match(selected.headers.get('set-cookie')!, /HttpOnly/);
-  const code = new URL(selected.headers.get('location')!).searchParams.get('code')!;
+  const code = (await agentRedirect(selected)).searchParams.get('code')!;
   const tokenBody = { grant_type: 'authorization_code', client_id: client.client_id, code, redirect_uri: 'http://localhost:43210/callback' };
   assert.equal((await request('/token', json({ ...tokenBody, code_verifier: 'wrong' }))).status, 400);
   const token = await request('/token', json({ ...tokenBody, code_verifier: verifier }));

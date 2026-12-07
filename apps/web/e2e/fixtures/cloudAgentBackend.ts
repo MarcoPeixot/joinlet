@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { addItem, loadWorkspace, newWorkspace, workspaceFiles } from '@strukt/workspace';
 import { writeWorkspace } from '@strukt/workspace/fs';
 import { createRemoteApp } from '../../../remote/src/app';
@@ -68,6 +69,15 @@ const flow = remote.auth.startWebLogin(sessionB.token);
 const linked = await remote.auth.finishWebLogin('synthetic', new URL(flow.url).searchParams.get('state')!, flow.verifier, sessionB.token);
 if (!remote.auth.selectWebRepo(sessionB.token, linked.githubSession!, null, 'org/repo')) throw Error('GitHub mode was not selected.');
 
-const server = remote.app.listen(Number(new URL(origin).port), '127.0.0.1', () => console.log(JSON.stringify({ tokenA: sessionA.token, loja, tokenB: sessionB.token })));
+// Production sits behind Caddy, which adds its own CSP and referrer policy to every response: browsers enforce both.
+const PROXY_HEADERS = { 'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'", 'referrer-policy': 'no-referrer' };
+const server = createServer((req, res) => {
+  const writeHead = res.writeHead.bind(res);
+  res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+    for (const [name, value] of Object.entries(PROXY_HEADERS)) { const own = res.getHeader(name); res.setHeader(name, own === undefined ? value : [value, ...[own].flat().map(String)]); }
+    return writeHead(...args);
+  }) as typeof res.writeHead;
+  remote.app(req, res);
+}).listen(Number(new URL(origin).port), '127.0.0.1', () => console.log(JSON.stringify({ tokenA: sessionA.token, loja, tokenB: sessionB.token })));
 server.on('upgrade', (req, socket, head) => void collab.upgrade(req, socket, head));
 process.once('SIGTERM', () => process.exit(0));
