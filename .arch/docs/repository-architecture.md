@@ -359,10 +359,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/layout — `packages/layout` — `apps/web/src/samples/example-routing.test.ts:4`
 - @strukt/layout — `packages/layout` — `apps/web/e2e/composition.spec.ts:26`
 - @strukt/mcp — `apps/mcp` — `apps/web/e2e/architecture-features.spec.ts:4`
-- @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:3`
+- @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:5`
 - @strukt/server — `apps/server` — `apps/web/src/integrations/svgCompat.test.ts:7`
 - @strukt/workspace — `packages/workspace` — `apps/web/e2e/overview-persistence.spec.ts:3`
-- @strukt/workspace — `packages/workspace` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:2`
+- @strukt/workspace — `packages/workspace` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:3`
 - @tailwindcss/vite — `apps/web/vite.config.ts:1`
 - @vitejs/plugin-react — `apps/web/vite.config.ts:2`
 - marked — `apps/web/src/context/contextMarkdown.test.ts:3`

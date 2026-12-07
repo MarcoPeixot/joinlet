@@ -10,6 +10,8 @@ const server = remote.app.listen(0, '127.0.0.1');
 await new Promise<void>(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const request = (path: string, init?: RequestInit) => fetch(base + path, { redirect: 'manual', ...init });
+// The authorization ends on a page that moves on to the agent's callback by itself (a proxy CSP blocks form redirects).
+const agentRedirect = async (response: Response) => { const page = await response.text(); assert.match(page, /Agente autorizado/); return new URL(/http-equiv="refresh" content="0;url=([^"]+)"/.exec(page)![1]!.replaceAll('&amp;', '&')); };
 const changed: string[] = [];
 remote.hosted.onChanged((workspace, path) => changed.push(`${workspace} ${path}`));
 
@@ -45,8 +47,8 @@ try {
   assert.equal((await choose({ state, csrf: session.csrf, workspace }, { origin: 'https://evil.test' })).status, 403);
   assert.equal((await choose({ state, csrf: session.csrf, workspace: foreign })).status, 400);
   const chosen = await choose({ state, csrf: session.csrf, workspace });
-  assert.equal(chosen.status, 302);
-  const callback = new URL(chosen.headers.get('location')!);
+  assert.equal(chosen.status, 200);
+  const callback = await agentRedirect(chosen);
   assert.equal(callback.searchParams.get('state'), 'agent-state');
   assert.equal((await choose({ state, csrf: session.csrf, workspace })).status, 400, 'a consent is used once');
 

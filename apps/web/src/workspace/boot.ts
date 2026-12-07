@@ -1,4 +1,5 @@
 import { journey } from '../onboarding/journey';
+import { linkedItem } from './openLink';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
 import { identifyNavigation, navigationPersistence } from './navigation';
@@ -269,6 +270,10 @@ export async function bootWorkspace(): Promise<void> {
       // The list of items is one file every guest writes: keep this sidebar in step with the others'.
       setManifestSync(createManifestSync(remoteAdapter, { apply: (update) => workspace.applyRemoteManifest(update), say: showToast }));
       announce([remote.session.mode === 'cloud' ? uiText('Workspace salvo no Joinlet Cloud.') : remote.session.mode === 'lan' ? uiText("Workspace compartilhado na rede local.") : uiText("Workspace conectado ao GitHub: {0}.", [remote.session.repo]), ...(conflicts.length ? [uiText("Confira a configuração MCP existente: {0}.", [conflicts.join(', ')])] : [])], warnings);
+      // An invite copied on an item ("#open=diagram/api") lands the guest there, beside the person who shared it.
+      const linked = location.hash.startsWith('#open=') ? linkedItem(location.hash, workspace.store.getState().data!) : null;
+      if (location.hash.startsWith('#open=')) history.replaceState(null, '', location.pathname + location.search);
+      if (linked) void import('./actions').then((actions) => actions.openItem(linked.kind, linked.slug));
       if(catalogStore.getState().cloud)await loadCatalog().catch(error=>catalogStore.setState({error:reason(error),available:false}));
       return;
     }

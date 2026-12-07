@@ -11,6 +11,8 @@ import { showToast } from '../ui/uiStore';
 import { ActivityList } from './ActivitySection';
 import { InviteList, NewInviteForm } from './InviteSection';
 import { collaborationSession } from '../workspace/boot';
+import { useWorkspace } from '../workspace/appWorkspace';
+import { openFragment } from '../workspace/openLink';
 import { releaseCollaborationLink, endOwnedSharing } from './quickShare';
 import { closeShare, shareStore, useShare } from './session';
 
@@ -45,7 +47,10 @@ export function ShareDialog() {
   const activityError = useShare((s) => s.activityError);
   const [scope, setScope] = useState<'internet' | 'network'>('internet');
   const editInvite = status.active ? status.invites.find(invite => invite.role === 'edit') : undefined;
-  const url = editInvite ? scope === 'internet' ? editInvite.publicUrl : editInvite.url : null;
+  // The link opens what the person is looking at, so the guest lands beside them (and sees their pointer).
+  const here = useWorkspace((s) => s.view.kind === 'diagram' ? openFragment('diagram', s.diagram) : s.view.kind === 'board' ? '' : openFragment(s.view.kind, s.view.slug));
+  const link = editInvite ? scope === 'internet' ? editInvite.publicUrl : editInvite.url : null;
+  const url = link ? link + here : null;
   const hosted = collaborationSession()?.mode === 'cloud';
   const ready = Boolean(url) && !busy && collaborationSession()?.owner === true;
   const now = useNow();
@@ -96,7 +101,7 @@ export function ShareDialog() {
           <details className="rounded-xl border border-line p-3">
             <summary className="cursor-pointer font-medium">{uiText("Permissões e opções avançadas")}</summary>
             <div className="mt-4 flex flex-col gap-4">
-              <InviteList invites={status.invites} now={now} busy={busy} onCopy={link => void copyLink(link)} onRevoke={invite => void actions.revokeInvite(invite.id)} />
+              <InviteList invites={status.invites} now={now} busy={busy} onCopy={link => void copyLink(link + here)} onRevoke={invite => void actions.revokeInvite(invite.id)} />
               <NewInviteForm busy={busy} onCreate={invite => actions.createInvite(invite)} />
               {status.tunnel.active && <Button disabled={busy} onClick={() => void actions.stopTunnel()}>{uiText("Desligar acesso público")}</Button>}
               <ActivityList entries={activity} error={activityError} onRefresh={() => void actions.loadActivity()} />
