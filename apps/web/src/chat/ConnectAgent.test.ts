@@ -22,7 +22,7 @@ describe('ConnectAgent: a local agent on the open hosted workspace', () => {
 
   it('builds one setup per agent pointing at the same MCP address', () => {
     const setup = agentSetup('https://app.joinlet.co/mcp');
-    expect(setup.claude).toBe('claude mcp add --transport http joinlet https://app.joinlet.co/mcp');
+    expect(setup.claude).toBe('claude mcp add --scope user --transport http joinlet https://app.joinlet.co/mcp');
     expect(setup.codex).toBe('codex mcp add joinlet --url https://app.joinlet.co/mcp && codex mcp login joinlet');
     expect(setup.vscode).toBe(`code --add-mcp '{"name":"joinlet","type":"http","url":"https://app.joinlet.co/mcp"}'`);
     const config = new URL(setup.cursor).searchParams.get('config')!;
