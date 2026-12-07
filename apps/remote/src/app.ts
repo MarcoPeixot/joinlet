@@ -113,7 +113,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   app.get('/mcp/consent', (req, res) => {
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const flow = auth.consentFlow(state);
-    res.set('Content-Security-Policy', "default-src 'none'; form-action 'self'; style-src 'unsafe-inline'; base-uri 'none'");
+    // The form posts here and is redirected to the agent's loopback/HTTPS callback; same-origin keeps a real Origin header.
+    res.set('Content-Security-Policy', `default-src 'none'; form-action 'self'${flow ? ` ${flow.redirectOrigin}` : ''}; style-src 'unsafe-inline'; base-uri 'none'`);
+    res.set('Referrer-Policy', 'same-origin');
     if (!flow) return res.status(400).type('html').send(consentPage('Autorização expirada', '<p>Volte ao agente e tente novamente.</p>'));
     const github = flow.github ? `<p><a href="/mcp/consent/github?state=${encodeURIComponent(state)}">Usar um repositório do GitHub</a></p>` : '';
     const token = cookie(req.headers.cookie, 'joinlet_session');
@@ -130,7 +132,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
     const { state, csrf, workspace } = req.body ?? {};
-    if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (req.header('origin') && req.header('origin') !== new URL(auth.publicUrl).origin)) {
+    const origin = req.header('origin');
+    if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && origin !== new URL(auth.publicUrl).origin)) {
       return res.status(403).send('Autorização recusada. Volte ao agente e tente novamente.');
     }
     try { return res.redirect(auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner)); }
