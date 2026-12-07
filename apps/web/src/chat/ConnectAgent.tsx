@@ -14,7 +14,7 @@ export function agentMcpUrl(): string | null {
 export function agentSetup(url: string) {
   return {
     // User scope: the workspace is chosen at sign-in, so the server must work from any folder.
-    claude: `claude mcp add --scope user --transport http joinlet ${url}`,
+    claude: `claude mcp add --scope user --transport http joinlet ${url} && claude mcp login joinlet`,
     codex: `codex mcp add joinlet --url ${url} && codex mcp login joinlet`,
     vscode: `code --add-mcp '${JSON.stringify({ name: 'joinlet', type: 'http', url })}'`,
     cursor: `cursor://anysphere.cursor-deeplink/mcp/install?name=joinlet&config=${encodeURIComponent(btoa(JSON.stringify({ url })))}`,
@@ -35,7 +35,7 @@ export function ConnectAgentDialog({ url, open, onClose }: { url: string; open: 
         <p className="text-caption leading-relaxed text-muted">{uiText("O agente do seu computador lê a arquitetura e edita diagramas e documentos deste workspace pelo MCP do Joinlet. As mudanças aparecem aqui ao vivo.")}</p>
         <ol className="list-decimal pl-5 text-caption leading-relaxed text-muted">
           <li>{uiText("Rode o comando do seu agente.")}</li>
-          <li>{uiText("Abra uma nova sessão do agente (no Claude Code, entre pelo /mcp): o navegador abre, escolha este workspace e autorize.")}</li>
+          <li>{uiText("O navegador abre: escolha este workspace e autorize. Depois, abra uma nova sessão do agente.")}</li>
         </ol>
         {row('Claude Code', setup.claude)}
         {row('Codex', setup.codex)}
