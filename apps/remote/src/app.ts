@@ -108,6 +108,42 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(400).send('A autorização expirou. Volte ao agente e tente novamente.'); }
   });
 
+  // MCP consent for someone signed in to Joinlet in this browser: the agent gets one Cloud workspace of theirs.
+  const consentPage = (title: string, body: string) => `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)}</title><body style="font:16px system-ui;max-width:36rem;margin:5rem auto;padding:1rem"><h1>${html(title)}</h1>${body}</body></html>`;
+  app.get('/mcp/consent', (req, res) => {
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const flow = auth.consentFlow(state);
+    // The form posts here and is redirected to the agent's loopback/HTTPS callback; same-origin keeps a real Origin header.
+    res.set('Content-Security-Policy', `default-src 'none'; form-action 'self'${flow ? ` ${flow.redirectOrigin}` : ''}; style-src 'unsafe-inline'; base-uri 'none'`);
+    res.set('Referrer-Policy', 'same-origin');
+    if (!flow) return res.status(400).type('html').send(consentPage('Autorização expirada', '<p>Volte ao agente e tente novamente.</p>'));
+    const github = flow.github ? `<p><a href="/mcp/consent/github?state=${encodeURIComponent(state)}">Usar um repositório do GitHub</a></p>` : '';
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    const session = token ? auth.webSession(token) : null;
+    const intro = `<p><strong>${html(flow.client)}</strong> (${html(flow.redirectOrigin)}) quer ler e editar um workspace do Joinlet. As mudanças aparecem ao vivo no navegador.</p>`;
+    if (!session) return res.type('html').send(consentPage('Autorizar agente no Joinlet', `${intro}<p><a href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entre no Joinlet</a> neste navegador e depois <a href="/mcp/consent?state=${encodeURIComponent(state)}">continue</a>.</p>${github}`));
+    const workspaces = hosted.store.listWorkspaces(session.userId, false);
+    const choice = workspaces.length
+      ? `<form method="post" action="/mcp/consent"><input type="hidden" name="state" value="${html(state)}"><input type="hidden" name="csrf" value="${html(session.csrf)}"><label>Workspace <select name="workspace">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label> <button type="submit">Autorizar</button></form>`
+      : '<p>Esta conta ainda não tem workspace no Joinlet Cloud.</p>';
+    return res.type('html').send(consentPage('Autorizar agente no Joinlet', `${intro}${choice}${github}`));
+  });
+  app.post('/mcp/consent', (req, res) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    const session = token ? auth.webSession(token) : null;
+    const { state, csrf, workspace } = req.body ?? {};
+    const origin = req.header('origin');
+    if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && origin !== new URL(auth.publicUrl).origin)) {
+      return res.status(403).send('Autorização recusada. Volte ao agente e tente novamente.');
+    }
+    try { return res.redirect(auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner)); }
+    catch { return res.status(400).send('A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.'); }
+  });
+  app.get('/mcp/consent/github', (req, res) => {
+    const url = typeof req.query.state === 'string' ? auth.consentGithub(req.query.state) : null;
+    return url ? res.redirect(url) : res.status(400).send('Autorização expirada. Volte ao agente e tente novamente.');
+  });
+
   const bearer = requireBearerAuth({ verifier: auth.provider, requiredScopes: ['strukt'], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceServerUrl) });
   app.options('/mcp', (_req, res) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Expose-Headers': 'mcp-session-id' });
@@ -123,7 +159,31 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const access = req.header('authorization')?.replace(/^Bearer\s+/i, '');
     if (!access) return res.sendStatus(401);
     try {
-      const grant = await auth.githubToken(access);
+      const reached = await auth.mcpGrant(access);
+      if (reached.kind === 'cloud') {
+        if (hosted.store.owner(reached.workspace) !== reached.userId) return res.status(403).json({ error: 'Este workspace não pertence mais a esta conta.' });
+        setRequestPlans(auth.beta.accountPlan(reached.userId), auth.beta.workspacePlan(reached.workspace));
+        const stored = hosted.store.adapter(reached.workspace);
+        const touched = new Set<string>();
+        const adapter: typeof stored = {
+          ...stored,
+          async write(path, text) { await stored.write(path, text); touched.add(path); },
+          async remove(path) { await stored.remove(path); touched.add(path); },
+          async batch(changes) { await stored.batch!(changes); for (const change of changes) touched.add(change.path); },
+        };
+        const loaded = await loadWorkspace(adapter);
+        if (!loaded) return res.status(409).json({ error: 'O workspace do Joinlet Cloud está inválido.' });
+        const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async (path) => [path, await adapter.read(path)] as const)));
+        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false });
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+        await server.connect(transport);
+        res.on('close', () => { void transport.close(); void server.close(); });
+        await transport.handleRequest(req, res, req.body);
+        // Live rooms reproject what the agent wrote, so the open canvas shows it without a reload.
+        for (const path of touched) hosted.notify(reached.workspace, path);
+        return;
+      }
+      const grant = reached;
       const rawAdapter = await openGithubWorkspace({ ...grant, userId: 0, fetch: options.fetch });
       const touched = new Set<string>();
       const adapter: typeof rawAdapter = {

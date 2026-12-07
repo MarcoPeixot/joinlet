@@ -490,6 +490,11 @@ try {
   );
   assert.equal(answer.status, 200, await answer.clone().text());
   assert.match(await answer.text(), /Cloud answer/);
+  // A context at the app's 150k budget made of diagram JSON grows past 160k once escaped: it must still fit.
+  const fullContext = { ...chat, context: '"id": "api",\n'.repeat(11_000) };
+  assert(JSON.stringify(fullContext).length > 160_000);
+  const full = await request("/api/ai/chat", post(owner.cookie, owner.csrf, fullContext));
+  assert.equal(full.status, 200, await full.clone().text());
   const stream = await request(
     "/api/ai/chat",
     post(other.cookie, other.csrf, { ...chat, stream: true }),

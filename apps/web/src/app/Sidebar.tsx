@@ -8,7 +8,7 @@ import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
 import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Pencil, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { m } from 'motion/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
@@ -26,6 +26,8 @@ import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicke
 import { locationLabel, showCreateWorkspace, showProjects, useCatalog } from '../workspace/catalog';
 import { ITEM_ICONS, ITEM_LABELS } from '../workspace/labels';
 import { Checklist } from '../onboarding/Checklist';
+import { cloudWorkspaces, openCloudWorkspace } from '../workspace/remoteAccount';
+import type { RemoteSession } from '../workspace/remote';
 import { Row, Section } from './SidebarSection';
 import type { Editing, FolderEditing } from './SidebarSection';
 
@@ -101,6 +103,7 @@ function WorkspaceHeader() {
           }}>{entry.name}</MenuCheckItem>)}
           <MenuSeparator />
         </>}
+        {githubOwnerSession() && <GithubSessionWorkspaces session={githubOwnerSession()!} />}
         <MenuLabel>{"Workspace"}</MenuLabel>
         {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
@@ -134,6 +137,28 @@ function WorkspaceHeader() {
           if (file) void importZip(file);
         }}
       />
+    </>
+  );
+}
+
+/** The owner editing a GitHub repository: the Cloud workspaces are hidden from the catalog, not gone. */
+const githubOwnerSession = () => {
+  const session = collaborationSession();
+  return session && session.mode === undefined && session.owner !== false && !session.readOnly ? session : null;
+};
+let cloudList: ReturnType<typeof cloudWorkspaces> | undefined;
+
+function GithubSessionWorkspaces({ session }: { session: RemoteSession }) {
+  const [entries, setEntries] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { void (cloudList ??= cloudWorkspaces()).then(setEntries); }, []);
+  return (
+    <>
+      <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
+      <MenuCheckItem checked description="GitHub" onSelect={() => {}}>{session.repo}</MenuCheckItem>
+      {entries.slice(0, 5).map((entry) => <MenuCheckItem key={entry.id} checked={false} description="Joinlet Cloud" onSelect={() => {
+        void openCloudWorkspace(session.csrf, session.repo, entry.id).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause)));
+      }}>{entry.name}</MenuCheckItem>)}
+      <MenuSeparator />
     </>
   );
 }

@@ -143,6 +143,7 @@
         "zustand": "^5.0.15",
       },
       "devDependencies": {
+        "@modelcontextprotocol/sdk": "^1.31.0",
         "@playwright/test": "1.62.1",
         "@tailwindcss/vite": "^4.3.3",
         "@types/pdfmake": "^0.3.3",

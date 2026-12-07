@@ -75,7 +75,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 - **JavaScript**: `apps/web/docs/client.js:1`, `apps/web/docs/site.mjs:1`
 - **Python**: `apps/web/scripts/build-cloud-icons.py:1`
 - **Node.js**: `apps/web/docs/site.mjs:1`, `apps/web/scripts/build-icon-subset.ts:15`, `apps/web/scripts/build-icon-subset.ts:16`, `apps/web/scripts/build-logos-subset.ts:8`, `apps/web/scripts/build-lucide-categories.ts:11`
-- **Tailwind CSS**: `apps/web/package.json:57`
+- **Tailwind CSS**: `apps/web/package.json:58`
 - **Vite**: `apps/web/package.json:6`
 
 ### @strukt/core — `packages/core`
@@ -348,6 +348,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.test.ts:2`
 - @codemirror/lang-markdown — `apps/web/src/docs/commands.test.ts:3`
 - @codemirror/state — `apps/web/src/docs/commands.test.ts:4`
+- @modelcontextprotocol/sdk — `apps/web/e2e/cloud-agent-real.spec.ts:9`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:1`
 - @strukt/core — `packages/core` — `apps/web/e2e/group-composition.spec.ts:4`
@@ -358,10 +359,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/layout — `packages/layout` — `apps/web/src/samples/example-routing.test.ts:4`
 - @strukt/layout — `packages/layout` — `apps/web/e2e/composition.spec.ts:26`
 - @strukt/mcp — `apps/mcp` — `apps/web/e2e/architecture-features.spec.ts:4`
-- @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/hosted.ts:6`
+- @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:3`
 - @strukt/server — `apps/server` — `apps/web/src/integrations/svgCompat.test.ts:7`
 - @strukt/workspace — `packages/workspace` — `apps/web/e2e/overview-persistence.spec.ts:3`
-- @strukt/workspace — `packages/workspace` — `apps/web/e2e/optional-login.spec.ts:5`
+- @strukt/workspace — `packages/workspace` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:2`
 - @tailwindcss/vite — `apps/web/vite.config.ts:1`
 - @vitejs/plugin-react — `apps/web/vite.config.ts:2`
 - marked — `apps/web/src/context/contextMarkdown.test.ts:3`
