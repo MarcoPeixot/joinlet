@@ -943,7 +943,7 @@
       },
       {
         "contains": "\"tailwindcss\": \"^4.3.3\",",
-        "line": 57,
+        "line": 58,
         "path": "apps/web/package.json",
         "snippet": "6cd7782a"
       },

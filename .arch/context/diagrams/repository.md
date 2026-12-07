@@ -424,7 +424,7 @@
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L6` — trecho esperado: `"dev": "vite",`
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L43` — trecho esperado: `"react": "^19.3.0",`
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L44` — trecho esperado: `"react-dom": "^19.3.0",`
-- `repo_3b4e3efd29cd13`: `apps/web/package.json#L57` — trecho esperado: `"tailwindcss": "^4.3.3",`
+- `repo_3b4e3efd29cd13`: `apps/web/package.json#L58` — trecho esperado: `"tailwindcss": "^4.3.3",`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-cloud-icons.py#L1` — trecho esperado: `"""Import official cloud SVG packs from an extracted directory (see docs/third-party/cloud-icons.md)."""`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L1` — trecho esperado: `/**`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L15` — trecho esperado: `'node:fs'`
