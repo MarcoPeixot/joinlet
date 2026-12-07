@@ -235,7 +235,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
 - `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
 - `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
-- `Remote`: `apps/remote/src/app.ts#L24` — trecho esperado: `export function createRemoteApp`
+- `Remote`: `apps/remote/src/app.ts#L26` — trecho esperado: `export function createRemoteApp`
 - `Remote`: `apps/remote/src/config.ts#L40` — trecho esperado: `JOINLET_DEPLOYMENT_MODE`
 - `Remote`: `apps/remote/src/passwordAuth.ts#L8` — trecho esperado: `export function createPasswordAuth`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L143` — trecho esperado: `Joinlet password smoke passed:`
@@ -1363,7 +1363,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:repo_71391bfad4e6b4→repo_d4ff4b28356bed`: `packages/git/src/diff.ts#L4` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_71391bfad4e6b4→repo_e27f3faa9152db`: `packages/git/src/diff.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L27` — trecho esperado: `"../../server/src/anthropic"`
-- `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L11` — trecho esperado: `'@strukt/mcp'`
+- `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L13` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_86104d06094ed0→repo_71391bfad4e6b4`: `apps/remote/src/githubWorkspace.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/betaAccounts.ts#L2` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
@@ -1516,9 +1516,9 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L2` — trecho esperado: `'node:crypto'`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L1` — trecho esperado: `import { createRepositoryHub } from './repositoryHub';`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L4` — trecho esperado: `'express'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L5` — trecho esperado: `'node:fs/promises'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L6` — trecho esperado: `'node:url'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L7` — trecho esperado: `'@modelcontextprotocol/sdk/server/auth/router.js'`
+- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L6` — trecho esperado: `'node:fs'`
+- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L7` — trecho esperado: `'node:fs/promises'`
+- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L9` — trecho esperado: `'@modelcontextprotocol/sdk/server/auth/router.js'`
 - `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L1` — trecho esperado: `import { configureRuntimeDatabase } from './database';`
 - `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/backup.ts#L1` — trecho esperado: `import { Database } from 'bun:sqlite';`
