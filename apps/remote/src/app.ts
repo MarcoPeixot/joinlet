@@ -2,6 +2,8 @@ import { createRepositoryHub } from './repositoryHub';
 import { withAccessPlan, setRequestPlans } from '@strukt/workspace/access-context';
 import { BetaLimitError } from '@strukt/workspace';
 import express from 'express';
+import type { Response } from 'express';
+import { readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -109,24 +111,40 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   // MCP consent for someone signed in to Joinlet in this browser: the agent gets one Cloud workspace of theirs.
-  const consentPage = (title: string, body: string) => `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)}</title><body style="font:16px system-ui;max-width:36rem;margin:5rem auto;padding:1rem"><h1>${html(title)}</h1>${body}</body></html>`;
+  // The page wears the app's own stylesheet (tokens, Sora, utilities), linked from the built app's index; the
+  // classes below are the ones ui/Button, the sign-in fields and the boot screen use, so they exist in that CSS.
+  let appStyles: string | undefined;
+  const styles = () => appStyles ??= (() => {
+    try { return [...readFileSync(`${dist}/app/index.html`, 'utf8').matchAll(/href="(\/assets\/[\w.-]+\.css)"/g)].map(([, href]) => `<link rel="stylesheet" href="${href}">`).join(''); }
+    catch { return ''; }
+  })();
+  const BUTTON = 'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium h-8 px-3 text-body';
+  const PRIMARY = `${BUTTON} bg-accent-strong text-accent-ink hover:brightness-110`;
+  const SECONDARY = `${BUTTON} bg-panel-2 text-ink hover:bg-panel-3`;
+  const TEXT = 'text-body leading-relaxed text-muted';
+  const LOGO = '<svg width="58" height="40" viewBox="0 0 42 29" aria-hidden="true"><rect x="1" y="2" width="19" height="25" rx="6.5" fill="var(--sk-logo-dark, #111827)"/><rect x="23" y="2" width="18" height="25" rx="6.5" fill="#a3ff3d"/><circle cx="21.5" cy="14.5" r="6.3" fill="var(--sk-logo-joint, #faf9f4)"/></svg>';
+  const TITLE = 'Autorizar agente no Joinlet';
+  const sendConsent = (res: Response, status: number, title: string, body: string, redirectOrigin = '') => {
+    // The form posts here and is redirected to the agent's loopback/HTTPS callback; same-origin keeps a real Origin header.
+    res.set('Content-Security-Policy', `default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'self'${redirectOrigin && ` ${redirectOrigin}`}; base-uri 'none'`);
+    res.set('Referrer-Policy', 'same-origin');
+    return res.status(status).type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)} · Joinlet</title>${styles()}</head><body><main class="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center"><div class="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">${LOGO}<section class="sk-float flex w-full flex-col gap-4 rounded-[18px] p-6 text-left"><h1 class="text-heading font-semibold">${html(title)}</h1>${body}</section></div></main></body></html>`);
+  };
+  const retry = `<p class="${TEXT}">Volte ao agente e tente novamente.</p>`;
   app.get('/mcp/consent', (req, res) => {
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const flow = auth.consentFlow(state);
-    // The form posts here and is redirected to the agent's loopback/HTTPS callback; same-origin keeps a real Origin header.
-    res.set('Content-Security-Policy', `default-src 'none'; form-action 'self'${flow ? ` ${flow.redirectOrigin}` : ''}; style-src 'unsafe-inline'; base-uri 'none'`);
-    res.set('Referrer-Policy', 'same-origin');
-    if (!flow) return res.status(400).type('html').send(consentPage('Autorização expirada', '<p>Volte ao agente e tente novamente.</p>'));
-    const github = flow.github ? `<p><a href="/mcp/consent/github?state=${encodeURIComponent(state)}">Usar um repositório do GitHub</a></p>` : '';
+    if (!flow) return sendConsent(res, 400, 'Autorização expirada', retry);
+    const github = flow.github ? `<a class="text-caption text-muted hover:text-ink" href="/mcp/consent/github?state=${encodeURIComponent(state)}">Usar um repositório do GitHub</a>` : '';
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
-    const intro = `<p><strong>${html(flow.client)}</strong> (${html(flow.redirectOrigin)}) quer ler e editar um workspace do Joinlet. As mudanças aparecem ao vivo no navegador.</p>`;
-    if (!session) return res.type('html').send(consentPage('Autorizar agente no Joinlet', `${intro}<p><a href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entre no Joinlet</a> neste navegador e depois <a href="/mcp/consent?state=${encodeURIComponent(state)}">continue</a>.</p>${github}`));
+    const intro = `<p class="${TEXT}"><strong class="text-ink">${html(flow.client)}</strong> (${html(flow.redirectOrigin)}) quer ler e editar um workspace do Joinlet. As mudanças aparecem ao vivo no navegador.</p>`;
+    if (!session) return sendConsent(res, 200, TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="/mcp/consent?state=${encodeURIComponent(state)}">Já entrei, continuar</a></div>${github}`, flow.redirectOrigin);
     const workspaces = hosted.store.listWorkspaces(session.userId, false);
     const choice = workspaces.length
-      ? `<form method="post" action="/mcp/consent"><input type="hidden" name="state" value="${html(state)}"><input type="hidden" name="csrf" value="${html(session.csrf)}"><label>Workspace <select name="workspace">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label> <button type="submit">Autorizar</button></form>`
-      : '<p>Esta conta ainda não tem workspace no Joinlet Cloud.</p>';
-    return res.type('html').send(consentPage('Autorizar agente no Joinlet', `${intro}${choice}${github}`));
+      ? `<form method="post" action="/mcp/consent" class="flex w-full flex-col gap-4"><input type="hidden" name="state" value="${html(state)}"><input type="hidden" name="csrf" value="${html(session.csrf)}"><label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-body text-ink outline-none focus:border-accent">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label><button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`
+      : `<p class="${TEXT}">Esta conta ainda não tem workspace no Joinlet Cloud.</p>`;
+    return sendConsent(res, 200, TITLE, `${intro}${choice}${github}`, flow.redirectOrigin);
   });
   app.post('/mcp/consent', (req, res) => {
     const token = cookie(req.headers.cookie, 'joinlet_session');
@@ -134,14 +152,14 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const { state, csrf, workspace } = req.body ?? {};
     const origin = req.header('origin');
     if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && origin !== new URL(auth.publicUrl).origin)) {
-      return res.status(403).send('Autorização recusada. Volte ao agente e tente novamente.');
+      return sendConsent(res, 403, 'Autorização recusada', retry);
     }
     try { return res.redirect(auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner)); }
-    catch { return res.status(400).send('A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.'); }
+    catch { return sendConsent(res, 400, 'Autorização expirada', `<p class="${TEXT}">A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.</p>`); }
   });
   app.get('/mcp/consent/github', (req, res) => {
     const url = typeof req.query.state === 'string' ? auth.consentGithub(req.query.state) : null;
-    return url ? res.redirect(url) : res.status(400).send('Autorização expirada. Volte ao agente e tente novamente.');
+    return url ? res.redirect(url) : sendConsent(res, 400, 'Autorização expirada', retry);
   });
 
   const bearer = requireBearerAuth({ verifier: auth.provider, requiredScopes: ['strukt'], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceServerUrl) });

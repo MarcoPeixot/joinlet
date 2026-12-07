@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 24,
+        "line": 26,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -655,7 +655,7 @@
     "edge:repo_86104d06094ed0→repo_4c5a34d0f0b789": [
       {
         "contains": "'@strukt/mcp'",
-        "line": 11,
+        "line": 13,
         "path": "apps/remote/src/app.ts",
         "snippet": "773d4b5b"
       }
@@ -1623,23 +1623,23 @@
         "contains": "'express'",
         "line": 4,
         "path": "apps/remote/src/app.ts",
-        "snippet": "7091759f"
+        "snippet": "87efe964"
+      },
+      {
+        "contains": "'node:fs'",
+        "line": 6,
+        "path": "apps/remote/src/app.ts",
+        "snippet": "da7af630"
       },
       {
         "contains": "'node:fs/promises'",
-        "line": 5,
+        "line": 7,
         "path": "apps/remote/src/app.ts",
-        "snippet": "e037f9a1"
-      },
-      {
-        "contains": "'node:url'",
-        "line": 6,
-        "path": "apps/remote/src/app.ts",
-        "snippet": "422dcf9a"
+        "snippet": "5218c16d"
       },
       {
         "contains": "'@modelcontextprotocol/sdk/server/auth/router.js'",
-        "line": 7,
+        "line": 9,
         "path": "apps/remote/src/app.ts",
         "snippet": "582863ca"
       },

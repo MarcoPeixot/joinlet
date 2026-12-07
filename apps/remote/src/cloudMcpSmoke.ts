@@ -38,7 +38,7 @@ try {
   assert.match(page, new RegExp(`value="${workspace}"`));
   assert.doesNotMatch(page, new RegExp(foreign));
   assert.doesNotMatch(page, /github/i, 'no GitHub option when GitHub sign-in is off');
-  assert.match(await (await request(`/mcp/consent?state=${encodeURIComponent(state)}`)).text(), /Entre no Joinlet/);
+  assert.match(await (await request(`/mcp/consent?state=${encodeURIComponent(state)}`)).text(), /Entrar no Joinlet/);
 
   const choose = (fields: Record<string, string>, headers: Record<string, string> = {}) => request('/mcp/consent', { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(fields) });
   assert.equal((await choose({ state, csrf: 'wrong', workspace })).status, 403);
