@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { addItem, loadWorkspace, newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { writeWorkspace } from '@strukt/workspace/fs';
 import { createRemoteApp } from '../../../remote/src/app';
 import { createRemoteCollaboration } from '../../../remote/src/collaboration';
 
@@ -56,6 +57,11 @@ const remote = createRemoteApp(options), collab = createRemoteCollaboration(opti
 const a = remote.auth.accounts.register('cloud-agent@example.test', 'synthetic')!, sessionA = remote.auth.createWebSession(a.id);
 const loja = remote.hosted.store.workspaceFor(a.id), storage = remote.hosted.store.adapter(loja);
 const manifest = JSON.parse((await storage.read('strukt.json'))!); manifest.name = 'loja'; await storage.write('strukt.json', JSON.stringify(manifest));
+// A diagram with content (an empty one shows the start card over the canvas) and the edit link the Share dialog offers.
+await writeWorkspace(storage, addItem((await loadWorkspace(storage))!.data, 'diagram', 'Arquitetura').data);
+await storage.write('diagrams/arquitetura.strukt.json', JSON.stringify({ nodes: [{ id: 'Web' }, { id: 'API' }], connections: [{ from: 'Web', to: 'API' }] }));
+await storage.write('diagrams/arquitetura.layout.json', JSON.stringify({ nodes: { Web: { x: 60, y: 80 }, API: { x: 320, y: 120 } } }));
+remote.hosted.store.createInvite(remote.hosted.store.access(sessionA), { name: 'Link de colaboração', role: 'edit', ttl: 'never' });
 const b = remote.auth.accounts.register('github-mode@example.test', 'synthetic')!, sessionB = remote.auth.createWebSession(b.id);
 remote.hosted.store.createWorkspace(b.id, 'Projeto Cloud'); remote.hosted.store.createWorkspace(b.id, 'Outro projeto');
 const flow = remote.auth.startWebLogin(sessionB.token);
