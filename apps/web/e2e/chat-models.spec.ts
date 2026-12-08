@@ -20,8 +20,14 @@ for (const [width, theme] of [[1680, 'dark'], [390, 'dark'], [1680, 'light'], [3
     await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
     const canvas = page.getByRole('main');
     const toolbar = page.locator('.sk-topbar-group');
-    expect((await toolbar.boundingBox())!.y - (await canvas.boundingBox())!.y).toBeGreaterThanOrEqual(16);
-    expect(parseFloat(await toolbar.evaluate(el => getComputedStyle(el).paddingTop))).toBeGreaterThanOrEqual(6);
+    // The workspace actions sit inside the top tab strip.
+    // On a phone it still floats above the editor.
+    const strip = (await page.locator('.sk-editor-group-header').first().boundingBox())!;
+    const bar = (await toolbar.boundingBox())!;
+    if (width >= 640) {
+      expect(bar.y).toBeGreaterThanOrEqual(strip.y);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(strip.y + strip.height);
+    } else expect(bar.y + bar.height).toBeLessThanOrEqual(strip.y);
     await page.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
     const chat = page.getByRole('complementary', { name: 'Chat com a IA', exact: true });
     await chat.getByRole('button', { name: /Modelo e provider:/ }).click();

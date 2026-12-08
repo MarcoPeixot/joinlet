@@ -35,7 +35,7 @@ function signature(elements: readonly { version: number; versionNonce: number }[
  * Excalidraw (MIT) for a sketch item, loaded on demand. onChange fires on every pointer move, so the
  * scene is serialized to `.excalidraw` only 300 ms after the last real change, and when leaving.
  */
-export default function SketchEditor({ slug, theme }: { slug: string; theme: Theme }) {
+export default function SketchEditor({ slug, theme, active = true }: { slug: string; theme: Theme; active?: boolean }) {
   // `own()`, not `sketches[slug]`: a sketch named "constructor" (a valid slug) would otherwise
   // resolve to Object.prototype.constructor instead of reading as missing (a fresh scene).
   const initial = useMemo(() => {
@@ -60,13 +60,13 @@ export default function SketchEditor({ slug, theme }: { slug: string; theme: The
       flush();
     };
     const off = workspace.onBeforeSwitch(save);
-    const unregister = registerSketch(slug, save, (ids) => {
+    const unregister = active ? registerSketch(slug, save, (ids) => {
       const drawing = api.current;
       if (!drawing) return;
       const selected = new Set(ids);
       const elements = drawing.getSceneElements().filter((el) => !selected.size || selected.has(el.id) || (el.type === 'text' && el.containerId && selected.has(el.containerId)));
       if (elements.length) drawing.scrollToContent(elements, { fitToContent: true, animate: false, maxZoom: 1, canvasOffsets: { top: 132, bottom: 72, left: 48, right: 48 } });
-    });
+    }) : () => {};
     const unsubscribe = workspace.store.subscribe((state, previous) => {
       const next = state.data?.sketches[slug];
       if (!next || next === previous.data?.sketches[slug]) return;
@@ -85,7 +85,7 @@ export default function SketchEditor({ slug, theme }: { slug: string; theme: The
       unsubscribe();
       save();
     };
-  }, [slug]);
+  }, [slug, active]);
 
   const onChange: ExcalidrawProps['onChange'] = (elements, appState, files) => {
     const next = signature(elements, files, appState.viewBackgroundColor);
@@ -98,7 +98,7 @@ export default function SketchEditor({ slug, theme }: { slug: string; theme: The
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-canvas">
-      <Excalidraw excalidrawAPI={(value) => { api.current = value; }} viewModeEnabled={isViewOnly()} initialData={initial} onChange={onChange} theme={theme} UIOptions={UI_OPTIONS} langCode={getLocale()} />
+      <Excalidraw excalidrawAPI={(value) => { api.current = value; }} viewModeEnabled={isViewOnly() || !active} handleKeyboardGlobally={false} initialData={initial} onChange={onChange} theme={theme} UIOptions={UI_OPTIONS} langCode={getLocale()} />
     </div>
   );
 }

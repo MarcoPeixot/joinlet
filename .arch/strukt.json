@@ -179,6 +179,10 @@
     {
       "slug": "confiabilidade-analise-sintatica-e-onboarding",
       "title": "Confiabilidade, análise sintática e onboarding"
+    },
+    {
+      "slug": "abas-e-grupos-de-edicao",
+      "title": "Abas e grupos de edição"
     }
   ],
   "name": "Joinlet",

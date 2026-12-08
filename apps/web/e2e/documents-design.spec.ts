@@ -46,7 +46,7 @@ async function openDoc(page: Page, content = sample) {
   await page.goto('/app/');
   await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
   const create = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Novo documento' });
-  if (!(await create.isVisible())) await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘\\)' }).click();
+  if (!(await create.isVisible())) await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘B)' }).click();
   await create.click();
   await page.getByRole('textbox', { name: /documento/i }).fill('Arquitetura de pagamentos');
   await page.keyboard.press('Enter');

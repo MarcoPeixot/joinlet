@@ -59,7 +59,7 @@ function rightPanelView(panel: RightPanel | null) {
 export function CanvasChrome() {
   const flow = useReactFlow();
   const center = useCallback(() => {
-    const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+    const pane = document.querySelector('[data-active-canvas] .react-flow')?.getBoundingClientRect();
     const x = pane ? pane.left + pane.width / 2 : window.innerWidth / 2;
     const y = pane ? pane.top + pane.height / 2 : window.innerHeight / 2;
     return flow.screenToFlowPosition({ x, y });

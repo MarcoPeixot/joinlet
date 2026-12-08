@@ -147,8 +147,9 @@ export function handleShortcut(event: KeyboardEvent, center: () => { x: number; 
   return true;
 }
 
-export function useShortcuts(center: () => { x: number; y: number }, canvas: ShortcutCanvas = DIAGRAM_CANVAS): void {
+export function useShortcuts(center: () => { x: number; y: number }, canvas: ShortcutCanvas = DIAGRAM_CANVAS, enabled = true): void {
   useEffect(() => {
+    if (!enabled) return;
     // Capture phase: handled keys never reach React Flow's own node key handlers.
     const onKeyDown = (event: KeyboardEvent) => {
       if (!handleShortcut(event, center, canvas)) return;
@@ -157,5 +158,5 @@ export function useShortcuts(center: () => { x: number; y: number }, canvas: Sho
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [center, canvas]);
+  }, [center, canvas, enabled]);
 }

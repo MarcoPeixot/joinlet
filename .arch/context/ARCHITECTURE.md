@@ -283,7 +283,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/auth/AuthForm.tsx#L56` — trecho esperado: `{allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
 - `Web`: `apps/web/src/canvas/scope.tsx#L26` — trecho esperado: `export interface CanvasScope`
-- `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L124` — trecho esperado: `export function DiagramCanvas`
+- `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L128` — trecho esperado: `export function DiagramCanvas`
 - `Web`: `apps/web/src/workspace/workspace.ts` — trecho esperado: `export interface Workspace`
 - `Web`: `apps/web/src/panels/DiagramStyleMenu.tsx` — trecho esperado: `void compose(direction)`
 - `Web`: `apps/web/src/ai/draft.ts` — trecho esperado: `const directionChanged`
@@ -881,7 +881,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L11` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L8` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
-- `Editor`: `apps/web/src/app/AppShell.tsx#L135` — trecho esperado: `function RepositoryDock()`
+- `Editor`: `apps/web/src/app/AppShell.tsx#L114` — trecho esperado: `function RepositoryDock()`
 - `Editor`: `apps/web/src/github/session.ts#L42` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
 - `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L19` — trecho esperado: `export function RepositoryEnrichmentNotice`
@@ -1710,3 +1710,4 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - ignore.md — `.arch/docs/ignore-md.md`
 - Configurações do workspace — `.arch/docs/configuracoes-do-workspace.md`
 - Confiabilidade, análise sintática e onboarding — `.arch/docs/confiabilidade-analise-sintatica-e-onboarding.md`
+- Abas e grupos de edição — `.arch/docs/abas-e-grupos-de-edicao.md`
