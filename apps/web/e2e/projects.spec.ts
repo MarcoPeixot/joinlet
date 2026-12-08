@@ -158,7 +158,7 @@ test('an invalid JSON buffer survives a refused switch, and returning to the edi
 test('the project list and create form work on mobile and cancel without adding a project', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   if (!(await page.getByRole('navigation', { name: 'Workspace' }).isVisible())) {
-    await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘\\)' }).click();
+    await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘B)' }).click();
   }
   await projects(page);
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();

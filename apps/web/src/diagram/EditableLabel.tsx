@@ -1,9 +1,10 @@
 import { commitLabel } from '../actions/labels';
-import { useCanvasScope } from '../canvas/scope';
+import { useCanvasScope, useCanvasStore } from '../canvas/scope';
 import { uiStore, useUi } from '../ui/uiStore';
 
 export function EditableLabel({ id, text, displayText = text }: { id: string; text: string; displayText?: string }) {
-  const editing = useUi((s) => s.editingId === id);
+  const locked = useCanvasStore(s => s.readOnly !== null);
+  const editing = useUi((s) => s.editingId === id) && !locked;
   const scope = useCanvasScope();
   if (!editing) {
     return (

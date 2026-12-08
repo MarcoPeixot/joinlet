@@ -41,7 +41,11 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { label: uiText("Comandos"), keys: '⌘K' },
       { label: uiText("Configurações"), keys: '⌘,' },
-      { label: uiText("Mostrar/ocultar barra lateral"), keys: '⌘\\' },
+      { label: uiText("Mostrar/ocultar barra lateral"), keys: '⌘B' },
+      { label: uiText("Dividir à direita"), keys: '⌘\\' },
+      { label: uiText("Dividir abaixo"), keys: '⌘⇧\\' },
+      { label: uiText("Fechar aba"), keys: '⌘W' },
+      { label: uiText("Reabrir aba fechada"), keys: '⌘⇧T' },
       { label: uiText("Salvar versão"), keys: '⌘S' },
     ],
   },

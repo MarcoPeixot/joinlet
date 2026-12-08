@@ -53,7 +53,7 @@ export function ComponentLibrary({ onSelect, onManage }: { onSelect: (preset: Co
         <select aria-label={uiText("Biblioteca de componentes")} value={library} onChange={event => { setLibrary(event.target.value); setCategory(uiText("Todos")); setLimit(90); }} className={`${inputClass} mt-2 h-8 text-caption`}><option value="all">{uiText("Todas as bibliotecas")}</option><option value="basics">{uiText("Componentes básicos")}</option><option value="cloud">AWS · Azure · GCP</option><option value="workspace">{uiText("Meu workspace")}</option>{COMPONENT_LIBRARIES.map(pack => <option key={pack.id} value={pack.id}>{uiText(pack.label)}</option>)}</select>
         <select aria-label={uiText("Categoria de componentes")} value={category} onChange={(event) => { setCategory(event.target.value); setLimit(90); }} className={`${inputClass} mt-2 h-8 text-caption`}><option>{uiText("Todos")}</option><option>{uiText("Meu workspace")}</option>{categories.map((value) => <option key={value}>{value}</option>)}</select>
       </div>
-      <div className="max-h-[min(480px,55dvh)] overflow-y-auto p-3">
+      <div className="max-h-[min(480px,55dvh,calc(var(--radix-popover-content-available-height,100dvh)-180px))] overflow-y-auto p-3">
         {loadError && <div role="status" className="mb-3 text-caption text-muted">{uiText("Não foi possível carregar as bibliotecas. Tente novamente.")} <button type="button" onClick={() => setLoadAttempt(value => value + 1)} className="text-accent">{uiText("Tentar novamente")}</button></div>}
         {headings.map((heading) => {
           const items = visible.filter((preset) => (custom.includes(preset) ? uiText("Meu workspace") : preset.category) === heading);

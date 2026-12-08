@@ -1,7 +1,7 @@
 import { uiText } from '../i18n';
 import { ITEM_LIST, MAX_FOLDER_DEPTH, buildFolderTree, folderParent, knownFolders } from '@strukt/workspace';
 import type { FolderNode, ItemEntry, ItemKind } from '@strukt/workspace';
-import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, FolderPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Columns2, Ellipsis, Folder, FolderOpen, FolderPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { m } from 'motion/react';
 import { useMemo } from 'react';
 import type { DragEvent, ReactNode } from 'react';
@@ -15,6 +15,8 @@ import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { isViewOnly } from '../workspace/boot';
 import { ITEM_ICONS, ITEM_LABELS } from '../workspace/labels';
 import { useState } from 'react';
+import { keepEditor, openAside } from '../editor/session';
+import { NO_SELECTION, select, selectionStore, useSelection, visibleItems } from './sidebarSelection';
 
 /** "Diagramas · 2": a section's name with how many items it holds (nothing when empty). */
 export const sectionLabel = (label: string, count: number): string => (count > 0 ? `${label} · ${count}` : label);
@@ -30,14 +32,14 @@ const DRAG = 'application/x-strukt-item';
 
 /** A quiet fill follows the active item without competing with the canvas selection. */
 function ActivePill() {
-  return <m.span layoutId="sidebar-active" transition={GLIDE} className="absolute inset-0 rounded-control bg-accent-soft" />;
+  return <m.span layoutId="sidebar-active" transition={GLIDE} className="absolute inset-0 rounded-control bg-panel-2" />;
 }
 
-export function Row({ active, children, over = false, ...rest }: { active: boolean; children: ReactNode; over?: boolean } & Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>) {
+export function Row({ active, children, over = false, selected = false, ...rest }: { active: boolean; children: ReactNode; over?: boolean; selected?: boolean } & Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>) {
   return (
     <div
       {...rest}
-      className={`group relative flex h-8 pointer-coarse:h-10 cursor-pointer items-center gap-2 rounded-control pl-2 pr-1 transition-colors duration-(--sk-motion-fast) ${over ? 'bg-accent-soft text-ink ring-1 ring-accent/40' : active ? 'text-ink' : 'text-muted hover:bg-panel-2/60 hover:text-ink'}`}
+      className={`group relative flex h-8 pointer-coarse:h-10 cursor-pointer items-center gap-2 rounded-control pl-2 pr-1 transition-colors duration-(--sk-motion-fast) ${over ? 'bg-accent-soft text-ink ring-1 ring-accent/40' : selected ? 'bg-panel-2 text-ink ring-1 ring-inset ring-line-strong' : active ? 'text-ink' : 'text-muted hover:bg-panel-2/60 hover:text-ink'}`}
     >
       {active && <ActivePill />}
       {children}
@@ -49,22 +51,45 @@ const pretty = (path: string) => path.replaceAll('/', ' / ');
 const countItems = (node: FolderNode): number => node.items.length + node.folders.reduce((sum, child) => sum + countItems(child), 0);
 
 /** "Mover para": the root and every folder of the kind (the item's own is disabled). */
-function MoveItems({ kind, slug, current, folders }: { kind: ItemKind; slug: string; current?: string; folders: string[] }) {
+function MoveItems({ kind, slugs, current, folders }: { kind: ItemKind; slugs: string[]; current?: string; folders: string[] }) {
+  const one = slugs.length === 1;
+  const move = (path: string | null) => slugs.forEach((slug) => workspace.moveItem(kind, slug, path));
   return (
     <>
       <MenuLabel>{uiText("Mover para")}</MenuLabel>
-      <MenuItem disabled={!current} onSelect={() => workspace.moveItem(kind, slug, null)}>{uiText("Sem pasta")}</MenuItem>
+      <MenuItem disabled={one && !current} onSelect={() => move(null)}>{uiText("Sem pasta")}</MenuItem>
       {folders.map((path) => (
-        <MenuItem key={path} disabled={path === current} onSelect={() => workspace.moveItem(kind, slug, path)}>{pretty(path)}</MenuItem>
+        <MenuItem key={path} disabled={one && path === current} onSelect={() => move(path)}>{pretty(path)}</MenuItem>
       ))}
     </>
   );
+}
+
+const parseKey = (key: string) => ({ kind: key.slice(0, key.indexOf(':')) as ItemKind, slug: key.slice(key.indexOf(':') + 1) });
+
+/** The open item's row key, which a first ⌘/⇧ click builds the selection on. */
+const currentKey = () => {
+  const { view, diagram } = workspace.store.getState();
+  return view.kind === 'diagram' ? (diagram ? `diagram:${diagram}` : null) : view.kind === 'board' ? null : `${view.kind}:${view.slug}`;
+};
+
+/** Soft deletes in order, so the "Desfazer (n)" offer can bring each one back. */
+async function deleteKeys(keys: string[]) {
+  selectionStore.setState(NO_SELECTION);
+  for (const key of keys) await deleteItem(parseKey(key).kind, parseKey(key).slug);
 }
 
 function ItemRow({ kind, item, active, folders, editing, setEditing }: { kind: ItemKind; item: ItemEntry; active: boolean; folders: string[]; editing: Editing; setEditing: (e: Editing) => void }) {
   const Icon = ITEM_ICONS[kind];
   const labels = ITEM_LABELS[kind];
   const viewOnly = isViewOnly();
+  const key = `${kind}:${item.slug}`;
+  const keys = useSelection((s) => s.keys);
+  const selected = keys.includes(key);
+  const [menu, setMenu] = useState(false);
+  /** What a menu or key acts on: the whole selection when this row is part of it. */
+  const targets = selected && keys.length > 1 ? keys : [key];
+  const slugsOfKind = targets.map(parseKey).filter((t) => t.kind === kind).map((t) => t.slug);
   if (editing?.kind === kind && editing.slug === item.slug) {
     return (
       <div>
@@ -81,22 +106,41 @@ function ItemRow({ kind, item, active, folders, editing, setEditing }: { kind: I
     );
   }
   return (
-    <Row active={active}>
+    <Row
+      active={active}
+      selected={selected}
+      onContextMenu={viewOnly ? undefined : (event) => {
+        event.preventDefault();
+        if (!selected) selectionStore.setState({ keys: [], anchor: key });
+        setMenu(true);
+      }}
+    >
       <button
         type="button"
         data-row
+        data-item={key}
+        data-picked={selected || undefined}
         aria-current={active ? 'page' : undefined}
         draggable={!viewOnly}
         onDragStart={(event) => {
-          event.dataTransfer.setData(DRAG, `${kind}\n${item.slug}`);
+          event.dataTransfer.setData(DRAG, [kind, ...slugsOfKind].join('\n'));
           event.dataTransfer.effectAllowed = 'move';
         }}
-        className="relative flex min-w-0 flex-1 items-center gap-2 text-left"
-        onClick={() => {
+        className="relative flex min-w-0 flex-1 select-none items-center gap-2 text-left"
+        onClick={(event) => {
+          const mode = event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'one';
+          selectionStore.setState(select(selectionStore.getState(), key, visibleItems(event.currentTarget), mode, currentKey()));
+          if (mode !== 'one') return;
           void openItem(kind, item.slug);
           closeSidebarOnMobile();
         }}
-        onDoubleClick={viewOnly ? undefined : () => setEditing({ kind, slug: item.slug })}
+        // As in VS Code: one click previews, a double click keeps the tab.
+        onDoubleClick={() => keepEditor({ kind, slug: item.slug })}
+        onKeyDown={(event) => {
+          if (viewOnly) return;
+          if (event.key === 'F2') { event.preventDefault(); setEditing({ kind, slug: item.slug }); }
+          if (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey)) { event.preventDefault(); void deleteKeys(targets); }
+        }}
       >
         <Icon size={15} className={`flex-none ${active ? 'text-accent' : ''}`} />
         <span className="truncate">{item.title}</span>
@@ -107,17 +151,32 @@ function ItemRow({ kind, item, active, folders, editing, setEditing }: { kind: I
         <Menu
           label={uiText("Ações de {0}", [item.title])}
           align="start"
+          open={menu}
+          onOpenChange={setMenu}
           trigger={
             <IconButton label={uiText("Ações de {0}", [item.title])} title={uiText("Mais ações")} iconSize={14} className="h-full px-0">
               <Ellipsis />
             </IconButton>
           }
         >
-          <MenuItem icon={<Pencil size={14} />} onSelect={() => setEditing({ kind, slug: item.slug })}>{uiText("Renomear")}</MenuItem>
-          <MenuSeparator />
-          <MoveItems kind={kind} slug={item.slug} current={item.folder} folders={folders} />
-          <MenuSeparator />
-          <MenuItem icon={<Trash2 size={14} />} danger onSelect={() => void deleteItem(kind, item.slug)}>{uiText("Excluir")}</MenuItem>
+          {targets.length > 1 ? (
+            <>
+              <MenuLabel>{uiText("{0} itens selecionados", [targets.length])}</MenuLabel>
+              <MenuItem icon={<Columns2 size={14} />} onSelect={() => targets.forEach((target) => keepEditor(parseKey(target)))}>{uiText("Abrir em abas")}</MenuItem>
+              {slugsOfKind.length === targets.length && <><MenuSeparator /><MoveItems kind={kind} slugs={slugsOfKind} folders={folders} /></>}
+              <MenuSeparator />
+              <MenuItem icon={<Trash2 size={14} />} danger onSelect={() => void deleteKeys(targets)}>{uiText("Excluir {0} itens", [targets.length])}</MenuItem>
+            </>
+          ) : (
+            <>
+              <MenuItem icon={<Columns2 size={14} />} onSelect={() => void openAside({ kind, slug: item.slug })}>{uiText("Abrir ao lado")}</MenuItem>
+              <MenuItem icon={<Pencil size={14} />} shortcut="F2" onSelect={() => setEditing({ kind, slug: item.slug })}>{uiText("Renomear")}</MenuItem>
+              <MenuSeparator />
+              <MoveItems kind={kind} slugs={[item.slug]} current={item.folder} folders={folders} />
+              <MenuSeparator />
+              <MenuItem icon={<Trash2 size={14} />} danger onSelect={() => void deleteItem(kind, item.slug)}>{uiText("Excluir")}</MenuItem>
+            </>
+          )}
         </Menu>
       </span>}
     </Row>
@@ -134,6 +193,9 @@ export function Section({ kind, editing, setEditing, folderEditing, setFolderEdi
   const open = useUi((s) => !s.closedSections.includes(kind));
   const closed = useUi((s) => s.closedFolders);
   const [over, setOver] = useState<string | null>(null);
+  const [folderMenu, setFolderMenu] = useState<string | null>(null);
+  /** The guide of the branch holding the open item is drawn a step stronger, as in VS Code. */
+  const holdsActive = (node: FolderNode): boolean => node.items.some((item) => item.slug === active) || node.folders.some(holdsActive);
   const tree = useMemo(() => buildFolderTree(items, declared), [items, declared]);
   const folders = useMemo(() => knownFolders(items, declared), [items, declared]);
   const creatingItem = (folder?: string) => editing?.kind === kind && editing.slug === null && editing.folder === folder;
@@ -150,8 +212,8 @@ export function Section({ kind, editing, setEditing, folderEditing, setFolderEdi
     onDrop: (event: DragEvent) => {
       event.preventDefault();
       setOver(null);
-      const [from, slug] = event.dataTransfer.getData(DRAG).split("\n");
-      if (from === kind && slug) workspace.moveItem(kind, slug, path);
+      const [from, ...slugs] = event.dataTransfer.getData(DRAG).split("\n");
+      if (from === kind) slugs.forEach((slug) => workspace.moveItem(kind, slug, path));
     },
   });
 
@@ -212,16 +274,19 @@ export function Section({ kind, editing, setEditing, folderEditing, setFolderEdi
     }
     return (
       <div key={node.path}>
-        <Row active={false} over={over === node.path} {...drop(node.path)}>
+        <Row active={false} over={over === node.path} {...drop(node.path)} onContextMenu={viewOnly ? undefined : (event) => { event.preventDefault(); setFolderMenu(node.path); }}>
           <button type="button" data-row aria-expanded={isOpen} className="relative flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={() => toggleFolder(kind, node.path)}>
             <ChevronRight size={12} className={`flex-none transition-transform ${isOpen ? 'rotate-90' : ''}`} />
             {isOpen ? <FolderOpen size={15} className="flex-none" /> : <Folder size={15} className="flex-none" />}
             <span className="truncate">{node.name}</span>
             <span className="text-meta text-faint">{countItems(node)}</span>
           </button>
-          {!viewOnly && <span className="relative hidden items-center group-hover:flex group-focus-within:flex pointer-coarse:flex">
+          {/* Stays rendered while its menu is open: the menu is anchored to this button and jumps to the corner without it. */}
+          {!viewOnly && <span className="relative hidden items-center group-hover:flex group-focus-within:flex has-[[data-state=open]]:flex pointer-coarse:flex">
             <Menu
               label={uiText("Ações da pasta {0}", [node.name])}
+              open={folderMenu === node.path}
+              onOpenChange={(next) => setFolderMenu(next ? node.path : null)}
               trigger={
                 <IconButton label={uiText("Ações da pasta {0}", [node.name])} className="h-6 min-w-6 px-1">
                   <Ellipsis />
@@ -258,7 +323,7 @@ export function Section({ kind, editing, setEditing, folderEditing, setFolderEdi
           </span>}
         </Row>
         {isOpen && (
-          <div role="group" aria-label={uiText("Pasta {0}", [node.path])} className="ml-[13px] flex flex-col gap-0.5 pl-1.5">
+          <div role="group" aria-label={uiText("Pasta {0}", [node.path])} data-guide className={`ml-[13px] flex flex-col gap-0.5 border-l pl-1.5 ${holdsActive(node) ? 'border-line-strong' : 'border-line'}`}>
             {folderInput(node.path)}
             {itemInput(node.path)}
             {node.folders.map((child) => renderFolder(child))}
@@ -302,7 +367,7 @@ export function Section({ kind, editing, setEditing, folderEditing, setFolderEdi
       </div>
       {open && (
         // The section's content sits under its title: folders and items are children of the section, not siblings of it.
-        <div className="ml-[13px] flex flex-col gap-0.5 pl-1.5">
+        <div data-guide className="ml-[13px] flex flex-col gap-0.5 border-l border-line pl-1.5">
           {folderInput(null)}
           {tree.folders.map((node) => renderFolder(node))}
           {tree.items.map((item) => renderItem(item))}

@@ -26,7 +26,7 @@ export function RemotePresence() {
 
   useEffect(() => {
     if (!shared) return;
-    const pane = document.querySelector<HTMLElement>('.react-flow');
+    const pane = document.querySelector<HTMLElement>('[data-active-canvas] .react-flow');
     if (!pane) return;
     const move = (event: PointerEvent) => {
       pointer.current = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });

@@ -83,7 +83,7 @@
   .sk-doc-tools { width: calc(100% - 32px); }
   .sk-doc-slash-menu .cm-completionDetail { display: none; }
   .sk-doc-breadcrumb { flex: 1; }
-  .sk-doc-breadcrumb > span { display: none; }
+  .sk-doc-breadcrumb > span, .sk-doc-breadcrumb > span + svg { display: none; }
   .sk-doc-prose, .sk-document .cm-content { padding-left: 24px; padding-right: 24px; padding-top: 32px; }
   .sk-doc-prose h1 { font-size: 29px; }
   .sk-doc-blank-title, .sk-doc-starters { padding-left: 24px; padding-right: 24px; }
