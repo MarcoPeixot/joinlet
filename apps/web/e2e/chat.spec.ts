@@ -90,9 +90,11 @@ test.describe('chat com a IA', () => {
     await page.keyboard.press('Enter');
     await expect(panel.locator('[data-role="assistant"]')).toHaveText('Resposta salva');
     await page.getByRole('button', { name: 'Menu do workspace' }).click();
-    await page.getByRole('menuitem', { name: 'Renomear workspace', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Configurações do workspace', exact: true }).click();
     await page.getByRole('textbox', { name: 'Nome do workspace', exact: true }).fill('Outro nome');
-    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Salvar alterações', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Salvar alterações', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
     await expect(panel.locator('[data-role="user"]')).toHaveText('Antes de renomear');
     await page.reload();
     await expect(kafka(page)).toBeVisible();

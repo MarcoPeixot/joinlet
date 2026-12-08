@@ -3072,7 +3072,7 @@
   "Não foi possível inicializar a pasta do projeto.": "Could not initialize the project folder.",
   "Projeto inicializado em {0}/.arch.": "Project initialized at {0}/.arch.",
   "Use gh auth login no terminal ou configure o OAuth no servidor.": "Run gh auth login in your terminal or configure OAuth on the server.",
-  "não conectada — abra Painéis › GitHub": "not connected — open Panels › GitHub",
+  "não conectada — abra o painel GitHub": "not connected — open the GitHub panel",
   "Aguarde a sincronização das edições antes de trocar de workspace.": "Wait for your edits to sync before switching workspaces.",
   "A integração GitHub está desativada nesta instalação.": "The GitHub integration is disabled on this installation.",
   "Entre no seu workspace para conectar um repositório GitHub.": "Open your own workspace to connect a GitHub repository.",
@@ -3171,5 +3171,6 @@
   "Abrir em abas": "Open in Tabs",
   "Excluir {0} itens": "Delete {0} items",
   "Diagramas, documentos e sketches do workspace (⌘B).": "Workspace diagrams, documents and sketches (⌘B).",
-  "Abrir o chat": "Open Chat"
+  "Abrir o chat": "Open Chat",
+  "Usar MCP": "Use MCP"
 }

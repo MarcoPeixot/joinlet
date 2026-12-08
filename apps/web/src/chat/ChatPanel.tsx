@@ -229,7 +229,7 @@ export function ChatPanel() {
         {messages.length === 0 && (
           <div className="sk-chat-empty flex flex-col gap-4 text-body">
             {chats.length > 0 && <ChatHistory compact onOpen={openChat} onShowAll={() => setHistoryView(true)} />}
-            <div className="pt-4 pb-1"><img src="/brand/jo-connected-v2.webp" width="1536" height="1024" alt="" className="mb-3 h-20 w-30 object-contain" /><h3 className="text-heading font-medium tracking-tight text-ink">{uiText("O que vamos construir?")}</h3><p className="mt-2 text-caption leading-relaxed text-muted">{uiText("Explore a arquitetura ou peça uma alteração em")} {openTitle ? uiText("“{0}”", [openTitle]) : uiText("seu workspace")}.</p></div>
+            <div className="flex items-center gap-3 pt-4 pb-1"><img src="/brand/jo-connected-v2.webp" width="1536" height="1024" alt="" className="h-12 w-18 shrink-0 object-contain" /><div className="min-w-0"><h3 className="text-title font-medium tracking-tight text-ink">{uiText("O que vamos construir?")}</h3><p className="mt-1 text-caption leading-relaxed text-muted">{uiText("Explore a arquitetura ou peça uma alteração em")} {openTitle ? uiText("“{0}”", [openTitle]) : uiText("seu workspace")}.</p></div></div>
             {isBrowserPreview() && (
               <div className="flex flex-col items-start gap-2 rounded-control border border-line bg-panel-2/60 p-3 text-caption text-muted">
                 <p>{uiText("A IA não está habilitada nesta prévia")}</p>
@@ -254,12 +254,6 @@ export function ChatPanel() {
               ))}
               </div>
             </details>
-            {mcpUrl && (
-              <button type="button" onClick={() => setConnecting(true)} className="-mt-3 flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-caption text-muted transition-colors hover:bg-panel-2 hover:text-ink">
-                <Plug size={13} className="flex-none" aria-hidden />
-                {uiText("Usar com Claude Code, Codex ou Cursor")}
-              </button>
-            )}
           </div>
         )}
         {messages.map((message, index) =>
@@ -309,6 +303,12 @@ export function ChatPanel() {
       </div>}
       {away && !historyView && <div className="flex shrink-0 justify-center pb-2">
         <Button size="sm" icon={<ArrowDown size={13} />} onClick={jumpToLatest}>{uiText("Última resposta")}</Button>
+      </div>}
+      {/* Right above the message box, so it is seen before anyone starts typing. */}
+      {mcpUrl && <div className="flex shrink-0 px-3 pb-2">
+        <button type="button" onClick={() => setConnecting(true)} title={uiText("Usar com Claude Code, Codex ou Cursor")} className="sk-chat-send flex h-8 items-center gap-2 rounded-full px-3.5 text-caption font-semibold">
+          <Plug size={14} aria-hidden />{uiText("Usar MCP")}
+        </button>
       </div>}
       <form
         className="sk-chat-compose flex shrink-0 flex-col gap-3"

@@ -129,9 +129,11 @@ test('equal project names remain independent, and renaming preserves the project
   await create(page, 'NORA');
   expect(await readFile(page, 'docs/contrato.md')).toBeNull();
   await page.getByRole('button', { name: 'Menu do workspace' }).click();
-  await page.getByRole('menuitem', { name: 'Renomear workspace', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Configurações do workspace', exact: true }).click();
   await page.getByRole('textbox', { name: 'Nome do workspace', exact: true }).fill('NORA 2');
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Salvar alterações', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Salvar alterações', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await projects(page);
   await expect(page.getByRole('button', { name: 'Abrir workspace NORA 2', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Abrir workspace NORA', exact: true }).click();
