@@ -9,13 +9,13 @@ async function create(page: Page, title: string, text = '') {
   await side(page).getByRole('button', { name: 'Novo documento' }).click();
   await page.getByRole('textbox', { name: 'Nome do documento', exact: true }).fill(title);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.cm-content')).toHaveCount(1);
-  await page.locator('.cm-content').fill(text);
+  await expect(page.locator('.cm-content:visible')).toHaveCount(1);
+  await page.locator('.cm-content:visible').fill(text);
 }
 async function openSplit(page: Page, title: string) {
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
   await page.getByRole('menuitem', { name: title, exact: true }).click();
-  await expect(page.locator('.cm-content')).toHaveCount(2);
+  await expect(page.locator('.cm-content:visible')).toHaveCount(2);
 }
 test.beforeEach(async ({ page }) => {
   await page.goto('/app/');
@@ -51,25 +51,26 @@ test('two documents edit, save and undo independently; focus follows the chat ta
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => readFile(page, 'docs/segundo.md')).toBe('Segundo original');
   await page.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
-  const separator = page.getByRole('separator', { name: 'Redimensionar documentos' });
+  const separator = page.getByRole('separator', { name: 'Redimensionar grupos de editores' });
   await separator.focus();
   await page.keyboard.press('ArrowRight');
   await expect(separator).toHaveAttribute('aria-valuenow', '55');
-  await first.getByRole('button', { name: 'Trocar documento: Primeiro', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Terceiro', exact: true }).click();
+  await first.locator('xpath=ancestor::section[@data-editor-group]').getByRole('tab', { name: 'Terceiro', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Documento: Terceiro', exact: true })).toBeVisible();
   await expect(second).toBeVisible();
   expect(await axeFindings(page)).toEqual([]);
   await page.screenshot({ path: info.outputPath('two-documents.png'), animations: 'disabled' });
-  await second.getByRole('button', { name: 'Fechar divisão', exact: true }).click();
-  await expect(page.locator('.cm-content')).toHaveCount(1);
+  await second.locator('.cm-content').click();
+  await second.locator('xpath=ancestor::section[@data-editor-group]').getByRole('button', { name: 'Ações do grupo' }).click();
+  await page.getByRole('menuitem', { name: 'Unir todos os grupos' }).click();
+  await expect(page.locator('.cm-content:visible')).toHaveCount(1);
   await expect(second).toBeVisible();
   await second.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect.poll(() => readFile(page, 'docs/segundo.md')).toBe('Segundo original também');
 });
 
-test('sidebar navigation replaces the focused slot, and deleting the other document collapses the split', async ({ page }) => {
+test('sidebar navigation opens a tab in the focused group, and deleting the other document collapses the split', async ({ page }) => {
   await create(page, 'Um', 'Texto um');
   await create(page, 'Dois', 'Texto dois');
   await create(page, 'Tres', 'Texto tres');
@@ -78,10 +79,10 @@ test('sidebar navigation replaces the focused slot, and deleting the other docum
   await side(page).getByRole('button', { name: 'Tres', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Documento: Um', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Documento: Tres', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Documento: Dois', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Documento: Dois', exact: true })).not.toBeVisible();
   await side(page).getByRole('button', { name: 'Um', exact: true }).hover();
   await itemAction(page, 'Um', 'Excluir');
-  await expect(page.locator('.cm-content')).toHaveCount(1);
+  await expect(page.locator('.cm-content:visible')).toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Documento: Tres', exact: true })).toBeVisible();
 });
 
@@ -91,8 +92,8 @@ test('split stacks two editable documents on mobile without horizontal page over
   // Creation inside the split works even when there is no second document yet.
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Criar documento ao lado', exact: true }).click();
-  await expect(page.locator('.cm-content')).toHaveCount(2);
-  const panels = page.locator('.sk-doc-pane');
+  await expect(page.locator('.cm-content:visible')).toHaveCount(2);
+  const panels = page.locator('.sk-doc-pane:visible');
   const a = (await panels.nth(0).boundingBox())!;
   const b = (await panels.nth(1).boundingBox())!;
   expect(b.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
@@ -115,5 +116,5 @@ test('exports the latest document as a downloadable paginated PDF without editor
   await expect(page.getByRole('button', { name: 'Exportar PDF', exact: true })).toBeEnabled();
   // Exporting is non-destructive and leaves the editor available.
   await expect.poll(() => readFile(page, 'docs/pagamentos-pdf.md')).toBe(content);
-  await expect(page.locator('.cm-content')).toBeVisible();
+  await expect(page.locator('.cm-content:visible')).toBeVisible();
 });

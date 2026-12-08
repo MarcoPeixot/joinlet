@@ -312,7 +312,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - marked — `apps/web/docs/site.mjs:2`
 - motion — `apps/web/src/App.tsx:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:10`
-- radix-ui — `apps/web/src/panels/Inspector.tsx:13`
+- radix-ui — `apps/web/src/editor/EditorWorkbench.tsx:9`
 - react — `apps/web/src/analytics/AnalyticsConsent.tsx:1`
 - react-dom — `apps/web/src/comments/CommentsHost.tsx:6`
 - simple-icons — `apps/web/docs/site.mjs:3`
@@ -385,6 +385,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
 - ./documents.css — `apps/web/src/docs/DocView.tsx:10`
+- ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:4`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
 - ./styles/app.css — `apps/web/src/main.tsx:7`

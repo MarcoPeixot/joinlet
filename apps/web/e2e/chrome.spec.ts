@@ -26,7 +26,7 @@ test.describe('workspace chrome (desktop)', () => {
     await page.getByRole('textbox', { name: /documento/i }).fill('Notas');
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Editor do documento', { exact: true })).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+Backslash');
+    await page.keyboard.press('ControlOrMeta+b');
     await page.getByRole('button', { name: 'Vínculos do documento' }).click();
     const refs = page.getByRole('region', { name: 'Referenciado por' });
     await expect(refs).toBeVisible();
@@ -125,10 +125,10 @@ test.describe('documents', () => {
     await expect(page.getByRole('group', { name: 'Modo do documento' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Criar documento ao lado', exact: true }).click();
-    await expect(page.locator('.cm-content')).toHaveCount(2);
+    await expect(page.locator('.cm-content:visible')).toHaveCount(2);
     await expect(page.locator('.sk-doc-pane').last()).toHaveAttribute('data-active', 'true');
-    await page.locator('.sk-doc-pane').last().getByRole('button', { name: 'Fechar divisão', exact: true }).click();
-    await expect(page.locator('.cm-content')).toHaveCount(1);
+    await page.locator('[data-editor-group]').last().locator('.sk-editor-tab-close').click(); // closing its last tab closes the split
+    await expect(page.locator('.cm-content:visible')).toHaveCount(1);
   });
 
   test('the references band stays one line: three chips and a "+N" menu', async ({ page }) => {

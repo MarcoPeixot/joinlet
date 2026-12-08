@@ -28,7 +28,7 @@ function useGoTo() {
     focusPreview.cancel();
     diagramStore.getState().select({ nodes: [id], edges: [] });
     const node = flow.getInternalNode(id);
-    const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+    const pane = document.querySelector('[data-active-canvas] .react-flow')?.getBoundingClientRect();
     if (!node || !pane) return;
     const w = node.measured.width ?? node.width ?? 0;
     const h = node.measured.height ?? node.height ?? 0;

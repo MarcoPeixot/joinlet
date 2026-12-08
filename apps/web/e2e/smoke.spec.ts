@@ -55,17 +55,17 @@ test('diagram appearance lives in a toolbar popover; the Inspector only shows wi
   await expect(inspector.getByRole('heading', { name: 'Nó' })).toBeVisible();
 });
 
-test('chrome: ⌘\\ folds the sidebar, an empty canvas offers a start, the AI pill opens the composer', async ({ page }) => {
+test('chrome: ⌘B folds the sidebar, an empty canvas offers a start, the AI pill opens the composer', async ({ page }) => {
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
-  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toBeVisible();
-  // No toggle button on desktop (⌘\\ and Configurações do it); the sidebar has no collapse button either.
+  // No toggle button on desktop (⌘B and Configurações do it); the sidebar has no collapse button either.
   await expect(page.getByRole('button', { name: /barra lateral/ })).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toBeVisible();
 
   await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });

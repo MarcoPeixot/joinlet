@@ -42,7 +42,7 @@ export function useSidebarYield(): void {
   }, [dock, codeOpen, codeWidth, sidebarWidth, dockWidth, mobile]);
 }
 
-const pane = () => document.querySelector('.react-flow')?.getBoundingClientRect();
+const pane = () => document.querySelector('[data-active-canvas] .react-flow')?.getBoundingClientRect();
 
 /**
  * Opening or closing the dock resizes the canvas. A diagram that was entirely in view stays entirely in view (re-fitted

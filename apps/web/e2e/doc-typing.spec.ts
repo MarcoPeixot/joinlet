@@ -59,7 +59,7 @@ test('a 100 KB document remains responsive beside a second editor', async ({ pag
   await paste(page, 100_000);
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Criar documento ao lado', exact: true }).click();
-  await expect(page.locator('.cm-content')).toHaveCount(2);
+  await expect(page.locator('.cm-content:visible')).toHaveCount(2);
   const editor = page.getByRole('region', { name: 'Documento: Dividido', exact: true }).locator('.cm-content');
   await editor.click();
   await page.keyboard.press('ControlOrMeta+End');

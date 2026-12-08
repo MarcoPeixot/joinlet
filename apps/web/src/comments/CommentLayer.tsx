@@ -46,7 +46,7 @@ function useCommentTool(enabled: boolean): void {
   const model = useDiagram((state) => state.model);
   useEffect(() => {
     if (!enabled) return;
-    const pane = document.querySelector<HTMLElement>('.react-flow');
+    const pane = document.querySelector<HTMLElement>('[data-active-canvas] .react-flow');
     if (!pane) return;
     pane.classList.add('sk-commenting');
     const ours = (event: Event) => !!(event.target as Element | null)?.closest?.(NOT_THE_CANVAS);

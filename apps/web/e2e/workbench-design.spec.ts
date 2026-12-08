@@ -9,7 +9,7 @@ for (const theme of ['dark', 'light'] as const) {
     expect(await header.evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('0px');
     await expect(page.getByLabel('Localização atual')).toHaveCount(0);
     expect((await page.getByRole('main').boundingBox())!.y).toBe(8);
-    expect(await page.locator('.sk-topbar-group').evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('1px');
+    expect(await page.locator('.sk-topbar-group').evaluate(el => getComputedStyle(el).borderTopWidth)).toBe('0px'); // flat, inside the tab strip
     await page.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
     const chat = page.getByRole('complementary', { name: 'Chat com a IA', exact: true });
     await expect(chat.getByRole('textbox', { name: 'Mensagem para a IA' })).toBeVisible();

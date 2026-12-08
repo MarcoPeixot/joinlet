@@ -305,6 +305,15 @@
       "w": 280,
       "x": 440,
       "y": 2600
+    },
+    {
+      "h": 200,
+      "id": "doc:abas-e-grupos-de-edicao",
+      "kind": "doc",
+      "slug": "abas-e-grupos-de-edicao",
+      "w": 280,
+      "x": 840,
+      "y": 2600
     }
   ],
   "connections": [

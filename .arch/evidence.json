@@ -349,9 +349,9 @@
       },
       {
         "contains": "export function DiagramCanvas",
-        "line": 124,
+        "line": 128,
         "path": "apps/web/src/canvas/DiagramCanvas.tsx",
-        "snippet": "dde0335a"
+        "snippet": "d48d543e"
       },
       {
         "contains": "export interface Workspace",
@@ -2329,7 +2329,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 135,
+        "line": 114,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },

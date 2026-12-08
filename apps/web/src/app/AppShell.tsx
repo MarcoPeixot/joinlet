@@ -10,9 +10,11 @@ import { Suspense, useEffect, useState } from 'react';
 import { PanelSkeleton } from '../ui/PanelSkeleton';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
-import { DiagramCanvas } from '../canvas/DiagramCanvas';
-import { docSession, useAi, useDoc } from '../ai/session';
+import { docSession, useDoc } from '../ai/session';
 import { ContextModalMount } from '../context/ContextModalMount';
+import { EditorWorkbench } from '../editor/EditorWorkbench';
+import { DiagramEditor } from '../editor/DiagramEditor';
+import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
 import { SPRING } from '../ui/motion';
@@ -27,7 +29,6 @@ import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { catalogStore, useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
-import { CanvasChrome } from './CanvasChrome';
 import { CodeDock } from './CodeDock';
 import { useSidebarYield } from './dockLayout';
 import { ExternalChangesBanner } from './ExternalChangesBanner';
@@ -38,10 +39,9 @@ import { TopBar } from './TopBar';
 import { useSaveKeyGuard } from './useSaveKeyGuard';
 
 /** The Markdown editor (CodeMirror's markdown/html/css/js grammars) only loads when a doc is opened. */
-const DocumentsWorkspace = lazyWithRetry(() => import('../docs/DocumentsWorkspace'));
+const DocumentEditor = lazyWithRetry(() => import('../editor/DocumentEditor'));
 const BoardView = lazyWithRetry(() => import('../board/BoardView').then((m) => ({ default: m.BoardView })));
 const SketchView = lazyWithRetry(() => import('../sketch/SketchView').then((m) => ({ default: m.SketchView })));
-const AiComposer = lazyWithRetry(() => import('../panels/AiPanel').then((m) => ({ default: m.AiComposer })));
 const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({ default: m.DocModal })));
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
@@ -55,53 +55,32 @@ const ProjectSdkModal = lazyWithRetry(() => import('../workspace/ProjectSdkModal
 const TemplateGallery = lazyWithRetry(() => import('./TemplateGallery').then((m) => ({ default: m.TemplateGallery })));
 const WorkspaceLibraryEditor = lazyWithRetry(() => import('../panels/WorkspaceLibraryEditor').then((m) => ({ default: m.WorkspaceLibraryEditor })));
 
-/** Docs and sketches start under the floating bar. */
-const BELOW_BAR = 'absolute inset-x-0 bottom-0 top-(--sk-header-height) overflow-hidden bg-panel';
-
-/** The main area follows the workspace view; the diagram view keeps the M1–M3 editor as it was. */
+/** The global workspace targets tools at the focused group; each pane owns its visible content. */
+function EditorContent({ item, active, group }: { item: EditorItem; active: boolean; group: string }) {
+  if (item.kind === 'diagram') return <DiagramEditor slug={item.slug} active={active} group={group} />;
+  return <div className="relative h-full w-full overflow-hidden bg-panel" data-editor-content={item.kind} data-active-canvas={active && item.kind === 'board' || undefined}>
+    <div className={item.kind === 'board' ? 'absolute inset-0' : 'absolute inset-0 overflow-hidden'}>
+      <ChunkBoundary fill><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o editor…")}</div>}>
+        {item.kind === 'doc' && <DocumentEditor slug={item.slug} active={active} group={group} />}
+        {item.kind === 'sketch' && <SketchView slug={item.slug} active={active} />}
+        {item.kind === 'board' && <BoardView active={active} />}
+      </Suspense></ChunkBoundary>
+    </div>
+    {active && item.kind === 'doc' && <CommentsMount />}
+  </div>;
+}
 function MainView() {
-  const view = useWorkspace((s) => s.view);
-  const presenting = useUi((s) => s.presenting);
-  const aiOpen = useAi((s) => s.open);
-  const [aiSeen, setAiSeen] = useState(false);
-  if (aiOpen && !aiSeen) setAiSeen(true);
-  return (
-    <>
-      {view.kind === 'diagram' && !presenting && <CodeDock />}
-      <main id="canvas" tabIndex={-1} data-tour="canvas" data-view={view.kind} data-presenting={presenting || undefined} className="sk-workbench-canvas relative outline-none min-h-0 min-w-0 flex-1 overflow-hidden bg-(--sk-workspace-surface)">
-        {view.kind === 'board' && !presenting && <TopBar embedded />}
-        <PageHeading />
-        {view.kind === 'diagram' && (
-          <>
-            <ChunkBoundary fill><DiagramCanvas /></ChunkBoundary>
-            <ChunkBoundary><CanvasChrome /></ChunkBoundary>
-            {!presenting && aiSeen && <ChunkBoundary><Suspense fallback={null}><AiComposer /></Suspense></ChunkBoundary>}
-          </>
-        )}
-        {view.kind === 'doc' && (
-          <div className={BELOW_BAR}>
-            <ChunkBoundary fill>
-              <Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o editor…")}</div>}>
-                <DocumentsWorkspace slug={view.slug} />
-              </Suspense>
-            </ChunkBoundary>
-          </div>
-        )}
-        {(view.kind === 'diagram' || view.kind === 'doc') && !presenting && <CommentsMount />}
-        {view.kind === 'sketch' && (
-          <div className={BELOW_BAR}>
-            <ChunkBoundary fill>
-              <Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando…")}</div>}>
-                <SketchView key={view.slug} slug={view.slug} />
-              </Suspense>
-            </ChunkBoundary>
-          </div>
-        )}
-        {view.kind === 'board' && <ChunkBoundary fill><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o overview…")}</div>}><BoardView /></Suspense></ChunkBoundary>}
-        <Toast />
-      </main>
-    </>
-  );
+  const view = useWorkspace(s => s.view);
+  const presenting = useUi(s => s.presenting);
+  return <>
+    {view.kind === 'diagram' && !presenting && <CodeDock />}
+    <main id="canvas" tabIndex={-1} data-tour="canvas" data-view={view.kind} data-presenting={presenting || undefined} className="sk-editor-frame relative flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none">
+      {view.kind === 'board' && !presenting && <TopBar embedded />}
+      <PageHeading />
+      <EditorWorkbench render={(item, active, group) => <EditorContent item={item} active={active} group={group} />} />
+      <Toast />
+    </main>
+  </>;
 }
 
 /** First stop of the Tab order: jumps over the top bar and sidebar straight to the canvas. */
@@ -118,7 +97,7 @@ function SkipLink() {
   );
 }
 
-/** The workspace sidebar folds away (⌘\ or the top bar button) and the canvas takes the room. */
+/** The workspace sidebar folds away (⌘B or the top bar button) and the canvas takes the room. */
 /** The chat also lives beside documents, sketches and the board; over a diagram the canvas chrome hosts it. */
 function ChatDock() {
   const open = useUi((s) => s.rightPanel === 'chat');
@@ -177,12 +156,12 @@ export function AppShell() {
   const themePref = useUi((s) => s.themePref);
   const reduceMotion = useUi((s) => s.reduceMotion);
   const presenting = useUi((s) => s.presenting);
+  const overview = useWorkspace((s) => s.view.kind === 'board');
   const accent = useUi((s) => s.accent);
   const phase = useBootPhase();
   const betaSession = phase.kind === 'ready' ? collaborationSession() : null;
   useEffect(() => betaSession ? trackBetaUsage(betaSession) : undefined, [betaSession]);
   const documentOpen = useWorkspace((s) => s.view.kind === 'doc');
-  const overviewOpen = useWorkspace((s) => s.view.kind === 'board');
   const sidebarOpen = useUi(s => s.sidebarOpen);
   const codeOpen = useUi(s => s.codeOpen);
   const settingsOpen = useSettings((st) => st.open);
@@ -219,9 +198,10 @@ export function AppShell() {
   useEffect(() => startAnnouncements(), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const projects = catalogStore.getState();
       if (projects.open || projects.creating || projects.busy) return;
-      if ((event.metaKey || event.ctrlKey) && event.key === '\\') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         toggleSidebar();
       }
@@ -243,7 +223,7 @@ export function AppShell() {
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>
           {/* The bar (absolute, above everything) comes first in the DOM so Tab meets it before the sidebar and the canvas. */}
-          {!presenting && !overviewOpen && <TopBar />}
+          {!presenting && !overview && <TopBar />}
           {!presenting && <SidebarDock />}
           <MainView />
           {!presenting && <RightDock />}

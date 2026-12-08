@@ -1,6 +1,6 @@
 # Joinlet
 
-> Arquitetura do workspace “Joinlet” no Joinlet: 5 diagramas e 29 documentos. Comece por ARCHITECTURE.md.
+> Arquitetura do workspace “Joinlet” no Joinlet: 5 diagramas e 30 documentos. Comece por ARCHITECTURE.md.
 
 Os diagramas são JSON: cada item de `nodes` é um componente (com `type: "group"` e `children` para grupos) e cada item de `connections` liga `from` a `to`. As posições do desenho ficam em `.arch/diagrams/*.layout.json` e não mudam o significado. Arquivos gerados a partir de `.arch/`: não edite à mão.
 
@@ -47,6 +47,7 @@ Os diagramas são JSON: cada item de `nodes` é um componente (com `type: "group
 - [ignore.md](../docs/ignore-md.md): documento do workspace
 - [Configurações do workspace](../docs/configuracoes-do-workspace.md): documento do workspace
 - [Confiabilidade, análise sintática e onboarding](../docs/confiabilidade-analise-sintatica-e-onboarding.md): ligado a Parsers sintáticos (Sincronização de repositórios)
+- [Abas e grupos de edição](../docs/abas-e-grupos-de-edicao.md): documento do workspace
 
 ## Optional
 

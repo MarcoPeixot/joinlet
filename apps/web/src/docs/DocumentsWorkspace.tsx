@@ -12,7 +12,7 @@ import { IconButton } from '../ui/IconButton';
 import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
 import { showToast } from '../ui/uiStore';
 
-function ExportPdf({ slug, title }: { slug: string; title: string }) {
+export function ExportPdf({ slug, title }: { slug: string; title: string }) {
   const resolve=useCitationResolver();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
