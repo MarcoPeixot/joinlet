@@ -67,6 +67,12 @@ const PANEL_ICONS: Record<RightPanel, ReactNode> = {
   comments: <MessageCircle size={15} />,
 };
 
+/**
+ * The "Painéis" button is off on desktop for now and may return: the panels stay reachable from ⌘K and the
+ * sidebar. Phones keep it, as it is their only way to present.
+ */
+const panelsButton = () => localStorage.getItem('joinlet:panels-button') === 'on';
+
 const openPanel = (panel: RightPanel) => (panel === 'versions' ? toggleVersions() : toggleRightPanel(panel));
 
 /**
@@ -203,7 +209,7 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
         </Menu>
         {onDiagram && (
           <>
-            <PanelsMenu compact={mobile} signals={{ concerns, changes, lens }} />
+            {(mobile || panelsButton()) && <PanelsMenu compact={mobile} signals={{ concerns, changes, lens }} />}
             {!mobile && (
               <>
                 <span className={SEP} />
