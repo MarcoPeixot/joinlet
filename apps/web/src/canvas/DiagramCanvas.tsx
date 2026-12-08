@@ -3,7 +3,7 @@ import { selectPresentationComponent } from '../present/presentStore';
 import { center, computeRects, connectorStyle, descendantsOf, innermostGroupAt, isAncestor, own, translateSubtree } from '@strukt/core';
 import type { DiagramModel, DiagramOp, ID, NodeBox, Rect, SnapGuide } from '@strukt/core';
 import { Background, BackgroundVariant, ConnectionMode, Panel, ReactFlow, useReactFlow } from '@xyflow/react';
-import type { Connection, EdgeChange, NodeChange, NodeTypes, OnConnectEnd, OnNodeDrag } from '@xyflow/react';
+import type { Connection, EdgeChange, NodeChange, NodeTypes, OnConnectEnd, OnNodeDrag, Viewport } from '@xyflow/react';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { draftProjection } from '../ai/overlay';
@@ -105,6 +105,10 @@ function toggle(list: ID[], id: ID, on: boolean): ID[] {
 }
 
 export interface CanvasOptions {
+  /** A visible inactive editor has its own camera and no global tools or previews. */
+  inactive?: boolean;
+  initialViewport?: Viewport;
+  onViewportChange?: (viewport: Viewport) => void;
   /** Node types of the canvas's own (the Overview's cards), next to the diagram's. */
   nodeTypes?: NodeTypes;
   typeOf?: (el: DiagramElement) => ElementNode['type'] | undefined;
@@ -121,10 +125,10 @@ const NO_FLOWS: string[] = [];
  * CanvasScope. The interactions are the same for both; what only a diagram has (an AI draft, a version or branch
  * compare, perspectives, flows, tags, evidence, the hover card) stays off on the Overview.
  */
-export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick, children, className }: CanvasOptions = {}) {
+export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick, children, className, inactive = false, initialViewport, onViewportChange }: CanvasOptions = {}) {
   const scope = useCanvasScope();
   const store = scope.store;
-  const isDiagram = scope.kind === 'diagram';
+  const isDiagram = scope.kind === 'diagram' && !inactive;
   const types = useMemo(() => (extraTypes ? { ...nodeTypes, ...extraTypes } : nodeTypes), [extraTypes]);
   const model = useCanvasStore((s) => s.model);
   const layout = useCanvasStore((s) => s.layout);
@@ -165,12 +169,12 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
   const fitRef = useRef(fitOptions);
   fitRef.current = fitOptions;
   useEffect(() => {
-    if (!fitRequest) return;
+    if (!fitRequest || inactive) return;
     // Wait a frame so React Flow has the new nodes before measuring the bounds.
     const targets = uiStore.getState().fitNodes;
     const frame = requestAnimationFrame(() => void flow.fitView({ ...fitRef.current, ...(targets ? { nodes: targets.map(id => ({ id })) } : {}), duration: 200 }));
     return () => cancelAnimationFrame(frame);
-  }, [fitRequest, flow]);
+  }, [fitRequest, flow, inactive]);
   // Rotating a phone (or crossing the breakpoint) re-fits once the resizing settles.
   useEffect(() => {
     if (!mobile) return;
@@ -449,8 +453,8 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
         onPaneClick={onPaneClick}
         onNodeClick={(_event, node) => { if (presenting) selectPresentationComponent(node.id); }}
         onNodeDoubleClick={onNodeDoubleClick ? (_event, node) => onNodeDoubleClick(node.id) : undefined}
-        nodesDraggable={!draft && !presenting && !reading}
-        nodesConnectable={!draft && !presenting && !reading}
+        nodesDraggable={!inactive && !draft && !presenting && !reading}
+        nodesConnectable={!inactive && !draft && !presenting && !reading}
         elementsSelectable={!draft && !presenting}
         // Dragging only moves: selecting (and with it the Propriedades panel) is a click, so a drag keeps the room.
         selectNodesOnDrag={false}
@@ -467,7 +471,9 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
         zoomOnDoubleClick={false}
         minZoom={0.1}
         maxZoom={4}
-        fitView
+        fitView={!initialViewport}
+        defaultViewport={initialViewport}
+        onMoveEnd={(_event, viewport) => onViewportChange?.(viewport)}
         fitViewOptions={fitOptions}
         colorMode={theme}
         // Big diagrams only mount what is on screen.

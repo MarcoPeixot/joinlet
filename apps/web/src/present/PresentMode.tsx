@@ -20,7 +20,7 @@ const CAPTION_ROOM = 0.18;
 
 /** Frames `ids` in the pane, leaving room for the caption bar. */
 function frame(flow: ReactFlowInstance, ids: string[], duration: number): void {
-  const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+  const pane = document.querySelector('[data-active-canvas] .react-flow')?.getBoundingClientRect();
   if (!pane?.width || !pane.height) return;
   const bounds = flow.getNodesBounds(ids);
   const taller = { ...bounds, height: bounds.height * (1 + CAPTION_ROOM) };

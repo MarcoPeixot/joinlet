@@ -57,7 +57,7 @@ test('no horizontal scroll and the minimap starts hidden', async ({ page }) => {
 });
 
 test('the sidebar closes after picking an item and rows keep a menu without hover', async ({ page }) => {
-  await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘\\)' }).click();
+  await page.getByRole('button', { name: 'Mostrar/ocultar barra lateral (⌘B)' }).click();
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
   await expect(sidebar).toBeVisible();
   await expect(sidebar.getByRole('button', { name: /^Ações de/ }).first()).toBeVisible();

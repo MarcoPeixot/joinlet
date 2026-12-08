@@ -29,6 +29,9 @@ import { Checklist } from '../onboarding/Checklist';
 import { cloudWorkspaces, openCloudWorkspace } from '../workspace/remoteAccount';
 import type { RemoteSession } from '../workspace/remote';
 import { Row, Section } from './SidebarSection';
+import { NO_SELECTION, select, selectionStore, visibleItems } from './sidebarSelection';
+import { activeTab } from '../editor/layout';
+import { useEditors } from '../editor/session';
 import type { Editing, FolderEditing } from './SidebarSection';
 
 export { sectionLabel } from './SidebarSection';
@@ -37,7 +40,8 @@ export { sectionLabel } from './SidebarSection';
 const SECTIONS: ItemKind[] = ['diagram', 'doc', 'sketch'];
 
 function BoardLink() {
-  const active = useWorkspace((s) => s.view.kind === 'board');
+  // Highlighted only while the Overview is the open tab: with every tab closed, nothing is.
+  const active = useEditors((s) => activeTab(s)?.kind === 'board');
   return (
     <Row active={active}>
       <button type="button" data-row aria-current={active ? 'page' : undefined} className="relative flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => {
@@ -191,18 +195,23 @@ function ReviewLinks() {
   );
 }
 
-/** Up/Down move focus between the sidebar's rows (Overview and the items), skipping folded sections. */
+/** Up/Down move focus between the sidebar's rows (with Shift they extend the selection); Escape clears it. */
 function walkRows(event: KeyboardEvent<HTMLElement>) {
+  if (event.key === 'Escape' && selectionStore.getState().keys.length) { selectionStore.setState(NO_SELECTION); return; }
   const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
   if (!step || !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-row')) return;
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-row]')];
-  rows[rows.indexOf(event.target) + step]?.focus();
+  const next = rows[rows.indexOf(event.target) + step];
+  next?.focus();
+  if (event.shiftKey && next?.dataset.item) {
+    selectionStore.setState(select(selectionStore.getState(), next.dataset.item, visibleItems(next), 'range', event.target.dataset.item ?? null));
+  }
   event.preventDefault();
 }
 
 /** Focus follows the counterpart after a deliberate toggle, including during the fold animation. */
 export function SidebarToggle({ open }: { open: boolean }) {
-  return <IconButton data-sidebar-toggle label={uiText("Mostrar/ocultar barra lateral (⌘\\)")} tooltipSide={open ? 'bottom' : 'right'} pressed={open} onClick={() => {
+  return <IconButton data-sidebar-toggle label={uiText("Mostrar/ocultar barra lateral (⌘B)")} tooltipSide={open ? 'bottom' : 'right'} pressed={open} onClick={() => {
     toggleSidebar();
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-sidebar-toggle][aria-pressed="${uiStore.getState().sidebarOpen}"]`)?.focus({ preventScroll: true }));
   }}><PanelLeft /></IconButton>;
@@ -212,6 +221,8 @@ export function Sidebar({ divider }: { divider?: ReactNode }) {
   const open = useUi(s => s.sidebarOpen);
   const [editing, setEditing] = useState<Editing>(null);
   const [folderEditing, setFolderEditing] = useState<FolderEditing>(null);
+  const source = useWorkspace((s) => s.source);
+  useEffect(() => selectionStore.setState(NO_SELECTION), [source]);
   return (
     <nav data-tour="workspace" aria-label={"Workspace"} inert={!open || undefined} aria-hidden={!open || undefined} onKeyDown={walkRows} className="pointer-events-auto group/sidebar flex h-full w-full flex-col overflow-hidden bg-bg">
       <a href={siteUrl()} aria-label={uiText("Joinlet, início")} className="flex h-12 shrink-0 items-center gap-2.5 px-5 text-[20px] font-semibold tracking-[-0.06em] text-ink"><Logo size={22} />{"Joinlet"}</a>

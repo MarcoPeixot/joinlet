@@ -193,10 +193,10 @@ test('M4 criterion: a workspace with 3 diagrams and 2 docs is navigable from the
   await sidebar(page).getByRole('button', { name: 'Overview' }).click();
   await expect(page.locator('.react-flow__node')).toHaveCount(5);
   await node(page, 'doc:glossario').dblclick();
-  await expect(page.getByLabel('Editor do documento')).toBeVisible();
+  await expect(page.getByLabel('Editor do documento').filter({ visible: true })).toBeVisible();
   await page.getByRole('button', { name: 'Vínculos do documento', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Referenciado por' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Trocar documento: Glossário', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Glossário', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   await sidebar(page).getByRole('button', { name: 'Overview' }).click();
   await node(page, 'diagram:estoque').dblclick();

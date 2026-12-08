@@ -25,6 +25,7 @@ import { useWorkspace } from '../workspace/appWorkspace';
 import { useCollaborationView } from '../workspace/collaborationView';
 import { collaborationSession, isViewOnly } from '../workspace/boot';
 import { PresenceAvatars } from './PresenceAvatars';
+import { editorStore } from '../editor/session';
 
 const SEP = 'mx-1 h-5 w-px';
 
@@ -123,11 +124,25 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
     const canvas = document.getElementById('canvas');
     if (!bar || !canvas) return;
     // Observe the real canvas: the toolbar follows every dock/sidebar/code resize, including its animation.
+    const root = document.documentElement.style;
     const measure = () => {
       const bounds = canvas.getBoundingClientRect();
-      bar.style.left = `${embedded ? 56 : Math.max(56, bounds.left + 16)}px`;
-      bar.style.right = `${embedded ? 16 : Math.max(12, window.innerWidth - bounds.right + 16)}px`;
-      document.documentElement.style.setProperty('--sk-chrome-bottom', `${bar.getBoundingClientRect().bottom}px`);
+      // On desktop the bar sits in the top-right tab strip, just before that group's own buttons.
+      const corner = window.innerWidth >= 640 ? canvas.querySelector<HTMLElement>('[data-corner]') : null;
+      if (!corner) {
+        bar.style.left = `${embedded ? 56 : Math.max(56, bounds.left + 16)}px`;
+        bar.style.right = `${embedded ? 16 : Math.max(12, window.innerWidth - bounds.right + 16)}px`;
+        root.removeProperty('--sk-topbar-width');
+        root.setProperty('--sk-chrome-bottom', `${bar.getBoundingClientRect().bottom}px`);
+        return;
+      }
+      const group = corner.getBoundingClientRect();
+      const actions = corner.querySelector<HTMLElement>('.sk-editor-group-actions')?.offsetWidth ?? 0;
+      const origin = embedded ? { left: bounds.left, right: bounds.right } : { left: 0, right: window.innerWidth };
+      bar.style.left = `${group.left - origin.left + 96}px`;
+      bar.style.right = `${origin.right - group.right + actions + 4}px`;
+      root.setProperty('--sk-topbar-width', `${(bar.firstElementChild as HTMLElement).offsetWidth + 8}px`);
+      root.removeProperty('--sk-chrome-bottom');
     };
     measure();
     let frame = 0;
@@ -135,8 +150,11 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
     const observer = new ResizeObserver(schedule);
     observer.observe(canvas);
     observer.observe(bar);
+    if (bar.firstElementChild) observer.observe(bar.firstElementChild);
+    // Splitting or closing tabs moves the strip without resizing the canvas.
+    const unsubscribe = editorStore.subscribe(schedule);
     window.addEventListener('resize', schedule);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', schedule); document.documentElement.style.removeProperty('--sk-chrome-bottom'); };
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); unsubscribe(); window.removeEventListener('resize', schedule); root.removeProperty('--sk-chrome-bottom'); root.removeProperty('--sk-topbar-width'); };
   }, [embedded]);
   const mobile = useIsMobile();
   const collaboration = useCollaborationView();

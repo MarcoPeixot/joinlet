@@ -314,7 +314,7 @@ export function toggleFlowAnimation(): void {
   setFlowAnimation(!uiStore.getState().flowAnimation);
 }
 
-/** ⌘\ and the top bar button. */
+/** ⌘B and the sidebar button. */
 /** Folds or unfolds a sidebar folder and remembers the choice. */
 export function toggleFolder(kind: SidebarSection, path: string): void {
   const id = `${kind}:${path}`;

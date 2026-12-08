@@ -271,7 +271,7 @@
 - `Web`: `apps/web/src/auth/AuthForm.tsx#L56` — trecho esperado: `{allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
 - `Web`: `apps/web/src/canvas/scope.tsx#L26` — trecho esperado: `export interface CanvasScope`
-- `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L124` — trecho esperado: `export function DiagramCanvas`
+- `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L128` — trecho esperado: `export function DiagramCanvas`
 - `Web`: `apps/web/src/workspace/workspace.ts` — trecho esperado: `export interface Workspace`
 - `Web`: `apps/web/src/panels/DiagramStyleMenu.tsx` — trecho esperado: `void compose(direction)`
 - `Web`: `apps/web/src/ai/draft.ts` — trecho esperado: `const directionChanged`

@@ -2,6 +2,7 @@ import { uiText } from '../i18n';
 import { own } from '@strukt/core';
 import { diagramSlugOf, docSlugOf, removeComments, removeVersions, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
+import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
 import { closeSidebarOnMobile, focusToastAction, requestFit, showToast, uiStore } from '../ui/uiStore';
 import { workspace } from './appWorkspace';
@@ -36,7 +37,8 @@ export async function openItem(kind: ItemKind, slug: string): Promise<void> {
 
 export async function createItem(kind: ItemKind, title: string, folder?: string): Promise<void> {
   try {
-    await workspace.create(kind, title, undefined, folder);
+    const slug = await workspace.create(kind, title, undefined, folder);
+    keepEditor({ kind, slug }); // a new item is never a preview tab
     closeSidebarOnMobile();
     if (kind === 'diagram') requestFit();
   } catch (err) {

@@ -76,7 +76,7 @@ export function GeneralSection() {
       </Group>
       <Group title="Canvas">
         <Switch label={uiText("Mostrar minimapa")} description={uiText("No canto inferior esquerdo, acima do zoom.")} checked={minimap} onChange={setMinimap} />
-        <Switch label={uiText("Mostrar barra lateral")} description={uiText("Diagramas, documentos e sketches do workspace (⌘\\).")} checked={sidebar} onChange={setSidebarOpen} />
+        <Switch label={uiText("Mostrar barra lateral")} description={uiText("Diagramas, documentos e sketches do workspace (⌘B).")} checked={sidebar} onChange={setSidebarOpen} />
       </Group>
     </div>
   );

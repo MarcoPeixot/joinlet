@@ -49,7 +49,7 @@ function titleOf(manifest: Manifest | undefined) {
  * edit is written back to the board. Sections are groups that hug their cards; what only the Overview has stays:
  * item previews, notes, the manual elbow of a connection, the folder filter, double click to open.
  */
-function OverviewCanvas() {
+function OverviewCanvas({ active = true }: { active?: boolean }) {
   const viewOnly = isViewOnly();
   const board = useWorkspace((s) => s.data?.board);
   const manifest = useWorkspace((s) => s.data?.manifest);
@@ -85,7 +85,7 @@ function OverviewCanvas() {
     loading.current = false;
   }, [visible, board, folder, manifest, store]);
 
-  useEffect(() => store.getState().setReadOnly(viewOnly ? VIEW_LOCK : null), [store, viewOnly]);
+  useEffect(() => store.getState().setReadOnly(viewOnly || !active ? VIEW_LOCK : null), [store, viewOnly, active]);
 
   // Every committed edit is written back to the board (a drag once, when it ends).
   useEffect(() => store.subscribe((state, prev) => {
@@ -160,7 +160,7 @@ function OverviewCanvas() {
   const scope = useMemo<CanvasScope>(() => ({ kind: 'overview', store, overview }), [store, overview]);
   const shortcuts = useMemo<ShortcutCanvas>(() => ({ kind: 'overview', store, remove: viewOnly ? undefined : remove }), [store, remove, viewOnly]);
   const noCenter = useCallback(() => ({ x: 0, y: 0 }), []);
-  useShortcuts(noCenter, shortcuts);
+  useShortcuts(noCenter, shortcuts, active);
 
   const center = (size: { w: number; h: number }) => {
     const pane = document.querySelector('.strukt-board')?.getBoundingClientRect();
@@ -242,10 +242,10 @@ function OverviewCanvas() {
 }
 
 /** The Overview (spec §3 M4): the workspace's items, notes and sections on the same canvas as a diagram. */
-export function BoardView() {
+export function BoardView({ active = true }: { active?: boolean }) {
   return (
     <ReactFlowProvider>
-      <OverviewCanvas />
+      <OverviewCanvas active={active} />
     </ReactFlowProvider>
   );
 }

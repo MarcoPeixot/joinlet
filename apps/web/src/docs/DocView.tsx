@@ -14,7 +14,7 @@ import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { own } from '@strukt/core';
 import { docLink, referencesTo } from '@strukt/workspace';
-import { AlignLeft, Bold, ChevronDown, Code, FileText, Heading1, Heading2, Heading3, Italic, Link, Link2, List, Quote, SlidersHorizontal } from 'lucide-react';
+import { AlignLeft, Bold, ChevronDown, ChevronRight, Code, FileText, Heading1, Heading2, Heading3, Italic, Link, Link2, List, Quote, SlidersHorizontal } from 'lucide-react';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { diagramStore, useDiagram } from '../state/appStore';
@@ -135,7 +135,7 @@ function FormatBar({ disabled, onFormat, label = uiText("Formatação") }: { dis
 }
 
 /** One live document editor with its own history, selection, scroll and collaboration room. */
-export function DocView({ slug, active = true, heading, actions, activate }: { slug: string; active?: boolean; heading?: ReactNode; actions?: ReactNode; activate?: () => Promise<void> }) {
+export function DocView({ slug, active = true, heading, actions, activate, onEdit }: { slug: string; active?: boolean; heading?: ReactNode; actions?: ReactNode; activate?: () => Promise<void>; onEdit?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [formatOpen, setFormatOpen] = useState(false);
   const [referencesOpen, setReferencesOpen] = useState(false);
@@ -225,6 +225,7 @@ export function DocView({ slug, active = true, heading, actions, activate }: { s
             ...commentMarks,
             EditorView.updateListener.of((update) => {
               if (update.docChanged && !applying) {
+                onEdit?.();
                 if (!shared) return workspace.setDoc(slug, update.state.doc.toString());
                 const changes: { from: number; to: number; insert: string }[] = [];
                 update.changes.iterChanges((from, to, _fromB, _toB, insert) => changes.push({ from, to, insert: insert.toString() }));
@@ -291,6 +292,10 @@ export function DocView({ slug, active = true, heading, actions, activate }: { s
       }
     });
     start();
+    if (viewRef.current) {
+      viewRef.current.scrollDOM.tabIndex = 0;
+      viewRef.current.scrollDOM.setAttribute('aria-label', uiText('Rolagem do documento'));
+    }
     return () => {
       stopCursors();
       ytext?.unobserve(refreshCursors);
@@ -351,7 +356,7 @@ export function DocView({ slug, active = true, heading, actions, activate }: { s
     <div className="sk-document" data-active={active} data-empty={blank}>
       <div className="sk-doc-header">
         <div className="sk-doc-heading">
-          {heading ?? <div className="sk-doc-breadcrumb"><FileText size={15} className="shrink-0" /><span>{uiText("Documentos")}</span><span aria-hidden>/</span><strong>{title}</strong></div>}
+          {heading ?? <div className="sk-doc-breadcrumb"><span>{uiText("Documentos")}</span><ChevronRight size={14} className="shrink-0" aria-hidden /><FileText size={14} className="sk-doc-breadcrumb-icon shrink-0" /><strong>{title}</strong></div>}
           <div className="sk-doc-header-actions">
             {actions}
             <span className="sk-doc-tool-divider" />
