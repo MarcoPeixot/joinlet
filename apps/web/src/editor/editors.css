@@ -77,7 +77,7 @@
   .sk-workspace-surface .sk-topbar-group { min-height:30px; padding:0 2px; border:0; border-radius:0; background:transparent; box-shadow:none; }
   .sk-editor-group-frame[data-corner] .sk-editor-group-actions { margin-left:var(--sk-topbar-width, 0px); }
   /* With the sidebar closed, a narrow rail keeps its button (VS Code's activity bar); the tab strip stays whole. */
-  .sk-workspace-surface[data-sidebar-open='false'] { padding-left:40px; }
+  .sk-workspace-surface[data-sidebar-open='false']:not(:has(.sk-editor-frame[data-presenting])) { padding-left:40px; }
   .sk-workspace-surface .sk-sidebar-reopen { top:10px; left:6px; padding:0; border:0; background:transparent; box-shadow:none; }
   .sk-workspace-surface[data-sidebar-open='false'] .sk-overview-tools { left:16px; }
 }

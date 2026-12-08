@@ -161,7 +161,7 @@ function LocalGithubSection() {
               <StatusRow label={uiText("Repositório")} value={check.repo.nameWithOwner ?? check.repo.root} />
               <StatusRow label={"Branch"} value={check.repo.branch} />
               <StatusRow label={uiText("Base padrão")} value={check.repo.defaultBase ?? '—'} />
-              <StatusRow label={uiText("Conta GitHub")} value={check.repo.ghReady ? uiText("pronta para publicar") : uiText("não conectada — abra Painéis › GitHub")} ok={check.repo.ghReady} />
+              <StatusRow label={uiText("Conta GitHub")} value={check.repo.ghReady ? uiText("pronta para publicar") : uiText("não conectada — abra o painel GitHub")} ok={check.repo.ghReady} />
               <StatusRow label={uiText("Mudanças no .arch/")} value={check.changes ? uiText("{0} pendente{1}", [check.changes, check.changes === 1 ? '' : 's']) : uiText("nenhuma")} />
             </Group>
           </m.div>
