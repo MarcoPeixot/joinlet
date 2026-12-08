@@ -18,7 +18,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
-  use: { baseURL: `http://localhost:${port}`, storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'joinlet:locale', value: 'pt-BR' }] }] } },
+  use: { baseURL: `http://localhost:${port}`, storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'joinlet:locale', value: 'pt-BR' }, { name: 'joinlet:panels-button', value: 'on' }] }] } },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1680, height: 900 } } }],
   webServer: {
     command: `bun run dev --port ${port} --strictPort`,

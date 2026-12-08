@@ -40,7 +40,7 @@ test.describe('Joinlet landing', () => {
     await expect(page.getByRole('region', { name: 'Prévia de sketch' })).toContainText('Rascunhe. Conecte. Repense.');
     await sidebar.getByRole('button', { name: 'Diagramas', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Diagrama de arquitetura do exemplo' })).toBeVisible();
-    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'joinlet:locale'))).toEqual([]);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => !['joinlet:locale', 'joinlet:panels-button'].includes(key)))).toEqual([]);
     expect(await page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
   });
 
@@ -73,7 +73,7 @@ test.describe('Joinlet landing', () => {
     await page.getByRole('button', { name: 'Mostrar conversa de exemplo' }).click();
     await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
     await expect(page.locator('.repo')).not.toHaveAttribute('data-applied');
-    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'joinlet:locale'))).toEqual([]);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => !['joinlet:locale', 'joinlet:panels-button'].includes(key)))).toEqual([]);
     expect(await page.evaluate(async () => (await indexedDB.databases()).length)).toBe(0);
   });
 

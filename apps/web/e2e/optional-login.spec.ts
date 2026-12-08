@@ -28,6 +28,7 @@ test('keeps Cloud sign-in optional and authenticated data isolated',async({page,
 
 test('explains unavailable GitHub connections and does not restart OAuth on a repository network failure',async({page})=>{
  const email=randomUUID()+'@example.test',password='fixture-'+randomUUID();
+ await page.addInitScript(()=>localStorage.setItem('joinlet:panels-button','on')); // another origin than the config's storageState
  await page.goto(origin+'/app/?lang=en');await page.getByRole('button',{name:'Sign in to your account',exact:true}).click();await page.getByRole('button',{name:'Create an account',exact:true}).click();await page.getByLabel('Email',{exact:true}).fill(email);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByLabel('Confirm password',{exact:true}).fill(password);await page.getByRole('button',{name:'Create account',exact:true}).click();
  await expect(page.getByRole('navigation',{name:'Workspace'})).toBeVisible();await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'New diagram',exact:true}).click();await page.getByRole('textbox',{name:'Diagram name',exact:true}).fill('Repository configuration');await page.keyboard.press('Enter');
  await page.getByRole('button',{name:/^Panels/}).click();await page.getByRole('menuitemcheckbox',{name:/^GitHub/}).click();

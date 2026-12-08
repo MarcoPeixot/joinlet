@@ -6,14 +6,13 @@ import { LanguagePicker } from '../i18n/LanguagePicker';
 import { uiText } from '../i18n';
 import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
-import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Pencil, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
+import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { m } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
 import { Logo } from '../ui/Logo';
-import { InlineInput } from '../ui/InlineInput';
 import { Menu, MenuCheckItem, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
 import { GLIDE } from '../ui/motion';
 import { closeSidebarOnMobile, showToast, toggleRightPanel, toggleSection, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
@@ -58,27 +57,11 @@ function BoardLink() {
 function WorkspaceHeader() {
   const name = useWorkspace((s) => s.data?.manifest.name ?? '');
   const logo = useWorkspace((s) => s.data?.manifest.logo);
-  const [editing, setEditing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const catalog = useCatalog((s) => s.catalog);
   const activeId = useCatalog((s) => s.activeId);
   const busy = useCatalog((s) => s.busy);
   const available = useCatalog((s) => s.available);
-  if (editing) {
-    return (
-      <div className="px-1">
-        <InlineInput
-          initial={name}
-          label={uiText("Nome do workspace")}
-          onCommit={(value) => {
-            workspace.setName(value);
-            setEditing(false);
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      </div>
-    );
-  }
   return (
     <>
       <Menu
@@ -102,18 +85,14 @@ function WorkspaceHeader() {
           <MenuItem icon={<LayoutDashboard size={15} />} disabled={busy} onSelect={showProjects}>{uiText("Meus projetos")}</MenuItem>
           <MenuItem icon={<Plus size={15} />} disabled={busy || !available} onSelect={showCreateWorkspace}>{uiText("Novo workspace")}</MenuItem>
           <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
-          {[...(catalog?.entries ?? [])].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt).slice(0, 5).map((entry) => <MenuCheckItem key={entry.id} checked={entry.id === activeId} description={locationLabel(entry.location)} onSelect={() => {
+          {[...(catalog?.entries ?? [])].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt).slice(0, 2).map((entry) => <MenuCheckItem key={entry.id} checked={entry.id === activeId} description={locationLabel(entry.location)} onSelect={() => {
             if (!busy) void openRegisteredWorkspace(entry.id).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause)));
           }}>{entry.name}</MenuCheckItem>)}
           <MenuSeparator />
         </>}
         {githubOwnerSession() && <GithubSessionWorkspaces session={githubOwnerSession()!} />}
-        <MenuLabel>{"Workspace"}</MenuLabel>
         {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
-        {!isViewOnly() && <>
-          <MenuItem icon={<Pencil size={14} />} onSelect={() => setEditing(true)}>{uiText("Renomear workspace")}</MenuItem>
-        </>}
         <MenuSeparator />
         <MenuItem icon={<FolderOpen size={15} />} hint="<pasta>/.arch" onSelect={() => void openFolderPicker()}>{uiText("Abrir pasta…")}</MenuItem>
         <MenuItem icon={<GitPullRequest size={15} />} onSelect={openGithub}>{uiText("Conectar repositório…")}</MenuItem>
@@ -159,7 +138,7 @@ function GithubSessionWorkspaces({ session }: { session: RemoteSession }) {
     <>
       <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
       <MenuCheckItem checked description="GitHub" onSelect={() => {}}>{session.repo}</MenuCheckItem>
-      {entries.slice(0, 5).map((entry) => <MenuCheckItem key={entry.id} checked={false} description="Joinlet Cloud" onSelect={() => {
+      {entries.slice(0, 2).map((entry) => <MenuCheckItem key={entry.id} checked={false} description="Joinlet Cloud" onSelect={() => {
         void openCloudWorkspace(session.csrf, session.repo, entry.id).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause)));
       }}>{entry.name}</MenuCheckItem>)}
       <MenuSeparator />
@@ -190,7 +169,7 @@ function ReviewLinks() {
     <section aria-label={uiText("Revisão do diagrama")} className="flex shrink-0 flex-col gap-0.5 px-3 py-3">
       <p className="mb-1 px-2 text-caption font-medium text-faint">{uiText("Revisão")}</p>
       <button type="button" data-row aria-pressed={panel === 'versions'} className={linkClass(panel === 'versions')} onClick={() => { toggleVersions(); closeSidebarOnMobile(); }}><History size={15} />{uiText("Versões")}</button>
-      <button type="button" data-row aria-pressed={panel === 'comments'} className={linkClass(panel === 'comments')} onClick={() => { toggleRightPanel('comments'); closeSidebarOnMobile(); }}><MessageCircle size={15} />{uiText("Comentários")}</button>
+      <button type="button" data-row aria-pressed={panel === 'comments'} className={linkClass(panel === 'comments')} onClick={() => { toggleRightPanel('comments'); closeSidebarOnMobile(); }}><span className="relative flex"><MessageCircle size={15} /><span data-slot="comments-badge" /></span>{uiText("Comentários")}</button>
     </section>
   );
 }

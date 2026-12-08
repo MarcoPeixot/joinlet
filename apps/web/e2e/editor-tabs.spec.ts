@@ -167,3 +167,31 @@ test('selects several items, moves them together and the folder menu stays where
   await expect(row('Alfa')).toHaveCount(0);
   await expect(row('Beta')).toHaveCount(0);
 });
+
+test('presenting with the sidebar closed uses the whole window', async ({ page }) => {
+  await page.goto('/app/');
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+  await page.keyboard.press('p');
+  await expect(page.getByRole('region', { name: 'Apresentação' })).toBeVisible();
+  await expect.poll(async () => (await page.locator('#canvas').boundingBox())!.x).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await page.locator('#canvas').boundingBox())!.x).toBeGreaterThan(30); // the rail is back
+});
+
+test('by default there is no panels button, panels open from the command palette and the workspace menu is short', async ({ page }) => {
+  await page.goto('/app/');
+  await page.evaluate(() => localStorage.removeItem('joinlet:panels-button'));
+  await page.reload();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Painéis/ })).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('Painel: Fluxos');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('complementary', { name: 'Fluxos' })).toBeVisible();
+  await page.getByRole('button', { name: 'Menu do workspace' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Configurações do workspace', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Renomear workspace', exact: true })).toHaveCount(0);
+  expect(await page.getByRole('menuitemcheckbox').count()).toBeLessThanOrEqual(2);
+});
