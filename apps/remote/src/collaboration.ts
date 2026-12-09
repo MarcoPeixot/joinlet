@@ -1,5 +1,6 @@
 import { configureRuntimeDatabase } from './database';
 import { BetaLimitError } from '@strukt/workspace';
+import type { StorageAdapter } from '@strukt/workspace';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -10,8 +11,15 @@ import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
 import type { RemoteAuthOptions } from './auth';
 import { openGithubWorkspace } from './githubWorkspace';
+import { HostedError } from './hostedStore';
 import type { createRemoteAuth } from './auth';
 import type { HostedBackend } from './hosted';
+
+const vanishedWorkspace = (repo: string): StorageAdapter => ({
+  kind: 'folder', label: `Joinlet: ${repo}`, read: async () => null, list: async () => [],
+  write: async () => { throw new HostedError(404, 'Workspace not found.'); },
+  remove: async () => { throw new HostedError(404, 'Workspace not found.'); },
+});
 
 export function createRemoteCollaboration(
   options: RemoteAuthOptions,
@@ -29,7 +37,12 @@ export function createRemoteCollaboration(
   const store = createCollaborationStore({
     persistence,
     async adapter(repo) {
-      if (repo.startsWith('cloud:') && hosted) return hosted.store.adapter(repo);
+      if (repo.startsWith('cloud:') && hosted) {
+        try { return hosted.store.adapter(repo); }
+        // The account that owned this workspace was deleted: every file reads as gone, so the room is dropped (not
+        // projected, not kept) instead of failing to release forever, and nothing is written back.
+        catch (error) { if (error instanceof HostedError && error.status === 404) return vanishedWorkspace(repo); throw error; }
+      }
       const grant = grants.get(repo);
       if (!grant) throw new Error('Sessão do repositório indisponível.');
       // Accepted Yjs updates can still need projection after the browser changes source.
@@ -58,7 +71,7 @@ export function createRemoteCollaboration(
     if (!publishingProjection) projectExternal(workspace, path);
   });
   onGithubChanged?.(projectExternal);
-  const reconcile=setInterval(()=>{if(!hosted)return;for(const[room,state]of watchedRooms){if(state.peers===0&&Date.now()-state.lastActive>120_000){watchedRooms.delete(room);continue;}const revision=hosted.store.revision(state.workspace);if(revision!==state.revision){state.revision=revision;store.project(room);}}},1000);reconcile.unref();
+  const reconcile=setInterval(()=>{if(!hosted)return;for(const[room,state]of watchedRooms){if(state.peers===0&&Date.now()-state.lastActive>120_000){watchedRooms.delete(room);continue;}let revision:number;try{revision=hosted.store.revision(state.workspace);}catch{watchedRooms.delete(room);continue;}/* the workspace was deleted with its account */if(revision!==state.revision){state.revision=revision;store.project(room);}}},1000);reconcile.unref();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
   const accessChecks=new Map<import('ws').WebSocket,()=>boolean>();
   hosted?.onAccessChanged(()=>{for(const [socket,valid]of accessChecks)if(!valid())socket.close(4401);});

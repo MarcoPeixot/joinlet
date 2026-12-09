@@ -121,7 +121,7 @@
         "contains": "export function createPasswordAuth",
         "line": 8,
         "path": "apps/remote/src/passwordAuth.ts",
-        "snippet": "a37598ae"
+        "snippet": "bd5d8252"
       },
       {
         "contains": "Joinlet password smoke passed:",
@@ -161,7 +161,7 @@
       },
       {
         "contains": "if (req.path === '/api/auth/register') validatePassword",
-        "line": 79,
+        "line": 95,
         "path": "apps/remote/src/passwordAuth.ts",
         "snippet": "6ed45653"
       },
@@ -1584,16 +1584,46 @@
         "snippet": "07c667d3"
       },
       {
+        "contains": "import { privateValues } from './secrets';",
+        "line": 1,
+        "path": "apps/remote/src/accountDeletion.ts",
+        "snippet": "996f6f55"
+      },
+      {
+        "contains": "import assert from 'node:assert/strict';",
+        "line": 1,
+        "path": "apps/remote/src/accountDeletionSmoke.ts",
+        "snippet": "2331ffe3"
+      },
+      {
+        "contains": "'node:events'",
+        "line": 2,
+        "path": "apps/remote/src/accountDeletionSmoke.ts",
+        "snippet": "fcefcfa6"
+      },
+      {
+        "contains": "'node:fs/promises'",
+        "line": 3,
+        "path": "apps/remote/src/accountDeletionSmoke.ts",
+        "snippet": "6c843816"
+      },
+      {
+        "contains": "'node:os'",
+        "line": 4,
+        "path": "apps/remote/src/accountDeletionSmoke.ts",
+        "snippet": "b10227ad"
+      },
+      {
+        "contains": "'node:path'",
+        "line": 5,
+        "path": "apps/remote/src/accountDeletionSmoke.ts",
+        "snippet": "dfd18873"
+      },
+      {
         "contains": "import type { RequestHandler } from 'express';",
         "line": 1,
         "path": "apps/remote/src/accountDirectory.ts",
         "snippet": "55cf799c"
-      },
-      {
-        "contains": "'node:crypto'",
-        "line": 2,
-        "path": "apps/remote/src/accountDirectory.ts",
-        "snippet": "da51c840"
       },
       {
         "contains": "import assert from 'node:assert/strict';",
@@ -1608,46 +1638,16 @@
         "snippet": "e9ed8c7a"
       },
       {
-        "contains": "'node:crypto'",
-        "line": 2,
-        "path": "apps/remote/src/accounts.ts",
-        "snippet": "94499e4b"
-      },
-      {
-        "contains": "import { createRepositoryHub } from './repositoryHub';",
-        "line": 1,
-        "path": "apps/remote/src/app.ts",
-        "snippet": "53091f46"
-      },
-      {
         "contains": "'express'",
         "line": 4,
         "path": "apps/remote/src/app.ts",
         "snippet": "87efe964"
       },
       {
-        "contains": "'node:fs'",
-        "line": 6,
-        "path": "apps/remote/src/app.ts",
-        "snippet": "da7af630"
-      },
-      {
-        "contains": "'node:fs/promises'",
-        "line": 7,
-        "path": "apps/remote/src/app.ts",
-        "snippet": "5218c16d"
-      },
-      {
         "contains": "'@modelcontextprotocol/sdk/server/auth/router.js'",
         "line": 9,
         "path": "apps/remote/src/app.ts",
         "snippet": "582863ca"
-      },
-      {
-        "contains": "import { configureRuntimeDatabase } from './database';",
-        "line": 1,
-        "path": "apps/remote/src/auth.ts",
-        "snippet": "14e8030d"
       },
       {
         "contains": "'bun:sqlite'",
@@ -1663,7 +1663,7 @@
       },
       {
         "contains": "'bun:sqlite'",
-        "line": 6,
+        "line": 7,
         "path": "apps/remote/src/collaboration.ts",
         "snippet": "881940b6"
       },
@@ -2613,7 +2613,7 @@
       },
       {
         "contains": "configureRuntimeDatabase(db)",
-        "line": 23,
+        "line": 31,
         "path": "apps/remote/src/collaboration.ts",
         "snippet": "e6cd1d54"
       },
