@@ -47,7 +47,7 @@ try {
   assert.equal((await request('/api/auth/register', { email: 'owner@example.test', password }, undefined, undefined, 'https://attacker.test')).status, 403);
   assert.equal((await request('/api/auth/register', { email: 'owner@example.test', password: 'short' })).status, 400);
   assert.equal((await request('/api/auth/register', { email: 'owner@example.test', password: 'a'.repeat(129) })).status, 400);
-  for (const invalid of ['123456!', '12345678', 'abcdefgh ']) assert.equal((await request('/api/auth/register', { email: 'owner@example.test', password: invalid })).status, 400, 'new password policy');
+  for (const invalid of ['1234!', '123456', 'abcdef ']) assert.equal((await request('/api/auth/register', { email: 'owner@example.test', password: invalid })).status, 400, 'new password policy');
   time += 60_001;
   assert.equal((await request('/api/auth/register', { email: ' Owner@Example.Test ', password })).status, 200);
   const account = remote.auth.accounts.byEmail('owner@example.test')!;
@@ -116,6 +116,7 @@ try {
   } finally { restored.close(); }
   time += 16 * 60_000;
   assert.equal((await request('/api/auth/register', { email: 'short@example.test', password: replacement })).status, 200, 'eight-character signup');
+  assert.equal((await request('/api/auth/register', { email: 'six@example.test', password: '12345!' })).status, 200, 'six-character signup');
   await login('short@example.test', replacement);
   const legacyPassword = 'ExistingPasswordWithoutPunctuation';
   remote.auth.accounts.register('legacy@example.test', await Bun.password.hash(legacyPassword, { algorithm: 'argon2id', memoryCost: 65536, timeCost: 2 }));

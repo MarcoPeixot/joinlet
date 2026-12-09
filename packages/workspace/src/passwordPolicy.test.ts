@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { isNewPassword, isPasswordInput } from './passwordPolicy';
 
 describe('new password policy', () => {
-  it.each(['1234567!', 'abcdefgh@', 'ááááááá!', '７７７７７７７！', '😀'.repeat(8), ' '.repeat(7) + '!'])('accepts eight characters including punctuation or symbols: %s', value => {
+  it.each(['12345!', 'abcde@', 'ááááá!', '７７７７７！', '😀'.repeat(6), ' '.repeat(5) + '!'])('accepts six characters including punctuation or symbols: %s', value => {
     expect(isNewPassword(value)).toBe(true);
   });
-  it.each(['123456!', '12345678', 'Abcdefgh', 'abcdefgh ', 'abcdefg\t', 'abcdefg\u200b', '😀😀😀!', '', null, 12345678])('rejects insufficient length or missing symbols: %s', value => {
+  it.each(['1234!', '123456', 'Abcdef', 'abcdef ', 'abcde\t', 'abcde\u200b', '😀😀😀!', '', null, 123456])('rejects insufficient length or missing symbols: %s', value => {
     expect(isNewPassword(value)).toBe(false);
   });
   it('counts Unicode code points and bounds input before counting', () => {
