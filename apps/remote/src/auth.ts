@@ -276,7 +276,8 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     return { token: credentials.accessToken, repo: grant.repo, userId: account.id };
   };
 
-  type WebSession = { userId: number; login: string; csrf: string; repo?: string; githubSession?: string; version?: number };
+  /** `at`: when the person last signed in (absent on older sessions), so sensitive actions can ask for a recent entry. */
+  type WebSession = { userId: number; login: string; csrf: string; repo?: string; githubSession?: string; version?: number; at?: number };
   type WebFlow = { verifier: string; connection?: string };
   const browserGrant = (token: string) => get<BrowserGrant>('browser', hash(token));
   const webGrant = (token: string, session: WebSession, repo: string): BrowserGrant => ({
@@ -292,7 +293,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     if (!account) throw new InvalidGrantError('Invalid account.');
     accounts.signedIn(userId);
     const token = authToken();
-    const session = { userId, login: account.name, csrf: authToken(), version: account.session_version };
+    const session = { userId, login: account.name, csrf: authToken(), version: account.session_version, at: now() };
     put('web-session', tokenHash(token), session, now() + 30 * 24 * 60 * 60_000);
     return { token, ...session };
   };
@@ -346,7 +347,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
         if (current?.repo !== selected) throw new InvalidGrantError('The selected repository changed. Try again.');
         const token = current ? currentToken! : secret();
         const existing = current ? null : db.query("SELECT repo FROM beta_workspaces WHERE owner = ? AND repo NOT LIKE 'cloud:%' ORDER BY created LIMIT 1").get(String(account.id)) as { repo: string } | null;
-        const session: WebSession = { userId: account.id, login: account.name, csrf: current?.csrf ?? secret(), version: account.session_version, githubSession, repo: current?.repo ?? existing?.repo };
+        const session: WebSession = { userId: account.id, login: account.name, csrf: current?.csrf ?? secret(), version: account.session_version, githubSession, repo: current?.repo ?? existing?.repo, at: now() };
         put('github', githubSession, credentials, now() + 30 * 24 * 60 * 60_000);
         put('web-session', hash(token), session, now() + 30 * 24 * 60 * 60_000);
         if (current?.githubSession) drop('github', current.githubSession);
@@ -473,6 +474,32 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
         if (value.githubSession === grant.githubSession) drop(row.kind, row.id);
       }
       drop('github', grant.githubSession);
+    },
+    /**
+     * Deletes every `records` row tied to account `id`: web sessions, GitHub credentials (also the ones an agent's
+     * GitHub authorization holds for the same GitHub identity) and the agent grants made with them. Call it inside the
+     * account deletion's transaction; the revoked sessions also stop a token refresh already in flight from saving again.
+     */
+    forgetAccountRecords(id: number): void {
+      const subject = accounts.get(id)?.github_id ?? null;
+      const rows = (db.query("SELECT kind, id, value FROM records WHERE kind IN ('web-session', 'github', 'access', 'refresh', 'code', 'browser', 'flow')").all() as { kind: string; id: string; value: string }[])
+        .flatMap(row => { try { return [{ ...row, data: JSON.parse(row.value) as unknown }]; } catch { return []; } });
+      const field = (data: unknown, name: string) => (data && typeof data === 'object' ? (data as Record<string, unknown>)[name] : undefined);
+      const subjectOf = (blob: unknown) => { try { return typeof blob === 'string' ? decrypt(blob).userId : null; } catch { return null; } };
+      const sessions = new Set<string>();
+      for (const row of rows) {
+        if (row.kind === 'web-session' && field(row.data, 'userId') === id && typeof field(row.data, 'githubSession') === 'string') sessions.add(field(row.data, 'githubSession') as string);
+        if (row.kind === 'github' && subject !== null && subjectOf(row.data) === subject) sessions.add(row.id);
+      }
+      for (const row of rows) {
+        const session = field(row.data, 'githubSession');
+        const mine = row.kind === 'web-session' ? field(row.data, 'userId') === id
+          : row.kind === 'github' ? sessions.has(row.id)
+          : row.kind === 'flow' ? subject !== null && subjectOf(field(row.data, 'github')) === subject
+          : field(row.data, 'userId') === id || (typeof session === 'string' && sessions.has(session));
+        if (mine) drop(row.kind, row.id);
+      }
+      for (const session of sessions) revokedSessions.add(session);
     },
     githubForGrant,
     async githubToken(accessToken: string): Promise<{ token: string; repo: string; userId: number }> {

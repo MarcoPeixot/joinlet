@@ -11,6 +11,7 @@ import { prepareToLeave, returnToCloud, signOut } from "../workspace/remoteAccou
 import type { RemoteSession } from "../workspace/remote";
 
 const AccountPassword = lazyWithRetry(() => import('../auth/AccountPassword').then(module => ({ default: module.AccountPassword })));
+const AccountDeletion = lazyWithRetry(() => import('../auth/AccountDeletion').then(module => ({ default: module.AccountDeletion })));
 const AccountProfile = lazyWithRetry(() => import('../auth/AccountProfile').then(module => ({ default: module.AccountProfile })));
 
 export function CloudAccount() {
@@ -61,7 +62,7 @@ export function CloudAccount() {
           {uiText(session.owner ? "Sair da conta" : "Sair do workspace")}
         </Button>
       </div>
-      {session.owner && <Suspense fallback={null}><AccountProfile csrf={session.csrf} /><AccountPassword csrf={session.csrf} /></Suspense>}
+      {session.owner && <Suspense fallback={null}><AccountProfile csrf={session.csrf} /><AccountPassword csrf={session.csrf} /><AccountDeletion /></Suspense>}
       {error && (
         <p role="alert" className="mt-3 text-caption text-danger">
           {error}
@@ -102,6 +103,7 @@ function GithubSessionAccount({ session }: { session: RemoteSession }) {
         <Button disabled={busy} icon={<LogOut size={14} />} onClick={() => void leave(() => signOut(session.csrf))}>{uiText("Sair da conta")}</Button>
       </div>
       {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
+      <Suspense fallback={null}><AccountDeletion /></Suspense>
     </div>
   );
 }

@@ -48,11 +48,11 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 - **Express** (ícone): `apps/remote/package.json:17`, `apps/remote/src/app.ts:4`
 - **MCP**: `apps/remote/package.json:13`, `apps/remote/src/app.ts:9`
-- **TypeScript**: `apps/remote/src/accountDirectory.ts:1`, `apps/remote/src/accountLinkSmoke.ts:1`, `apps/remote/src/accounts.ts:1`, `apps/remote/src/app.ts:1`, `apps/remote/src/auth.ts:1`
-- **Bun**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:6`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
-- **Node.js**: `apps/remote/src/accountDirectory.ts:2`, `apps/remote/src/accountLinkSmoke.ts:1`, `apps/remote/src/accounts.ts:2`, `apps/remote/src/app.ts:6`, `apps/remote/src/app.ts:7`
+- **TypeScript**: `apps/remote/src/accountDeletion.ts:1`, `apps/remote/src/accountDeletionSmoke.ts:1`, `apps/remote/src/accountDirectory.ts:1`, `apps/remote/src/accountLinkSmoke.ts:1`, `apps/remote/src/accounts.ts:1`
+- **Bun**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:7`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
+- **Node.js**: `apps/remote/src/accountDeletionSmoke.ts:1`, `apps/remote/src/accountDeletionSmoke.ts:2`, `apps/remote/src/accountDeletionSmoke.ts:3`, `apps/remote/src/accountDeletionSmoke.ts:4`, `apps/remote/src/accountDeletionSmoke.ts:5`
 - **Docker**: `apps/remote/Dockerfile:1`
-- **SQLite**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:6`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
+- **SQLite**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:7`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
 
 ### @strukt/server — `apps/server`
 
@@ -199,10 +199,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:12`
 - @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:5`
-- @strukt/workspace — `packages/workspace` — `apps/remote/src/accounts.ts:3`
+- @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
-- ws — `apps/remote/src/collaboration.ts:9`
-- yjs — `apps/remote/src/hostedSmoke.ts:12`
+- ws — `apps/remote/src/accountDeletionSmoke.ts:6`
+- yjs — `apps/remote/src/accountDeletionSmoke.ts:7`
 
 #### Tipos
 
@@ -211,13 +211,13 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/server — `apps/server` — `apps/remote/src/hostedAi.ts:27`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/betaAccounts.ts:2`
 - express — `apps/remote/src/accountDirectory.ts:1`
-- ws — `apps/remote/src/collaboration.ts:10`
+- ws — `apps/remote/src/collaboration.ts:11`
 
 #### Desenvolvimento
 
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/githubWorkspace.test.ts:1`
 - express — `apps/remote/src/webHosting.test.ts:3`
-- vitest — `apps/remote/src/accountLink.test.ts:2`
+- vitest — `apps/remote/src/accountDeletion.test.ts:2`
 
 ### @strukt/server
 

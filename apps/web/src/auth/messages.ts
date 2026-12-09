@@ -46,7 +46,19 @@ const english: Readonly<Record<string, string>> = {
   "Senha atual": "Current password",
   "Nova senha": "New password",
   "Trocar a senha encerra suas sessões. Você precisará entrar novamente.": "Changing your password ends your sessions. You will need to sign in again.",
-  "Salvar nova senha": "Save new password"
+  "Salvar nova senha": "Save new password",
+  "Excluir conta": "Delete account",
+  "Excluir conta para sempre": "Delete account permanently",
+  "Isto apaga sua conta e tudo o que está ligado a ela no servidor do Joinlet. Não há como desfazer.": "This deletes your account and everything linked to it on the Joinlet server. It cannot be undone.",
+  "Seus workspaces do Joinlet Cloud, com diagramas, documentos, versões e comentários.": "Your Joinlet Cloud workspaces, with their diagrams, documents, versions and comments.",
+  "Links de convite e o acesso das pessoas convidadas.": "Invitation links and the access of invited people.",
+  "Chaves de provedor de IA e conexões de repositório salvas na sua conta.": "AI provider keys and repository connections saved to your account.",
+  "Autorizações do GitHub e de agentes (MCP), e todas as suas sessões abertas.": "GitHub and agent (MCP) authorizations, and all your open sessions.",
+  "Não apagamos nada nos seus repositórios do GitHub nem nas suas pastas locais. A autorização do Joinlet também pode ser revogada nas configurações do GitHub.": "We do not delete anything in your GitHub repositories or local folders. You can also revoke Joinlet's authorization in your GitHub settings.",
+  "Digite sua senha para confirmar": "Enter your password to confirm",
+  "Sua conta entra só com o GitHub. Por segurança, só é possível excluir logo depois de entrar: se pedirem, saia, entre de novo e tente em até 10 minutos.": "Your account signs in with GitHub only. For safety, it can only be deleted right after signing in: if asked, sign out, sign in again and try within 10 minutes.",
+  "Entendo que a exclusão é permanente.": "I understand the deletion is permanent.",
+  "Entre novamente e tente excluir em até 10 minutos.": "Sign in again and try deleting within 10 minutes."
 };
 
 export function authText(source: string, values?: readonly unknown[]): string {
