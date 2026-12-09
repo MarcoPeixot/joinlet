@@ -1,5 +1,5 @@
 /** Shared browser/server rules. Passwords are preserved exactly, without trimming or normalization. */
-export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MIN_LENGTH = 6;
 export const PASSWORD_MAX_INPUT_LENGTH = 256;
 export const PASSWORD_MAX_LENGTH = 128;
 

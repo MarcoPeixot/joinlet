@@ -99,7 +99,7 @@ test('requires a special character for signup and accepts an eight-character pas
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/auth/register') registrations++; });
   await page.goto(`${origin}/app/?lang=en`);
   await page.getByRole('button', { name: 'Create an account', exact: true }).click();
-  await expect(page.getByText(/Use 8 to 128 characters and at least one special character/)).toBeVisible();
+  await expect(page.getByText(/Use 6 to 128 characters and at least one special character/)).toBeVisible();
   await page.getByLabel('Email', { exact: true }).fill(`${randomUUID()}@example.test`);
   await page.getByLabel('Password', { exact: true }).fill('12345678');
   await page.getByLabel('Confirm password', { exact: true }).fill('12345678');
