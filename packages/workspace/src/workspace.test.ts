@@ -4,7 +4,7 @@ import { emptyBoard } from './board';
 import type { DiagramSnapshot } from './diagram';
 import { printManifest } from './manifest';
 import { createMemoryAdapter, replaceFiles, writeFiles } from './storage';
-import { addItem, loadWorkspace, newWorkspace, removeItem, renameItem, workspaceFiles } from './workspace';
+import { addItem, loadWorkspace, newWorkspace, removeItem, renameItem, snapshotFiles, workspaceFiles } from './workspace';
 
 function scratch(): DiagramSnapshot {
   const result = applyOps(emptyModel(), [
@@ -289,5 +289,28 @@ describe('loadWorkspace concurrency', () => {
     const loaded = await loadWorkspace(createMemoryAdapter(files));
     expect(loaded?.data.diagrams.api).toBeDefined();
     expect(loaded?.data.perspectives?.api ?? []).toEqual([]);
+  });
+});
+
+describe('loading in one answer', () => {
+  const later = ['comments/diagram-a.json', 'context/llms.txt', 'diagrams/old.strukt.json.bak', 'versions/a/1.json'];
+  const stored = () => createMemoryAdapter({
+    ...workspaceFiles(addItem(addItem(newWorkspace('x'), 'diagram', 'A').data, 'doc', 'Nota').data),
+    ...Object.fromEntries(later.map((path) => [path, '{}'])),
+  });
+
+  it('gives a host every file a load needs, leaving history, comments, generated context and backups for later', async () => {
+    const adapter = stored();
+    const { files, contents } = await snapshotFiles(adapter);
+    expect(files).toEqual(await adapter.list());
+    expect(Object.keys(contents).sort()).toEqual(files.filter((path) => !later.includes(path)));
+    expect(contents['strukt.json']).toBe(await adapter.read('strukt.json'));
+  });
+
+  it('loads through the reader it is given, without reading the adapter file by file', async () => {
+    const adapter = stored();
+    const { contents } = await snapshotFiles(adapter);
+    const oneByOne = { ...adapter, read: async (path: string): Promise<string | null> => { throw new Error(`read ${path}`); } };
+    expect(await loadWorkspace(oneByOne, async (path) => contents[path] ?? null)).toEqual(await loadWorkspace(adapter));
   });
 });

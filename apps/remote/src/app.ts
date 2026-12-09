@@ -11,7 +11,8 @@ import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middlew
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { createStruktServer } from '@strukt/mcp';
 import type { McpWorkspace } from '@strukt/mcp';
-import { loadWorkspace, newWorkspace, workspaceFiles } from '@strukt/workspace';
+import { loadWorkspace, newWorkspace, snapshotFiles, workspaceFiles } from '@strukt/workspace';
+import { createReaderCache } from './readerCache';
 import { writeWorkspace } from '@strukt/workspace/fs';
 import { createRemoteAuth } from './auth';
 import type { RemoteAuthOptions } from './auth';
@@ -242,6 +243,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     }
   });
 
+  const readers = createReaderCache<Awaited<ReturnType<typeof openGithubWorkspace>>>();
+
   app.get('/api/remote/session', async (req, res) => {
     const grant = auth.browserAccess(req.headers.cookie);
     if (!grant) return res.status(401).json({ error: 'Entre pelo agente para conectar um repositório.', mcpUrl: auth.resource });
@@ -281,7 +284,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         const repo = await api<{ default_branch: string }>(base);
         ref = await api(`${base}/git/ref/heads/${encodeURIComponent(repo.default_branch)}`);
       }
-      return res.json({ revision: Number.parseInt(ref.object.sha.slice(0, 12), 16) });
+      const revision = Number.parseInt(ref.object.sha.slice(0, 12), 16);
+      await readers.keepOnly(grant.repo, revision);
+      return res.json({ revision });
     } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
@@ -307,7 +312,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     return res.json({ ok: true });
   });
 
-  const browser = async (req: express.Request, res: express.Response) => {
+  const browser = async (req: express.Request, res: express.Response, reading?: 'reuse' | 'fresh') => {
     const grant = auth.browserAccess(req.headers.cookie);
     if (!grant || (req.method !== 'GET' && (req.header('x-strukt-csrf') !== grant.csrf || (req.header('origin') && req.header('origin') !== auth.publicUrl) || req.header('sec-fetch-site') === 'cross-site'))) {
       res.status(401).json({ error: 'Sessão inválida.' });
@@ -319,7 +324,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       return null;
     }
     const github = await auth.githubForGrant(grant);
-    const adapter = await openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
+    const open = () => openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
+    const adapter = await (reading ? readers.get(grant.githubSession, grant.repo, open, reading === 'fresh') : open());
     auth.beta.claim(github.userId, github.repo);
       setRequestPlans(auth.beta.accountPlan(github.userId), auth.beta.workspacePlan(github.repo));
     auth.beta.presence(grant.repo).touch(String(github.userId));
@@ -327,8 +333,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   };
 
   app.post('/api/remote/init', async (req, res) => {
+    let adapter: Awaited<ReturnType<typeof browser>> | undefined;
     try {
-      const adapter = await browser(req, res);
+      adapter = await browser(req, res);
       if (!adapter) return;
       const managed = auth.browserAccess(req.headers.cookie)?.webToken;
       const setup = managed ? { changed: [], conflicts: [] } : adapter.setupAgents(auth.resource);
@@ -337,13 +344,16 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       }
       return res.json({ ok: true, setup, pullRequest: await adapter.flush() });
     } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    finally { if (adapter) readers.forget(adapter.repo); }
   });
 
   app.get('/api/remote/workspace', async (req, res) => {
     try {
-      const adapter = await browser(req, res);
-      if (!adapter) return;
+      // A whole load and a listing look at the branch again; one file may come from a recent look.
       const path = req.query.path;
+      const adapter = await browser(req, res, typeof path === 'string' ? 'reuse' : 'fresh');
+      if (!adapter) return;
+      if (req.query.all) return res.json(await snapshotFiles(adapter));
       if (typeof path === 'string') return res.json({ text: await adapter.read(path) });
       const files = await adapter.list();
       const stamps = Object.fromEntries(files.map((file) => [file, adapter.revision]));
@@ -352,8 +362,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
 
   app.post('/api/remote/workspace', async (req, res) => {
+    let adapter: Awaited<ReturnType<typeof browser>> | undefined;
     try {
-      const adapter = await browser(req, res);
+      adapter = await browser(req, res);
       if (!adapter) return;
       const body = req.body as { path?: unknown; text?: unknown; remove?: unknown; expected?: unknown; writes?: unknown };
       const items = Array.isArray(body.writes) ? body.writes : [body];
@@ -381,6 +392,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       notifyGithubChanged(adapter.repo, parsed.map((item) => item.path));
       return res.json({ ok: true, pullRequest, revision: adapter.revision });
     } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    finally { if (adapter) readers.forget(adapter.repo); }
   });
 
   app.get('/robots.txt', hosting.robots);

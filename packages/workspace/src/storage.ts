@@ -15,6 +15,8 @@ export interface StorageAdapter {
   /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
+  /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
+  snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart
    * on disk. Adapters without it (memory, IndexedDB) disable the external-change watcher.

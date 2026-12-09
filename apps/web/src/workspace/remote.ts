@@ -15,6 +15,8 @@ export interface RemoteSession {
   readOnly?: boolean;
   /** Who owns this guest's comments for the host's write rule (the invite's id): see `checkCommentWrite`. */
   member?: string;
+  /** The plan as `/api/remote/plan` would answer it. */
+  beta?: { plan?: unknown; accountPlan?: unknown };
 }
 export type RemoteConnection = { kind: 'ready'; session: RemoteSession } | { kind: 'login'; mcpUrl: string } | { kind: 'ended'; message: string } | null;
 
@@ -121,14 +123,25 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     manifestWrites++;
     if (merged) for (const listener of [...mergedListeners]) listener({ base: merged.base, theirs: mine });
   };
+  /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
+  const remember = (path: string, text: string | null) => {
+    baseline.set(path, text);
+    if (path === MANIFEST_PATH) seenManifest = text;
+    return text;
+  };
+  const read = async (path: string) => remember(path, (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null);
   return identifyNavigation({
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
-    async read(path) {
-      const text = (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
-      baseline.set(path, text);
-      if (path === MANIFEST_PATH) seenManifest = text;
-      return text;
+    read,
+    async snapshot() {
+      const data = await request(`${endpoint}&all=1`);
+      if (!Array.isArray(data.files)) return read;
+      knownFiles = data.files as string[];
+      const listed = new Set(knownFiles);
+      const contents = (data.contents ?? {}) as Record<string, string>;
+      // Listed but not sent (history, comments, a host without this answer): ask for it. Not listed: it is not there.
+      return async (path: string) => Object.hasOwn(contents, path) ? remember(path, contents[path]!) : listed.has(path) ? read(path) : remember(path, null);
     },
     async write(path, text) {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
