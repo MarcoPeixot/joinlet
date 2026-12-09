@@ -195,3 +195,23 @@ test('by default there is no panels button, panels open from the command palette
   await expect(page.getByRole('menuitem', { name: 'Renomear workspace', exact: true })).toHaveCount(0);
   expect(await page.getByRole('menuitemcheckbox').count()).toBeLessThanOrEqual(2);
 });
+
+test('in a narrow split group the tab shrinks to the room the top bar leaves instead of being cut off', async ({ page }) => {
+  await page.goto('/app/');
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await focused(page).getByRole('button', { name: 'Dividir à direita', exact: true }).click();
+  await expect(page.locator('[data-editor-group]')).toHaveCount(2);
+  const strip = page.locator('[data-corner] .sk-editor-tabs'), tab = page.locator('[data-corner] .sk-editor-tab').first();
+  const settle = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  // The top bar sits over the right group's strip: narrow the window until the strip is a bit narrower than the tab.
+  let room = 0;
+  for (let width = 1700; width >= 1000 && !(room > 88 && room < 118); width -= 20) {
+    await page.setViewportSize({ width, height: 800 });
+    await settle();
+    room = (await strip.boundingBox())!.width;
+  }
+  expect(room).toBeGreaterThan(88);
+  expect(room).toBeLessThan(118);
+  const box = (await strip.boundingBox())!, inner = (await tab.boundingBox())!;
+  expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 1);
+});
