@@ -5,7 +5,7 @@ import type { RemoteAuth, RemoteAuthOptions } from './auth';
 import { publicProfile, validateProfile } from './profile';
 
 /** Password-only accounts deliberately do not claim verified ownership of an email address. */
-export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth, onRevoked: (guest?: string) => void): RequestHandler {
+export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth, onRevoked: (guest?: string) => void, deleteAccount: (id: number) => boolean): RequestHandler {
   const now = options.now ?? Date.now;
   const attempts = new Map<string, { at: number; n: number }>();
   let hashing = 0;
@@ -26,6 +26,7 @@ export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth,
     try { return await fn(); } finally { hashing--; }
   };
   const cookieOptions = { httpOnly: true, secure: auth.publicUrl.startsWith('https:'), sameSite: 'lax' as const, path: '/' };
+  const RECENT_SIGN_IN = 10 * 60_000;
   const cookie = (header: string | undefined, name: string) => header?.split(';').map(s => s.trim()).find(s => s.startsWith(name + '='))?.slice(name.length + 1);
   return async (req, res, next) => {
     if (!req.path.startsWith('/api/auth/')) return next();
@@ -50,6 +51,21 @@ export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth,
         const profile = validateProfile(req.body);
         auth.accounts.profile(session.userId, profile.name, profile.avatar);
         return res.json(publicProfile(auth.accounts.get(session.userId)!));
+      }
+      if (req.path === '/api/auth/delete-account') {
+        if (!session || req.header('x-strukt-csrf') !== session.csrf) throw new AccountError(401, 'sign_in_again');
+        const account = auth.accounts.get(session.userId);
+        if (!account) throw new AccountError(401, 'sign_in_again');
+        limited('delete:' + account.id, 10, 15 * 60_000);
+        // The proof is the password, or, with no password (GitHub-only), a sign-in made a moment ago.
+        if (account.password_hash) {
+          if (!isPasswordInput(req.body.password)) throw new AccountError(401, 'invalid_credentials');
+          if (!await work(() => Bun.password.verify(req.body.password, account.password_hash!)) || auth.accounts.get(account.id)?.session_version !== account.session_version) throw new AccountError(401, 'invalid_credentials');
+        } else if (typeof session.at !== 'number' || now() - session.at > RECENT_SIGN_IN) throw new AccountError(401, 'recent_sign_in_required');
+        if (!deleteAccount(account.id)) throw new AccountError(401, 'sign_in_again');
+        for (const name of ['joinlet_session', 'strukt_session', 'joinlet_guest']) res.clearCookie(name, { path: '/' });
+        onRevoked(cookie(req.headers.cookie, 'joinlet_guest')); // closes this account's open sockets and its guests'
+        return res.json({ ok: true });
       }
       if (['/api/auth/logout', '/api/auth/change-password'].includes(req.path)) {
         if (!session || req.header('x-strukt-csrf') !== session.csrf) throw new AccountError(401, 'sign_in_again');

@@ -5,6 +5,7 @@ const errors: Record<string, string> = {
   invalid_password: 'Use uma senha de 6 a 128 caracteres, com pelo menos um caractere especial.',
   invalid_credentials: 'E-mail ou senha incorretos.',
   sign_in_again: 'Entre novamente para continuar.',
+  recent_sign_in_required: 'Entre novamente e tente excluir em até 10 minutos.',
   try_later: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
   invalid_origin: 'Recarregue a página antes de tentar novamente.',
   invalid_profile: 'Confira os dados do perfil.',

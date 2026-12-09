@@ -244,7 +244,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
 - `Remote`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L79` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L95` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
 - `Remote`: `apps/web/src/auth/AuthForm.tsx#L23` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
@@ -926,7 +926,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Local`: `packages/workspace/src/repository/agentInstructions.test.ts#L21` — trecho esperado: `it('preserves malformed markers`
 - `Runtime`: `apps/remote/src/repositoryQueue.ts#L5` — trecho esperado: `export function repositoryQueue`
 - `Runtime`: `apps/remote/src/auth.ts#L98` — trecho esperado: `configureRuntimeDatabase(db)`
-- `Runtime`: `apps/remote/src/collaboration.ts#L23` — trecho esperado: `configureRuntimeDatabase(db)`
+- `Runtime`: `apps/remote/src/collaboration.ts#L31` — trecho esperado: `configureRuntimeDatabase(db)`
 - `Runtime`: `apps/remote/src/database.ts#L5` — trecho esperado: `db.exec('PRAGMA busy_timeout=5000')`
 - `Runtime`: `apps/remote/src/repositoryStartupSmoke.ts#L29` — trecho esperado: `for(let round=0;round\<3;round++)`
 - `Syntax`: `packages/workspace/src/repository/syntax.ts#L44` — trecho esperado: `export async function parseSource`
@@ -1509,20 +1509,20 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_86104d06094ed0`: `apps/remote/package.json#L2` — trecho esperado: `"name": "@strukt/remote",`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L13` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L17` — trecho esperado: `"express": "^5.1.0",`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletion.ts#L1` — trecho esperado: `import { privateValues } from './secrets';`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletionSmoke.ts#L1` — trecho esperado: `import assert from 'node:assert/strict';`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletionSmoke.ts#L2` — trecho esperado: `'node:events'`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletionSmoke.ts#L3` — trecho esperado: `'node:fs/promises'`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletionSmoke.ts#L4` — trecho esperado: `'node:os'`
+- `repo_86104d06094ed0`: `apps/remote/src/accountDeletionSmoke.ts#L5` — trecho esperado: `'node:path'`
 - `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L1` — trecho esperado: `import type { RequestHandler } from 'express';`
-- `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L2` — trecho esperado: `'node:crypto'`
 - `repo_86104d06094ed0`: `apps/remote/src/accountLinkSmoke.ts#L1` — trecho esperado: `import assert from 'node:assert/strict';`
 - `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
-- `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L2` — trecho esperado: `'node:crypto'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L1` — trecho esperado: `import { createRepositoryHub } from './repositoryHub';`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L4` — trecho esperado: `'express'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L6` — trecho esperado: `'node:fs'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L7` — trecho esperado: `'node:fs/promises'`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L9` — trecho esperado: `'@modelcontextprotocol/sdk/server/auth/router.js'`
-- `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L1` — trecho esperado: `import { configureRuntimeDatabase } from './database';`
 - `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/backup.ts#L1` — trecho esperado: `import { Database } from 'bun:sqlite';`
-- `repo_86104d06094ed0`: `apps/remote/src/collaboration.ts#L6` — trecho esperado: `'bun:sqlite'`
+- `repo_86104d06094ed0`: `apps/remote/src/collaboration.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/deploymentSmoke.ts#L6` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/hostedStore.ts#L1` — trecho esperado: `import { Database } from "bun:sqlite";`
 - `repo_8c5967fd8486f3`: `scripts/build-connector.ts#L1` — trecho esperado: `#!/usr/bin/env bun`

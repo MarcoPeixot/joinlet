@@ -10,6 +10,7 @@ import {
   type HostedAccess,
 } from "./hostedStore";
 import { createPasswordAuth } from './passwordAuth';
+import { createAccountDeletion } from './accountDeletion';
 import { createHostedAi } from "./hostedAi";
 
 import { heldCookie } from './cookies';
@@ -98,7 +99,7 @@ export function createHostedBackend(
     tunnel: { active: false },
     startedAt: 0,
   });
-  const passwordAuth = createPasswordAuth(options, auth, guest => { if (guest) store.leave(guest); accessChanged(); });
+  const passwordAuth = createPasswordAuth(options, auth, guest => { if (guest) store.leave(guest); accessChanged(); }, createAccountDeletion(auth, options.encryptionKey, store.audit));
   const middleware = async (
     req: Request,
     res: Response,
