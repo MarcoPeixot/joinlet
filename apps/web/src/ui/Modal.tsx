@@ -37,6 +37,7 @@ export function Modal({ open, onClose, label, title, icon, actions, closeLabel =
   // Whoever had focus when it opened gets it back (or the canvas when that was nothing): the layout effect runs
   // before Radix's own focus move, and Radix alone loses the place when the opener was the page body.
   const opener = useRef<Element | null>(null);
+  const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (open) opener.current = document.activeElement;
   }, [open]);
@@ -46,6 +47,9 @@ export function Modal({ open, onClose, label, title, icon, actions, closeLabel =
       if (event.key !== 'Escape') return;
       if ((document.activeElement as HTMLElement | null)?.closest('[data-inline-picker]')) return;
       if (document.querySelector('[data-radix-popper-content-wrapper] [role="dialog"], [data-radix-popper-content-wrapper] [role="menu"]')) return;
+      // A dialog opened over this one (a confirmation inside Settings) takes that Escape alone.
+      const open = document.querySelectorAll('[role="dialog"][data-state="open"]');
+      if (open.length && open[open.length - 1] !== content.current) return;
       onClose();
     };
     window.addEventListener('keydown', onKey, true);
@@ -87,6 +91,7 @@ export function Modal({ open, onClose, label, title, icon, actions, closeLabel =
               }}
             >
               <m.div
+                ref={content}
                 className={`sk-pop fixed left-1/2 z-50 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col overflow-hidden rounded-panel outline-none ${
                   placement === 'top' ? 'top-[14vh] max-h-[72vh]' : 'top-1/2 max-h-[calc(100vh-48px)] -translate-y-1/2'
                 } ${className}`}

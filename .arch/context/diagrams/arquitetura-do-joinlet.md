@@ -232,7 +232,7 @@
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
 - `Remote`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L79` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L95` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
 - `Remote`: `apps/web/src/auth/AuthForm.tsx#L23` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
