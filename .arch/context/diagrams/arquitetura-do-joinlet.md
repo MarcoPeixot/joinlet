@@ -211,7 +211,7 @@
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
-- `Browser`: `apps/web/src/workspace/boot.ts#L643` — trecho esperado: `export function shouldWarnOnUnload`
+- `Browser`: `apps/web/src/workspace/boot.ts#L646` — trecho esperado: `export function shouldWarnOnUnload`
 - `Browser`: `apps/web/src/workspace/boot.test.ts#L437` — trecho esperado: `warns for the actual memory fallback`
 - `Domain`: `packages/core/src/model.ts#L127` — trecho esperado: `export interface DiagramModel`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
@@ -223,7 +223,7 @@
 - `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
 - `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
 - `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
-- `Remote`: `apps/remote/src/app.ts#L26` — trecho esperado: `export function createRemoteApp`
+- `Remote`: `apps/remote/src/app.ts#L27` — trecho esperado: `export function createRemoteApp`
 - `Remote`: `apps/remote/src/config.ts#L40` — trecho esperado: `JOINLET_DEPLOYMENT_MODE`
 - `Remote`: `apps/remote/src/passwordAuth.ts#L8` — trecho esperado: `export function createPasswordAuth`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L143` — trecho esperado: `Joinlet password smoke passed:`

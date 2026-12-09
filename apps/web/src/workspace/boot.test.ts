@@ -619,6 +619,15 @@ describe('bootWorkspace on a hosted session that cannot open: its owner can alwa
   };
   afterEach(() => vi.unstubAllGlobals());
 
+  it('opens Cloud without asking again for what the session already said', async () => {
+    const f = await freshBoot();
+    failing({ repo: 'cloud:w', csrf: 'c', mcpUrl: 'https://app.example/mcp', mode: 'cloud', owner: true, beta: { plan: { id: 'free-beta' } } });
+    const answer = globalThis.fetch, asked: string[] = [];
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => { asked.push(input.split('?')[0]!); return answer(input, init); });
+    await f.boot.bootWorkspace();
+    expect(asked).toEqual(['/api/remote/session', '/api/remote/workspace']);
+  });
+
   it('offers the way back to Joinlet Cloud and sign-out for a GitHub repository', async () => {
     const f = await freshBoot();
     failing({ repo: 'o/r', csrf: 'csrf-1', mcpUrl: 'https://app.example/mcp' });

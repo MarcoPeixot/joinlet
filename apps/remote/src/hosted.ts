@@ -1,6 +1,6 @@
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { Request, Response, NextFunction } from "express";
-import { BetaLimitError } from "@strukt/workspace";
+import { BetaLimitError, snapshotFiles } from "@strukt/workspace";
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
 import type { RemoteAuth, RemoteAuthOptions } from "./auth";
@@ -285,6 +285,8 @@ export function createHostedBackend(
             "This session cannot access that workspace.",
           );
         const storage = store.adapter(access.workspace);
+        if (req.method === "GET" && req.query.all)
+          return res.json(await snapshotFiles(storage));
         if (req.method === "GET")
           return res.json(
             typeof req.query.path === "string"

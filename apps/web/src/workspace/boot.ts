@@ -250,10 +250,13 @@ export async function bootWorkspace(): Promise<void> {
     if (remote?.kind === 'ready') {
       opening = remote.session;
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
-      await loadAccessPlan('/api/remote/plan');
+      // The session already carries the plan; only a host that sends none (a shared link) is asked.
+      if (remote.session.beta) acceptAccessPlan(remote.session.beta);
+      else await loadAccessPlan('/api/remote/plan');
       // The shared diagram stays locked until the bridge mounts: fetch its chunk while the workspace loads.
       void import('../app/CollaborationBridge').catch(() => {});
-      const conflicts = await initializeRemote(remote.session);
+      // Joinlet Cloud has nothing to initialise; a repository session may still need its `.arch/`.
+      const conflicts = remote.session.mode === 'cloud' ? [] : await initializeRemote(remote.session);
       folder = null;
       sharedSession = remote.session;
       catalogStore.setState({cloud:remote.session.mode==='cloud'&&remote.session.owner===true});
