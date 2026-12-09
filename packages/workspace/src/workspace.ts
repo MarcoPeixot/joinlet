@@ -146,6 +146,17 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
   return results;
 }
 
+/** History, generated context, comments and backups are not part of a load: they are read when someone asks. */
+const NOT_IN_A_LOAD = /^(versions|context|comments)\/|\.bak$/;
+
+/** What a host sends so that opening a workspace takes one round trip instead of one per file. */
+export async function snapshotFiles(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<{ files: string[]; contents: Record<string, string> }> {
+  const files = await adapter.list();
+  const wanted = files.filter((path) => !NOT_IN_A_LOAD.test(path));
+  const texts = await mapLimit(wanted, READ_CONCURRENCY, (path) => adapter.read(path));
+  return { files, contents: Object.fromEntries(wanted.flatMap((path, index) => texts[index] === null ? [] : [[path, texts[index]!]])) };
+}
+
 /**
  * Reads a workspace; `null` when the adapter has no `strukt.json`. A diagram whose text has errors
  * is loaded with what could be read, and its original text is copied to `<file>.bak` first; one with
@@ -153,21 +164,21 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
  * `diagrams/<slug>.strukt` is converted to `.strukt.json` on the spot, keeping the original as
  * `<slug>.strukt.bak`.
  */
-export async function loadWorkspace(adapter: StorageAdapter): Promise<{ data: WorkspaceData; warnings: string[] } | null> {
-  const manifestText = await adapter.read(MANIFEST_PATH);
+export async function loadWorkspace(adapter: StorageAdapter, read = (path: string) => adapter.read(path)): Promise<{ data: WorkspaceData; warnings: string[] } | null> {
+  const manifestText = await read(MANIFEST_PATH);
   if (manifestText === null) return null;
   const { manifest, warnings } = parseManifest(manifestText);
   const data: WorkspaceData = { manifest, diagrams: {}, docs: {}, sketches: {}, board: emptyBoard() };
-  const evidenceText = await adapter.read(EVIDENCE_PATH);
+  const evidenceText = await read(EVIDENCE_PATH);
   if (evidenceText !== null) data.evidence = parseEvidence(evidenceText);
-  const sharedText = await adapter.read(SHARED_PATH);
+  const sharedText = await read(SHARED_PATH);
   if (sharedText !== null) data.shared = parseShared(sharedText);
-  const concernsText = await adapter.read(CONCERNS_PATH);
+  const concernsText = await read(CONCERNS_PATH);
   if (concernsText !== null) data.concerns = parseConcerns(concernsText);
-  const assistantsText = await adapter.read(ASSISTANTS_PATH);
+  const assistantsText = await read(ASSISTANTS_PATH);
   // Loaded on demand: most workspaces have no assistants, and the app's first screen never reads one.
   if (assistantsText !== null) data.assistants = (await import('./assistantsParse')).parseAssistants(assistantsText);
-  const libraryText = await adapter.read(LIBRARY_PATH);
+  const libraryText = await read(LIBRARY_PATH);
   if (libraryText !== null) {
     try { data.library = parseLibrary(libraryText); }
     catch (error) {
@@ -177,15 +188,15 @@ export async function loadWorkspace(adapter: StorageAdapter): Promise<{ data: Wo
   }
   const loadedDiagrams = await mapLimit(manifest.diagrams, READ_CONCURRENCY, async ({ slug }) => {
     const notes: string[] = [];
-    const flowText = await adapter.read(flowsPath(slug));
+    const flowText = await read(flowsPath(slug));
     const flows = flowText !== null ? parseFlows(flowText) : null;
-    const perspectiveText = await adapter.read(perspectivesPath(slug));
+    const perspectiveText = await read(perspectivesPath(slug));
     // Loaded on demand, as the assistants are: most diagrams have none, and the first screen never reads one.
     const perspectives = perspectiveText !== null ? (await import('./perspectivesParse')).parsePerspectives(perspectiveText) : null;
-    const layoutText = await adapter.read(layoutPath(slug));
-    let json = await adapter.read(diagramPath(slug));
+    const layoutText = await read(layoutPath(slug));
+    let json = await read(diagramPath(slug));
     if (json === null) {
-      const legacy = await adapter.read(legacyDiagramPath(slug));
+      const legacy = await read(legacyDiagramPath(slug));
       if (legacy !== null) {
         const converted = snapshotFromDsl(legacy, layoutText);
         const error = converted.diagnostics.find((d) => d.severity === 'error');
@@ -252,10 +263,10 @@ export async function loadWorkspace(adapter: StorageAdapter): Promise<{ data: Wo
     }
     data.diagrams[slug] = { ...snapshot, model };
   }
-  const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => adapter.read(docPath(slug)));
+  const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => read(docPath(slug)));
   manifest.docs.forEach(({ slug }, index) => { data.docs[slug] = docTexts[index] ?? ''; });
-  const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => adapter.read(sketchPath(slug)));
+  const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => read(sketchPath(slug)));
   manifest.sketches.forEach(({ slug }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); });
-  data.board = reconcileBoard(parseBoard(await adapter.read(BOARD_PATH)), manifest);
+  data.board = reconcileBoard(parseBoard(await read(BOARD_PATH)), manifest);
   return { data, warnings };
 }
