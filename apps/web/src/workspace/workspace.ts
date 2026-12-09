@@ -503,7 +503,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // loaded. Chained on `openChain` so two interleaved `open()` calls can't race and leak a
       // mirror subscription.
       const attempt = openChain.then(async () => {
-        const loaded = await loadWorkspace(adapter);
+        const loaded = await loadWorkspace(adapter, await adapter.snapshot?.());
         const opened = loaded?.data ?? init();
         const schema = printDiagramJsonSchema();
         const diskSchema = loaded && !isCollaborativeSource(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;

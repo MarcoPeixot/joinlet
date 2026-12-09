@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_ENDED, setAccessEndedHandler } from './accessEnded';
-import { StorageConflict, printManifest } from '@strukt/workspace';
+import { StorageConflict, addItem, loadWorkspace, newWorkspace, printManifest, workspaceFiles } from '@strukt/workspace';
 import type { Manifest } from '@strukt/workspace';
 import { createRemoteAdapter, matchesRemoteSource, remoteSession } from './remote';
 
@@ -32,6 +32,36 @@ describe('opening a shared session', () => {
 
 describe('the remote adapter', () => {
   const session = { repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' as const };
+
+  it('loads a workspace with one request and still saves against what it read', async () => {
+    const files = workspaceFiles(addItem(addItem(newWorkspace('x'), 'diagram', 'A').data, 'doc', 'Nota').data);
+    const asked: string[] = [], sent: { expected: unknown }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { sent.push(JSON.parse(String(init.body))); return json({ ok: true }); }
+      asked.push(url);
+      return json({ files: Object.keys(files), contents: files });
+    });
+    const adapter = createRemoteAdapter(session);
+    const loaded = await loadWorkspace(adapter, await adapter.snapshot!());
+    expect(loaded?.data.manifest.diagrams).toHaveLength(1);
+    expect(asked).toEqual(['/api/remote/workspace?repo=r&all=1']);
+    const note = `docs/${loaded!.data.manifest.docs[0]!.slug}.md`;
+    await adapter.write(note, 'new');
+    await adapter.write('evidence.json', '{}');
+    expect(sent.map((body) => body.expected)).toEqual([files[note], null]);
+  });
+
+  it('asks one by one for what the host left out, and nothing for what does not exist', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      return json(url.includes('&path=') ? { text: 'T' } : { files: ['strukt.json', 'comments/a.json'] });
+    });
+    const read = await createRemoteAdapter(session).snapshot!();
+    expect(await read('comments/a.json')).toBe('T');
+    expect(await read('board.json')).toBeNull();
+    expect(asked).toHaveLength(2);
+  });
 
   it('keeps each Cloud adapter pinned to its workspace when another tab is opened',async()=>{
     const scopes:string[]=[];

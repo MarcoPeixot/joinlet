@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 643,
+        "line": 646,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 26,
+        "line": 27,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -657,7 +657,7 @@
         "contains": "'@strukt/mcp'",
         "line": 13,
         "path": "apps/remote/src/app.ts",
-        "snippet": "773d4b5b"
+        "snippet": "337f97b8"
       }
     ],
     "edge:repo_86104d06094ed0→repo_71391bfad4e6b4": [
@@ -2287,7 +2287,7 @@
       },
       {
         "contains": "export function matchesRemoteSource",
-        "line": 22,
+        "line": 24,
         "path": "apps/web/src/workspace/remote.ts",
         "snippet": "e741e1e6"
       },
