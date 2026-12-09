@@ -11,7 +11,8 @@
 .sk-editor-group-header, .sk-editor-breadcrumbs, .sk-editor-page .sk-doc-breadcrumb { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size:13px; }
 .sk-editor-group-header { display:flex; height:36px; flex:none; min-width:0; background:var(--sk-panel-2); box-shadow:inset 0 -1px var(--sk-tab-line); }
 .sk-editor-tabs { display:flex; flex:1; min-width:0; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
-.sk-editor-tab { position:relative; display:flex; flex:none; align-items:center; gap:8px; max-width:280px; height:36px; padding:0 8px 0 12px; border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; color:var(--sk-muted); cursor:pointer; user-select:none; }
+/* Tabs give way to the strip (down to a title stub and the close button) before it has to scroll. */
+.sk-editor-tab { position:relative; display:flex; flex:0 1 auto; align-items:center; gap:8px; min-width:84px; max-width:280px; height:36px; padding:0 8px 0 12px; border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; color:var(--sk-muted); cursor:pointer; user-select:none; }
 .sk-editor-tab:hover { color:var(--sk-ink); }
 .sk-editor-tab[data-tab-selected='true'] { z-index:1; border-color:var(--sk-tab-line); background:var(--sk-canvas); color:var(--sk-ink); }
 .sk-editor-group[data-focused='false'] .sk-editor-tab[data-tab-selected='true'] { color:var(--sk-muted); }
