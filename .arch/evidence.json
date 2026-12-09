@@ -125,7 +125,7 @@
       },
       {
         "contains": "Joinlet password smoke passed:",
-        "line": 143,
+        "line": 144,
         "path": "apps/remote/src/passwordSmoke.ts",
         "snippet": "4b3f3b78"
       },
@@ -167,7 +167,7 @@
       },
       {
         "contains": "const legacyPassword = 'ExistingPasswordWithoutPunctuation'",
-        "line": 120,
+        "line": 121,
         "path": "apps/remote/src/passwordSmoke.ts",
         "snippet": "59cf31d6"
       },
@@ -175,13 +175,13 @@
         "contains": "if (mode === 'register' && !isNewPassword(password))",
         "line": 23,
         "path": "apps/web/src/auth/AuthForm.tsx",
-        "snippet": "7e415cf2"
+        "snippet": "4bf0b440"
       },
       {
         "contains": "if (!isNewPassword(password))",
         "line": 20,
         "path": "apps/web/src/auth/AccountPassword.tsx",
-        "snippet": "a7ee2976"
+        "snippet": "9580d6b4"
       },
       {
         "contains": "export function repositoryRoutes",

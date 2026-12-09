@@ -17,7 +17,7 @@ export function AccountPassword({ csrf }: { csrf: string }) {
   const [error, setError] = useState('');
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
-    if (!isNewPassword(password)) { setError(uiText('Use uma senha de 8 a 128 caracteres, com pelo menos um caractere especial.')); return; }
+    if (!isNewPassword(password)) { setError(uiText('Use uma senha de 6 a 128 caracteres, com pelo menos um caractere especial.')); return; }
     if (password !== confirmation) { setError(uiText('As senhas não coincidem.')); return; }
     setBusy(true);
     try {
@@ -34,7 +34,7 @@ export function AccountPassword({ csrf }: { csrf: string }) {
       <label className="text-body">{uiText('Senha atual')}<input className={authFieldClass} required type="password" autoComplete="current-password" maxLength={PASSWORD_MAX_INPUT_LENGTH} value={currentPassword} onChange={event => setCurrent(event.target.value)} disabled={busy} /></label>
       <label className="text-body">{uiText('Nova senha')}<input className={authFieldClass} required type="password" autoComplete="new-password" aria-describedby="new-password-help" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_INPUT_LENGTH} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
       <label className="text-body">{uiText('Confirmar senha')}<input className={authFieldClass} required type="password" autoComplete="new-password" aria-describedby="new-password-help" minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_INPUT_LENGTH} value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} /></label>
-      <p id="new-password-help" className="text-caption text-muted">{uiText('Use uma senha de 8 a 128 caracteres, com pelo menos um caractere especial.')}</p>
+      <p id="new-password-help" className="text-caption text-muted">{uiText('Use uma senha de 6 a 128 caracteres, com pelo menos um caractere especial.')}</p>
       <p className="text-caption text-muted">{uiText('Trocar a senha encerra suas sessões. Você precisará entrar novamente.')}</p>
       <Button type="submit" variant="primary" disabled={busy}>{uiText('Salvar nova senha')}</Button>
       {error && <p role="alert" className="text-caption text-danger">{error}</p>}

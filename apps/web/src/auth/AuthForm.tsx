@@ -20,7 +20,7 @@ export function AuthForm({ mcpUrl }: { mcpUrl: string }) {
   useEffect(load, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
-    if (mode === 'register' && !isNewPassword(password)) { setError(uiText('Use uma senha de 8 a 128 caracteres, com pelo menos um caractere especial.')); return; }
+    if (mode === 'register' && !isNewPassword(password)) { setError(uiText('Use uma senha de 6 a 128 caracteres, com pelo menos um caractere especial.')); return; }
     if (mode === 'register' && password !== confirmation) { setError(uiText('As senhas não coincidem.')); return; }
     setBusy(true);
     try {
@@ -42,7 +42,7 @@ export function AuthForm({ mcpUrl }: { mcpUrl: string }) {
       <label className="flex flex-col gap-1.5 text-body">{uiText('Senha')}<input className={authFieldClass} type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required minLength={mode === 'register' ? PASSWORD_MIN_LENGTH : undefined} maxLength={PASSWORD_MAX_INPUT_LENGTH} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} aria-describedby={mode === 'register' ? 'password-help' : undefined} /></label>
       {mode === 'register' && <>
         <label className="flex flex-col gap-1.5 text-body">{uiText('Confirmar senha')}<input className={authFieldClass} type="password" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_INPUT_LENGTH} value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} /></label>
-        <p id="password-help" className="text-caption leading-relaxed text-muted">{uiText('Use de 8 a 128 caracteres e pelo menos um caractere especial. Guarde sua senha: a recuperação por e-mail ainda não está disponível.')}</p>
+        <p id="password-help" className="text-caption leading-relaxed text-muted">{uiText('Use de 6 a 128 caracteres e pelo menos um caractere especial. Guarde sua senha: a recuperação por e-mail ainda não está disponível.')}</p>
       </>}
       <Button variant="primary" type="submit" className="w-full" disabled={busy}>{uiText(busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta')}</Button>
       <Button variant="ghost" disabled={busy} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setPassword(''); setConfirmation(''); }}>{uiText(mode === 'login' ? 'Criar uma conta' : 'Já tenho uma conta')}</Button>
