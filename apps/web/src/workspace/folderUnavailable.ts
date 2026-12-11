@@ -15,5 +15,5 @@ export function folderUnavailable(access: FolderAccess): { message: string; sign
   if (access.preview) return { message: uiText('Este navegador não abre pastas. Use o Chrome ou o Edge para abrir uma pasta.'), signIn: false };
   if (access.guest) return { message: uiText('Para abrir uma pasta, entre na sua conta e conecte este computador, ou use o Chrome ou o Edge.'), signIn: true };
   if (access.hosted) return { message: uiText('Para abrir uma pasta, abra um workspace seu do Joinlet Cloud e conecte este computador, ou use o Chrome ou o Edge.'), signIn: false };
-  return { message: uiText('Execute joinlet connect no computador para escolher uma pasta.'), signIn: false };
+  return { message: uiText('Execute joinlet open no computador para escolher uma pasta.'), signIn: false };
 }

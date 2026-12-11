@@ -168,6 +168,55 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try { return backToAgent(res, auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner)); }
     catch { return sendConsent(res, 400, 'Autorização expirada', `<p class="${TEXT}">A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.</p>`); }
   });
+  // `joinlet connect`: the person signed in here lets the computer that opened this page sync one folder with one
+  // workspace. The code can only go to 127.0.0.1 of the same machine and needs the process's PKCE verifier.
+  const computerRequest = (input: Record<string, unknown>) => {
+    const { port, state, challenge, name, locale } = input;
+    if (typeof port !== 'string' || !/^[1-9]\d{3,4}$/.test(port) || Number(port) > 65535) return null;
+    if (typeof state !== 'string' || !/^[\w-]{16,128}$/.test(state) || typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) return null;
+    if (typeof name !== 'string' || !name.trim() || name.length > 120 || /[\x00-\x1f]/.test(name)) return null;
+    return { port, state, challenge, name: name.trim(), locale: locale === 'pt-BR' ? 'pt-BR' : 'en' };
+  };
+  const COMPUTER_TITLE = 'Conectar este computador';
+  const invalidComputer = `<p class="${TEXT}">Rode joinlet connect de novo no terminal.</p>`;
+  app.get('/connect', (req, res) => {
+    const request = computerRequest(req.query as Record<string, unknown>);
+    if (!request) return sendConsent(res, 400, 'Pedido inválido', invalidComputer);
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    const session = token ? auth.webSession(token) : null;
+    const intro = `<p class="${TEXT}">O <code>joinlet</code> neste computador quer sincronizar a pasta <strong class="text-ink">${html(request.name)}</strong> com um workspace. A arquitetura e os documentos da pasta vão para o workspace; com um provedor de IA configurado na conta, arquivos do código também são enviados para análise. Autorize apenas se você acabou de rodar <code>joinlet connect</code>.</p>`;
+    if (!session) return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="${html(req.originalUrl)}">Já entrei, continuar</a></div>`);
+    const existing = hosted.store.listWorkspaces(session.userId, false)
+      .map((w) => repositories.queue.forWorkspace(w.id)
+        ? `<option value="${html(w.id)}" disabled>${html(w.name)} (já conectado)</option>`
+        : `<option value="${html(w.id)}">${html(w.name)}</option>`).join('');
+    const hidden = Object.entries({ ...request, csrf: session.csrf }).map(([key, value]) => `<input type="hidden" name="${key}" value="${html(value)}">`).join('');
+    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label><p class="text-caption text-muted">Em um workspace existente, o conteúdo passa a ser o da pasta.</p><button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
+  });
+  app.post('/connect', (req, res) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    const session = token ? auth.webSession(token) : null;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const request = computerRequest(body);
+    const origin = req.header('origin');
+    if (!session || !request || body.csrf !== session.csrf || typeof body.workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && origin !== new URL(auth.publicUrl).origin)) {
+      return sendConsent(res, 403, 'Autorização recusada', invalidComputer);
+    }
+    try {
+      const plan = auth.beta.accountPlan(session.userId);
+      setRequestPlans(plan, plan);
+      const workspace = body.workspace === 'new' ? hosted.store.createWorkspace(session.userId, request.name) : body.workspace;
+      if (hosted.store.owner(workspace) !== session.userId) throw Error('Workspace não encontrado.');
+      const { code } = repositories.issuePairing(session.userId, workspace, request.locale, request.challenge);
+      const redirect = `http://127.0.0.1:${request.port}/callback?code=${code}&state=${encodeURIComponent(request.state)}`;
+      return sendConsent(res, 200, 'Computador autorizado',
+        `<p class="${TEXT}">Pronto. Voltando ao terminal; depois, pode fechar esta aba.</p><a class="${PRIMARY} w-full" href="${html(redirect)}">Concluir</a>`,
+        `<meta http-equiv="refresh" content="0;url=${html(redirect)}">`);
+    } catch (error) {
+      if (error instanceof BetaLimitError) return sendConsent(res, 403, 'Limite do plano', `<p class="${TEXT}">Sua conta atingiu o limite de workspaces. Escolha um existente e rode joinlet connect de novo.</p>`);
+      return sendConsent(res, 400, 'Não foi possível conectar', `<p class="${TEXT}">O workspace não está disponível ou já tem uma conexão. Rode joinlet connect de novo e escolha outro.</p>`);
+    }
+  });
   app.get('/mcp/consent/github', (req, res) => {
     const url = typeof req.query.state === 'string' ? auth.consentGithub(req.query.state) : null;
     return url ? res.redirect(url) : sendConsent(res, 400, 'Autorização expirada', retry);

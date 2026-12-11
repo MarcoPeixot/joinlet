@@ -41,8 +41,11 @@ export async function run(argv: readonly string[], io: CliIo = consoleIo): Promi
       case 'init':
         if (args.empty || (args.title && !args.check)) return await runInit(args, io);
       case 'watch':
+      case 'open':
       case 'connect':
         return await (await import('./commands/repository')).runRepository(args, io);
+      case 'status':
+        return await (await import('./commands/connection')).runStatus(args, io);
       case 'verify':
         return await runVerify(args, io);
       case 'check':

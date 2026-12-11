@@ -1,6 +1,6 @@
 import { parseStage } from '@strukt/workspace';
 
-export const COMMANDS = ['init', 'connect', 'watch', 'verify', 'context', 'check', 'evidence', 'diff', 'list', 'export', 'site', 'publish', 'pr-comment', 'sync', 'sources', 'import'] as const;
+export const COMMANDS = ['init', 'connect', 'open', 'status', 'watch', 'verify', 'context', 'check', 'evidence', 'diff', 'list', 'export', 'site', 'publish', 'pr-comment', 'sync', 'sources', 'import'] as const;
 export type Command = (typeof COMMANDS)[number] | 'help';
 
 export interface CliArgs {
@@ -68,7 +68,11 @@ Uso:
 
 Comandos:
   init [--check | --empty [--title <nome>]] [--json]                  Inicializa .arch a partir do repositório e documentos
-  connect [--cloud-url <url> --pair <code>] Abre o editor local ou conecta este computador à Cloud
+  connect [pasta] [--cloud-url <url>] [--pair <código>]
+                                            Conecta a pasta a um workspace da Cloud e mantém os dois sincronizados; abre o
+                                            navegador para autorizar (--pair: máquina sem navegador)
+  open [pasta]                              Abre o editor local, sem conta
+  status [pasta] [--json]                   Mostra o workspace conectado e se a sincronização está em dia
   watch                                   Acompanha mudanças do código e atualiza .arch
   verify [--json] [--strict]                Verifica código vinculado, fontes, diagramas e contexto; strict exige cobertura e revisão das divergências
   context [--out .arch/context] [--check]   Gera o contexto para agentes (.arch/context/)
@@ -92,7 +96,9 @@ Comandos:
   sync [--check] [--markdown] [--json]      Importa os arquivos das fontes (.arch/sources.json: Terraform, Kubernetes,
                                             OpenAPI, D2, Mermaid, LikeC4, Structurizr) e mescla no diagrama de destino,
                                             preservando ids, posições e anotações manuais; --check sai com 1 quando o
-                                            diagrama está desatualizado em relação às fontes (deriva)
+                                            diagrama está desatualizado em relação às fontes (deriva). Em projeto com
+                                            .arch/repository.json, analisa o código e, havendo provedor de IA configurado,
+                                            envia a ele os arquivos alterados ("ai": false nesse arquivo desliga)
   sources list [--json]                     Lista as fontes de sincronização
   sources add <id> --kind <tipo> --include <glob> [--include <glob>…] --diagram <slug> [--mode merge|replace]
                                             Liga arquivos do repositório a um diagrama (cria o diagrama se não existir;
@@ -165,7 +171,7 @@ export function parseArgs(argv: readonly string[]): CliArgs | { error: string } 
 
   if (args.empty && (args.command !== 'init' || args.check)) return { error: 'Use --empty apenas com init, sem --check.' };
 
-  if (['init','connect','watch'].includes(args.command) && args.refs.length) {
+  if (['init','connect','open','status','watch'].includes(args.command) && args.refs.length) {
     if(args.refs.length!==1 || args.dirExplicit)return {error:'Choose one repository folder, with a positional path or --dir.'};
     args.dir=args.refs[0]!;args.dirExplicit=true;args.refs=[];
   }

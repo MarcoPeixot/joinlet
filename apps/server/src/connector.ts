@@ -1,6 +1,6 @@
 import { serve, file } from 'bun';
 import { watch } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
 import { createRepositoryService, chooseRepositoryFolder } from './repositories';
@@ -9,12 +9,13 @@ import { createFsAdapter } from '@strukt/workspace/fs';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
-import { loadConnectorCredentials, saveConnectorCredentials, type ConnectorCredentials } from './connectorCredentials';
+import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
+import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
 
 interface Io { out(text: string): void; err(text: string): void }
-export async function connectLocal(options: { dir?: string; cloud?: string; pair?: string; io: Io }) {
-  const { settings, analyzer }=await localRepositoryAi();
-  if(options.cloud) return connectCloud(options.cloud,options.pair,options.dir??null,options.io);
+/** The local editor, no account (`joinlet open`). */
+export async function openEditor(options: { dir?: string; io: Io }) {
+  const { settings }=await localRepositoryAi();
   const directory=options.dir ?? await chooseRepositoryFolder();
   let root:string|null=null;
   const origins: string[] = [];
@@ -39,20 +40,36 @@ export async function connectLocal(options: { dir?: string; cloud?: string; pair
   }
   const editorUrl=`${origin}/app/${connection?'?connection='+encodeURIComponent(connection):''}`;
   options.io.out(`Joinlet editor: ${editorUrl}`);
-  const cmd=process.platform==='darwin'?'open':process.platform==='win32'?'explorer':'xdg-open';
-  void import('@strukt/workspace/repository-reader').then(({command})=>command(cmd,[editorUrl],process.cwd()));
+  openInBrowser(editorUrl);
   await new Promise<void>(done=>{const stop=()=>{server.stop(true);done();};process.once('SIGINT',stop);process.once('SIGTERM',stop);});
 }
 
-async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
+/** Keeps `directory` and one Cloud workspace in sync while the process runs (`joinlet connect`). */
+export async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
   const origin=new URL(cloud);
   if(origin.origin!==cloud.replace(/\/$/,'')|| (origin.protocol!=='https:' && !(process.env.NODE_ENV!=='production'&&origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))throw Error('Choose an HTTPS Joinlet origin.');
+  const claim=async(body:{code:string;verifier?:string}):Promise<ConnectorCredentials>=>{
+    const response=await fetch(`${origin.origin}/api/repository-connector/claim`,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok)throw Error('Pairing was refused or expired.'); return await response.json() as ConnectorCredentials;
+  };
+  // A saved connection the server no longer accepts is authorized again; being offline is not a reason to.
+  const revoked=async(saved:ConnectorCredentials)=>{
+    const response=await fetch(`${origin.origin}/api/repository-connector/poll`,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:`Bearer ${saved.token}`},body:'{}',signal:AbortSignal.timeout(15_000)}).catch(()=>null);
+    return response?.status===401||response?.status===403;
+  };
   let credentials:ConnectorCredentials;
-  if(pair){
-    const claim=await fetch(`${origin.origin}/api/repository-connector/claim`,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({code:pair})});
-    if(!claim.ok)throw Error('Pairing was refused or expired.'); credentials=await claim.json();
-  }else{
-    credentials=await loadConnectorCredentials(origin.origin,directory);
+  if(pair)credentials=await claim({code:pair});
+  else {
+    const saved=await loadConnectorCredentials(origin.origin,directory).catch(error=>{if(String(error).includes('several workspaces'))throw error;return null;});
+    if(saved&&!await revoked(saved))credentials=saved;
+    else {
+      if(!directory)throw Error('Rode joinlet connect na pasta do projeto, ou informe --dir <pasta>.');
+      // A server without the page answers anything but 400 to a request with no parameters: say so instead of waiting.
+      const page=await fetch(`${origin.origin}/connect`,{redirect:'manual',signal:AbortSignal.timeout(15_000)});
+      if(page.status!==400)throw Error(`${origin.origin} ainda não autoriza pelo navegador. Gere um código no painel do workspace e use --cloud-url ${origin.origin} --pair <código>.`);
+      const locale=repositoryLocale(Intl.DateTimeFormat().resolvedOptions().locale);
+      credentials=await claim(await authorizeInBrowser(origin.origin,{name:basename(directory),locale},io));
+    }
   }
   const saveCredentials=()=>saveConnectorCredentials(origin.origin,credentials);
   await saveCredentials();
@@ -65,7 +82,9 @@ async function connectCloud(cloud:string,pair:string|undefined,directory:string|
     if(!response.ok)throw Error(`Joinlet connector request failed (${response.status}).`);
     return response.json();
   };
-  const analyzer:RepositoryAnalyzer={analyze:input=>post('/api/repository-connector/analyze',input)};
+  const analyzer:RepositoryAnalyzer={overview:true,analyze:input=>post('/api/repository-connector/analyze',input)};
+  let state:ConnectorStatus={seenAt:0},reporting:Promise<void>=Promise.resolve();
+  const report=(patch:Partial<ConnectorStatus>)=>{reporting=reporting.then(()=>{state={...state,...patch};return saveConnectorStatus(origin.origin,credentials.id,state);}).catch(()=>{});return reporting;};
   const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
   let uploading:Promise<void>=Promise.resolve();
   const upload=(ack?:string)=>{
@@ -78,6 +97,7 @@ async function connectCloud(cloud:string,pair:string|undefined,directory:string|
       if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
       await post('/api/repository-connector/update',{status:lastStatus,files,ack});
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
+      await report({seenAt:Date.now(),phase:lastStatus.phase,pending:lastStatus.pending,proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
     return uploading;
   };
@@ -93,12 +113,14 @@ async function connectCloud(cloud:string,pair:string|undefined,directory:string|
     archStop=()=>{watcher.close();clearTimeout(timer);};
   };
   if(directory)await select(directory);
-  io.out(`Joinlet connector paired with ${origin.origin}. Keep this process running.`);
+  io.out(`Joinlet conectado a ${credentials.workspaceName?`"${credentials.workspaceName}" em `:''}${origin.origin}. Deixe este processo rodando; "joinlet status" mostra o andamento.`);
+  await report({seenAt:Date.now()});
   const stop=()=>{stopped=true;clearTimeout(uploadTimer);service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{
     while(!stopped){
       try{
         const result=await post('/api/repository-connector/poll',{}) as {analysisIdentity?:string;commands:Array<{id:string;type:string;proposal?:string;action?:string;path?:string;options?:{prefix?:string;offset?:number;limit?:number};start?:number;count?:number;revision?:string;changes?:{path:string;text:string|null;expected:string|null}[]}>};
+        if(Date.now()-state.seenAt>10_000||state.error)await report({seenAt:Date.now(),error:undefined});
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
         for(const command of result.commands){
           if(['source_context','source_revision','source_list','source_page'].includes(command.type)){
@@ -115,8 +137,8 @@ async function connectCloud(cloud:string,pair:string|undefined,directory:string|
           if(current&&lastStatus)await upload(command.id);
           else await post('/api/repository-connector/update',{status:lastStatus??{phase:'folder'},ack:command.id});
         }
-      }catch(error){io.err(String(error));}
+      }catch(error){io.err(String(error));await report({error:String(error)});}
       if(!stopped)await new Promise<void>(done=>setTimeout(done,1000));
     }
-  }finally{stop();}
+  }finally{stop();await report({seenAt:0});}
 }

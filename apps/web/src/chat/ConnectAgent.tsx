@@ -21,6 +21,11 @@ export function agentSetup(url: string) {
   };
 }
 
+/** What to tell the agent once it is connected: the automatic diagram is a sketch, and this is how to turn it into the real architecture. */
+export function agentPrompt(): string {
+  return uiText("Use o Joinlet (MCP) para melhorar este workspace, gerado automaticamente a partir do código:\n1. Leia get_architecture, list_diagrams e os documentos, e confira o código real do repositório.\n2. Reorganize o diagrama de visão geral: agrupe por responsabilidade (interface, API, serviços, dados, infraestrutura), use nomes claros, rotule as conexões e remova o ruído.\n3. Crie os diagramas que faltam (contexto, containers, fluxos principais, dados) e ligue cada elemento ao código com add_evidence.\n4. Reescreva os documentos com write_doc: visão geral, módulos, decisões e como rodar.\n5. Salve uma versão com save_version e me diga o que não conseguiu ler.");
+}
+
 export function ConnectAgentDialog({ url, open, onClose }: { url: string; open: boolean; onClose: () => void }) {
   const setup = agentSetup(url);
   const row = (name: string, command: string) => (
@@ -46,7 +51,7 @@ export function ConnectAgentDialog({ url, open, onClose }: { url: string; open: 
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-caption font-medium text-ink">{uiText("Depois, peça ao agente")}</span>
-          <CopyCode text={uiText("Use o Joinlet para ler a arquitetura e organizar o diagrama aberto.")} label={uiText("Copiar pedido")} />
+          <CopyCode text={agentPrompt()} label={uiText("Copiar pedido")} />
         </div>
       </div>
     </Modal>

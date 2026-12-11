@@ -1,5 +1,6 @@
 import { mkdir, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import { cloudOrigin, projectRoot } from './connection';
 import { watch } from 'node:fs';
 import { RepositoryEngine } from '@strukt/workspace/repository';
 import { inspectGit, localReader, sourcePath } from '@strukt/workspace/repository-reader';
@@ -8,11 +9,23 @@ import { repositoryLocale } from '@strukt/workspace/repository-contracts';
 import { syncAgentInstructions } from '@strukt/workspace/repository-agents';
 import type { CliArgs } from '../args';
 import type { CliIo } from '../io';
+import { AI_NOTICE } from './sync';
 
 export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
+  if (args.command === 'open') {
+    const { openEditor } = await import('../../../server/src/connector');
+    await openEditor({ dir: args.dirExplicit ? resolve(args.dir) : await projectRoot(args.dir) ?? undefined, io });
+    return 0;
+  }
   if (args.command === 'connect') {
-    const { connectLocal } = await import('../../../server/src/connector');
-    await connectLocal({ dir: args.dirExplicit ? resolve(args.dir) : undefined, cloud: args.cloudUrl, pair: args.pair, io });
+    const { connectCloud } = await import('../../../server/src/connector');
+    // With a pairing code and no folder, the saved folder (or the picker) still applies.
+    const dir = args.dirExplicit ? resolve(args.dir) : args.pair ? null : await projectRoot(args.dir);
+    if (!dir && !args.pair) {
+      io.err('Rode joinlet connect na pasta do projeto (com Git ou .arch), ou informe --dir <pasta>.');
+      return 2;
+    }
+    await connectCloud(await cloudOrigin(args.cloudUrl, dir), args.pair, dir, io);
     return 0;
   }
   const reader = await localReader(args.dir, { incremental: args.command === 'watch' }), arch = join(reader.root, '.arch');
@@ -20,6 +33,7 @@ export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
   const { localRepositoryAi } = await import('../../../server/src/localRepositoryAi');
   const { analyzer } = await localRepositoryAi();
   const adapter=createFsAdapter(arch);if(!args.check)await adapter.recover();
+  if (analyzer && !args.check) io.err(AI_NOTICE);
   const engine = new RepositoryEngine(reader, adapter, analyzer);
   const once = async () => {
     const instructions=args.check?{changed:[],conflicts:[]}:await syncAgentInstructions(reader.root);
@@ -29,6 +43,7 @@ export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
     else {
       io.out(`Joinlet: ${result.status.phase}; ${result.status.metrics.files} files; ${result.status.metrics.reads} read; ${result.changed.length} architecture files changed.`);
       for (const pending of result.status.pending) io.out(pending);
+      if (result.status.proposals.length) io.out(`${result.status.proposals.length} proposta(s) para revisar: abra "joinlet open" (painel de repositório).`);
     }
     return args.check && (result.changed.length || result.status.pending.length || result.status.proposals.length) ? 1 : 0;
   };

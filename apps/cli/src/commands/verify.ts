@@ -24,7 +24,7 @@ export async function runVerify(args: CliArgs, io: CliIo): Promise<number> {
   const coverage = sync.sources.length || validation.anchored ? 'partial' : 'none';
   const review = handoff.diagrams.filter(d => d.reviewRequired).map(d => d.diagram);
   const errors = [
-    ...(repository?.changed.length ? ['Repository architecture synchronization is pending. Run joinlet sync.'] : []),
+    ...(repository?.changed.length ? ['Repository architecture synchronization is pending. Run joinlet sync (with an AI provider configured, it sends changed source files to it).'] : []),
     ...(args.strict && repository?.reviewRequired ? ['Repository code and desired architecture differ; implementation review is required.'] : []),
     ...(args.strict && repository?.status.proposals.length ? ['Repository proposals require explicit review.'] : []),
     ...(args.strict && repository?.status.pending.length ? repository.status.pending : []),

@@ -8,6 +8,7 @@ import { printDiagramJson } from '@strukt/json';
 import { newWorkspace, workspaceFiles } from '../workspace';
 import { applyOps, emptyModel } from '@strukt/core';
 
+const nodeById=(nodes:{id:string;children?:unknown[]}[],id:string):any=>{for(const n of nodes){if(n.id===id)return n;const found=nodeById((n.children??[]) as typeof nodes,id);if(found)return found;}};
 function monorepo(){
  const files=new Map<string,string>([['package.json','{"name":"monorepo","workspaces":["apps/*","packages/*"]}'],['apps/web/README.md','# Extension\n\nAn extension only.\n'],['README.md','# Whole project\n\n![Badge](badge.svg)\n\nThe whole project.\n\nProject context.\n']]);
  for(const path of ['apps/web','apps/api','apps/worker','packages/domain','packages/storage','packages/protocol','packages/layout','packages/workspace']){
@@ -47,7 +48,7 @@ it('restores per-view positions and preserves human labels, notes and independen
  const library=Object.values(snapshot.model.elements).find(e=>e.label==='library-0')!.id;
  const positions=JSON.parse(detailed.files['diagrams/repository.layout.json']!);positions.nodes[web].x=9000;positions.nodes[library].y=7000;
  await adapter.write('diagrams/repository.layout.json',JSON.stringify(positions));
- const model=JSON.parse(detailed.files['diagrams/repository.strukt.json']!);model.nodes.find((n:{id:string})=>n.id===web).label='Storefront';model.nodes.find((n:{id:string})=>n.id===web).description='Human note';
+ const model=JSON.parse(detailed.files['diagrams/repository.strukt.json']!);nodeById(model.nodes,web).label='Storefront';nodeById(model.nodes,web).description='Human note';
  await adapter.write('diagrams/repository.strukt.json',JSON.stringify(model));
  await adapter.write('repository.json',JSON.stringify({...DEFAULT_REPOSITORY_CONFIG,view:'modules'}));
  const compact=await engine.run();expect(compact.data.diagrams.repository!.model.elements[web]).toMatchObject({label:'Storefront',description:'Human note'});

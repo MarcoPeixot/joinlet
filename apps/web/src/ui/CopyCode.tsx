@@ -5,7 +5,8 @@ import { Button } from './Button';
 import { showToast } from './uiStore';
 
 /** Selectable text and an explicit copy action, including browsers without Clipboard API access. */
-export function CopyCode({ text, label }: { text: string; label: string }) {
+/** `prose`: a sentence-like text (wraps at words, scrolls when long) instead of a one-line command. */
+export function CopyCode({ text, label, prose }: { text: string; label: string; prose?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -24,6 +25,6 @@ export function CopyCode({ text, label }: { text: string; label: string }) {
   };
   return <div className="flex min-w-0 flex-col gap-1 rounded-control bg-panel-2 p-2">
     <div className="flex justify-end"><Button size="sm" variant="ghost" aria-label={label} icon={copied ? <Check size={14}/> : <Copy size={14}/>} onClick={() => void copy()}>{copied ? uiText('Copiado.') : uiText('Copiar')}</Button></div>
-    <pre className="m-0 min-w-0 whitespace-pre-wrap break-all font-mono text-caption" style={{userSelect:'text',WebkitUserSelect:'text'}} onPointerDown={event=>event.stopPropagation()}><code>{text}</code></pre>
+    <pre className={`m-0 min-w-0 whitespace-pre-wrap text-caption ${prose ? 'max-h-28 overflow-y-auto break-words font-sans' : 'break-all font-mono'}`} style={{userSelect:'text',WebkitUserSelect:'text'}} onPointerDown={event=>event.stopPropagation()}><code>{text}</code></pre>
   </div>;
 }

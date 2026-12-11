@@ -17,7 +17,7 @@ export async function chooseRepositoryFolder(): Promise<string | null> {
     : ['zenity', ['--file-selection', '--directory', '--title=Joinlet']] as const;
   const result = await command(cmd, [...args], process.cwd(), 120_000);
   if (result.code && /cancel|canceled|-128/i.test(result.stderr)) return null;
-  if (result.code) throw Error('Native folder picker is unavailable. Enter the folder path or run joinlet connect --dir <folder>.');
+  if (result.code) throw Error('Native folder picker is unavailable. Enter the folder path or run joinlet open <folder>.');
   return result.stdout.trim() || null;
 }
 interface Connection { root: string; locale?: RepositoryLocale; engine: RepositoryEngine; job: RepositoryJob; timer?: ReturnType<typeof setTimeout>; stop?: () => void; listeners: Set<(job: RepositoryJob) => void>; running: boolean; again: boolean; abort?: AbortController; gitAt?: number; architecture?:Record<string,string> }

@@ -389,7 +389,7 @@
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
 - `edge:repo_8c5967fd8486f3→repo_d4ff4b28356bed`: `scripts/check-repository-parsers.ts#L2` — trecho esperado: `'../packages/workspace/src/repository/syntax.ts'`
 - `edge:repo_bde7b76204809a→repo_41ba823706ed42`: `apps/cli/src/commands/importCloud.ts#L8` — trecho esperado: `'@strukt/layout'`
-- `edge:repo_bde7b76204809a→repo_484fb1e9cea553`: `apps/cli/src/commands/repository.ts#L14` — trecho esperado: `import('../../../server/src/connector')`
+- `edge:repo_bde7b76204809a→repo_484fb1e9cea553`: `apps/cli/src/commands/connection.ts#L4` — trecho esperado: `'../../../server/src/connectorCredentials'`
 - `edge:repo_bde7b76204809a→repo_5c1ab4b7e80ad1`: `apps/cli/src/cloudCollect.ts#L2` — trecho esperado: `'@strukt/dsl/import'`
 - `edge:repo_bde7b76204809a→repo_71391bfad4e6b4`: `apps/cli/src/cloudAllowlist.test.ts#L3` — trecho esperado: `'@strukt/git'`
 - `edge:repo_bde7b76204809a→repo_d4ff4b28356bed`: `apps/cli/src/cloudDrift.ts#L5` — trecho esperado: `'@strukt/workspace/fs'`
@@ -564,19 +564,19 @@
 - `repo_bde7b76204809a`: `apps/cli/src/cloudDrift.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_bde7b76204809a`: `apps/cli/src/cloudTesting.ts#L1` — trecho esperado: `import { awsOutputs, azureListingJson, gcpListingJson } from '@strukt/dsl/cloud-fixtures';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/check.ts#L1` — trecho esperado: `import { SOURCES_PATH, diagramPath, openConcerns, parseSources, validateSourceTargets } from '@strukt/workspace';`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L1` — trecho esperado: `import { access, realpath } from 'node:fs/promises';`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L2` — trecho esperado: `'node:path'`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L3` — trecho esperado: `'node:os'`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/context.ts#L1` — trecho esperado: `import { relative, resolve, sep } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/diff.ts#L1` — trecho esperado: `import { dirname, join, resolve } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/evidence.ts#L1` — trecho esperado: `import { EVIDENCE_PATH, printEvidence } from '@strukt/workspace';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/export.ts#L1` — trecho esperado: `import { basename, dirname, join, resolve } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L1` — trecho esperado: `import { readFile, stat } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L2` — trecho esperado: `'node:path'`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/init.ts#L1` — trecho esperado: `import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/list.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/pr-comment.ts#L1` — trecho esperado: `import { prComment } from '@strukt/git';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/publish.ts#L1` — trecho esperado: `import { readFile } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/repository.ts#L1` — trecho esperado: `import { mkdir, stat } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/site.ts#L1` — trecho esperado: `import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/sources.ts#L1` — trecho esperado: `import { addItem, slugify } from '@strukt/workspace';`
 - `repo_d4ff4b28356bed`: `packages/workspace/package.json#L2` — trecho esperado: `"name": "@strukt/workspace",`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/accessContext.ts#L1` — trecho esperado: `import { AsyncLocalStorage } from 'node:async_hooks';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/agentHarness.ts#L1` — trecho esperado: `const START = '\<!-- joinlet:knowledge-harness:start --\>';`

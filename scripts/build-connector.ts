@@ -13,7 +13,7 @@ for(const target of targets){
  await rm(join(directory,'web'),{recursive:true,force:true});
  await cp('apps/web/dist',join(directory,'web'),{recursive:true});
  for(const file of ['LICENSE','THIRD_PARTY_NOTICES.md','TRADEMARKS.md','SOURCE.md'])await cp(file,join(directory,file));
- await writeFile(join(directory,'README.txt'),'Joinlet connector\n\nAdd this directory to PATH, then run:\n  joinlet connect\n\nFor an authenticated Cloud workspace, use the pairing command shown in the repository panel. Keep the connector running. Credentials and caches are stored outside Git. The web and parsers directories and elk-worker.js must remain next to the executable.\n\nSource: https://github.com/MarcoPeixot/joinlet\nLicense: AGPL-3.0-only\n');
+ await writeFile(join(directory,'README.txt'),'Joinlet connector\n\nAdd this directory to PATH, then, inside your project folder, run:\n  joinlet connect   (Cloud workspace; authorize in the browser and keep it running)\n  joinlet status\n  joinlet open      (local editor, no account)\n\n Credentials and caches are stored outside Git. The web and parsers directories and elk-worker.js must remain next to the executable.\n\nSource: https://github.com/MarcoPeixot/joinlet\nLicense: AGPL-3.0-only\n');
  const archive=directory+'.tar.gz';
  const pack=Bun.spawn(['tar','-czf',archive,'-C',dirname(directory),basename(directory)],{stdout:'inherit',stderr:'inherit'});if(await pack.exited!==0)throw Error('Could not package connector.');
  const checksum=new Bun.CryptoHasher('sha256').update(await readFile(archive)).digest('hex');
