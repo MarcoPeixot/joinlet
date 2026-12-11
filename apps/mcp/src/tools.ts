@@ -6,7 +6,7 @@ import { CLOUD_COMPONENT_PRESETS } from '@strukt/core/cloud';
 import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
 import { autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
-import { checkProposal, planSnapshot } from '@strukt/ops';
+import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
 import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
 import { readRepositoryFile } from '@strukt/workspace/health';
@@ -248,6 +248,8 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       await refresh(ws);
       const { manifest } = ws.data;
       const lines = [`Workspace "${manifest.name}" (${ws.archDir})`, '', 'Diagramas:'];
+      // The Cloud token is bound to the workspace chosen at consent: say how to reach another one.
+      if (ws.archDir === 'Joinlet Cloud') lines.splice(1, 0, 'Este acesso vale só para este workspace. Para usar outro, refaça a autorização do Joinlet no seu cliente MCP e escolha-o.');
       if (!manifest.diagrams.length) lines.push('  (nenhum)');
       for (const { slug, title } of manifest.diagrams) {
         const model = own(ws.data.diagrams, slug)?.model;
@@ -482,7 +484,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
         title: z.string().min(1).max(LIMITS.title).describe('Título do diagrama (vira o slug do arquivo).'),
         template: z.string().max(200).optional().describe('Id retornado por list_templates, incluindo templates próprios.'),
         json: z.string().max(LIMITS.json).optional().describe('O diagrama inteiro em JSON canônico.'),
-        ops: z.array(z.unknown()).max(LIMITS.ops).optional().describe('Operações (add_node, connect, …) para montar o diagrama.'),
+        ops: z.array(z.unknown()).max(LIMITS.ops).optional().describe(`Operações para montar o diagrama; cada item é {op, ...campos} (* obrigatório): ${opSignatures()}`),
         summary: z.string().max(LIMITS.message).optional().describe('Uma frase explicando o diagrama.'),
         composition: z.object({ entry: z.array(z.string()).optional(), shared: z.array(z.string()).optional() }).optional().describe('Composição de arquitetura com cards; entry/shared são ids de topo e definem camadas visuais.'),
       },
@@ -538,7 +540,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
         'Aplica um lote de operações ao diagrama (mesmo schema da IA: add_node, add_group, connect, insert_between, update, update_edge, rename, move_to_group, remove, remove_edge, set_style). O lote é atômico; um erro não altera nada.',
       inputSchema: {
         diagram: z.string().describe('Slug do diagrama a editar.'),
-        ops: z.array(z.unknown()).min(1).max(LIMITS.ops).describe('Operações, aplicadas em ordem e de forma atômica.'),
+        ops: z.array(z.unknown()).min(1).max(LIMITS.ops).describe(`Operações, aplicadas em ordem e de forma atômica; cada item é {op, ...campos} (* obrigatório): ${opSignatures()}`),
         summary: z.string().min(1).max(LIMITS.message).describe('Uma ou duas frases em pt-BR explicando a mudança.'),
       },
     },

@@ -22,12 +22,13 @@ import { writeBatch } from './transaction';
 import { dependencyDocumentation, developmentSource, repositoryPresentation, repositoryReadme } from './presentation';
 import { repositoryLayout, type RepositoryLayouts } from './layout';
 import { detectRepositoryTechnologies, repositoryTechnology, technologyDocumentation } from './technologies';
+import { OVERVIEW_VERSION, overviewFiles, overviewProposal } from './overview';
 import {projectRepositoryDocuments,moduleReadme,connectRepositoryKnowledge,organizeRepositoryItems} from './knowledge';
 import type {RepositoryKnowledge} from './knowledge';
 
 interface CachedFile { revision: string; hash: string; text: string | null }
 interface TechnologyChoice { id:string; refs:SourceRef[] }
-interface ManagedState extends RepositoryLayouts { knowledge?:RepositoryKnowledge; technologyChoices?:Record<string,TechnologyChoice>; presentation?: { diagramTitle: string; documentTitle: string; view?:'modules'|'dependencies' }; proposals?:RepositoryProposal[]; analysisFiles?:Record<string,string>; analysisIdentity?:string; analysisFingerprint?: string; labels?: Record<string,{source:string;analysis:string;refs?:SourceRef[]}>; extractionVersion?:string; version: 1; diagram: string; base: unknown; document: { slug: string; text: string }; evidence: EvidenceIndex }
+interface ManagedState extends RepositoryLayouts { structure?:'v2'; overview?:string; knowledge?:RepositoryKnowledge; technologyChoices?:Record<string,TechnologyChoice>; presentation?: { diagramTitle: string; documentTitle: string; view?:'modules'|'dependencies' }; proposals?:RepositoryProposal[]; analysisFiles?:Record<string,string>; analysisIdentity?:string; analysisFingerprint?: string; labels?: Record<string,{source:string;analysis:string;refs?:SourceRef[]}>; extractionVersion?:string; version: 1; diagram: string; base: unknown; document: { slug: string; text: string }; evidence: EvidenceIndex }
 export interface RepositoryResult { status: RepositoryStatus; files: Record<string, string>; data: WorkspaceData; changed: string[] }
 const DOC = /(?:^|\/)(?:README(?:\.[^/]*)?|[^/]+\.(?:md|markdown|mdx))$/i;
 const INPUT = /(?:\.(?:json|ya?ml|tf|d2|mmd|mermaid|c4|likec4|dsl|toml|xml|mod|gradle)|(?:^|\/)Dockerfile)$/i;
@@ -104,17 +105,19 @@ export class RepositoryEngine {
     const currentPaths = new Set(entries.map(e => e.path));
     for (const path of this.cache.keys()) if (!currentPaths.has(path)) this.cache.delete(path);
     status.phase = 'architecture'; emit();
-    const facts = await extractRepositoryFacts(texts);
+    const oldState = beforeFiles.get(REPOSITORY_STATE) ? JSON.parse(beforeFiles.get(REPOSITORY_STATE)!) as ManagedState : null;
+    // Finer module boundaries apply to new connections only: a workspace analyzed before keeps the ids its diagrams already use.
+    const refined = !oldState || oldState.structure === 'v2';
+    const facts = await extractRepositoryFacts(texts, refined);
     if(!facts.length)for(const[path,text]of texts){
       const tech=/\.tf$/.test(path)?'Terraform':/^[\s{]*["']?openapi["']?\s*:/m.test(text)?'OpenAPI':/^apiVersion:\s*\S+/m.test(text)&&/^kind:\s*\S+/m.test(text)?'Kubernetes':undefined;
       if(tech&&!facts.some(f=>f.tech===tech)){const ref=refAt(path,text,text.split(/\r?\n/).find(l=>l.trim())??''),id=tech.toLowerCase();facts.push({id:idOf('infrastructure:'+tech),label:tech,tech,primaryTechnology:id,technologies:[{id,refs:[ref]}],refs:[ref],dependencies:[]});}
     }
-    const oldState = beforeFiles.get(REPOSITORY_STATE) ? JSON.parse(beforeFiles.get(REPOSITORY_STATE)!) as ManagedState : null;
     status.proposals=(oldState?.proposals??[]).filter(p=>p.refs.every(ref=>texts.get(ref.path)?.split(/\r?\n/)[ref.line-1]?.includes(ref.contains)));
     const plainLabels = new Map(facts.map(f => [f.id,f.label]));
     const fingerprint = digest(stableStringify([...texts].filter(([path])=>!developmentSource(path)).map(([path,text]) => [path,digest(text)])));
     const analysisIdentity=options.check?(oldState?.analysisIdentity??EXTRACTION_VERSION):(analyzer?.identity??'configured')+':'+EXTRACTION_VERSION;
-    const {moduleFor}=repositoryOwnership(texts);
+    const {moduleFor}=repositoryOwnership(texts,refined);
     const validRef=(ref:SourceRef)=>!!ref&&typeof ref.path==='string'&&Number.isInteger(ref.line)&&ref.line>0&&typeof ref.contains==='string'&&ref.contains.trim().length>0&&!!texts.get(ref.path)?.split(/\r?\n/)[ref.line-1]?.includes(ref.contains);
     const ownsRefs=(fact:RepositoryFact,refs:SourceRef[])=>refs.length>0&&refs.every(ref=>validRef(ref)&&(fact.path!==undefined?moduleFor(ref.path)===fact.path:fact.refs.some(r=>r.path===ref.path&&r.line===ref.line&&r.contains.includes(ref.contains))));
     const labelRefs:Record<string,SourceRef[]>={};
@@ -126,6 +129,7 @@ export class RepositoryEngine {
     for(const fact of facts){const label=oldState?.labels?.[fact.id];if(label&&label.source===fact.label&&label.analysis!==label.source){if(label.refs&&ownsRefs(fact,label.refs)){fact.label=label.analysis;labelRefs[fact.id]=label.refs;}else status.proposals.push({id:digest('legacy-label:'+fact.id+label.analysis).slice(0,16),summary:label.analysis,refs:fact.refs,ops:[],reason:'Generated description has no verified module evidence; review required.'});}}
     if (config.ai && !options.check && !analyzer && selected.some(e => CODE.test(e.path)&&!developmentSource(e.path)) && oldState?.analysisFingerprint !== fingerprint) status.pending.push('AI provider is not configured; semantic code analysis is pending.');
     if(config.ai&&options.check&&oldState?.analysisFingerprint!==fingerprint)status.pending.push('Code analysis is pending; synchronize the repository to run the configured AI provider.');
+    let overviewDone=oldState?.overview===OVERVIEW_VERSION;
     if (config.ai && analyzer && !options.check) {
       let batch: { path: string; text: string }[] = [], size = 0, analysisPaused=false;
       const analyze = async () => {
@@ -137,7 +141,7 @@ export class RepositoryEngine {
           status.metrics.aiCalls++; try { analysis = await analyzer!.analyze({ files: batch, facts, revision, signal: options.signal }); } catch (error) { options.signal?.throwIfAborted(); aiComplete=false; analysisPaused=true; status.pending.push(error instanceof RepositoryProviderNotConfigured ? error.message : 'AI analysis is paused: provider unavailable, credits exhausted or request limit reached.'); return; }
           this.analyses.set(key, analysis);
         }
-        status.proposals=status.proposals.filter(proposal=>!proposal.refs.some(ref=>batch.some(file=>file.path===ref.path)));
+        status.proposals=status.proposals.filter(proposal=>proposal.diagram||!proposal.refs.some(ref=>batch.some(file=>file.path===ref.path)));
         for(const file of batch)analysisFiles[file.path]=digest(file.text);
         // Existing facts can receive grounded descriptive labels. New semantic claims require review.
         for (const fact of analysis.facts ?? []) {
@@ -164,9 +168,22 @@ export class RepositoryEngine {
         batch.push({ path, text }); size += text.length;
       }
       await analyze();
+      // Once per project: the system as a design, proposed beside the module map. A dismissed proposal is not made again.
+      if(analyzer.overview&&!analysisPaused&&!overviewDone&&[...texts.keys()].some(path=>CODE.test(path)&&!developmentSource(path))){
+        if(status.metrics.aiCalls>=config.maxAiCalls)status.pending.push('AI analysis budget reached.');
+        else {
+          status.metrics.aiCalls++;emit();
+          try{
+            const answer=await analyzer.analyze({task:'overview',files:overviewFiles(texts,facts),facts:[],revision,signal:options.signal});
+            const proposal=overviewProposal(answer.overview,texts,data.manifest.name,config.locale);
+            if(proposal)status.proposals.push(proposal);
+            overviewDone=true;
+          }catch{options.signal?.throwIfAborted();status.pending.push('AI analysis is paused: provider unavailable, credits exhausted or request limit reached.');}
+        }
+      }
     }
     const projected=projectRepositoryDocuments(texts,data,oldState?.knowledge,portuguese);data=projected.data;status.pending.push(...projected.pending);
-    const view=repositoryPresentation(facts,config,plainLabels),model={model:view.model};
+    const view=repositoryPresentation(facts,config,plainLabels,refined),model={model:view.model};
     for(const fact of view.modules){const slug=moduleReadme(fact,projected.documents),element=view.model.elements[fact.id];if(slug&&element)element.link='doc:'+slug;}
     let previous: ManagedState | null = null;
     if (beforeFiles.get(REPOSITORY_STATE)) {
@@ -220,7 +237,7 @@ export class RepositoryEngine {
     else if (data.docs[docSlug] !== documentText) status.pending.push('Repository architecture document was edited manually; generated update requires review.');
     data.manifest.docs = data.manifest.docs.map(d => d.slug === docSlug && d.title === (previous?.presentation?.documentTitle ?? 'Repository architecture') ? { ...d, title: presentation.documentTitle } : d);
     status.proposals=[...new Map(status.proposals.map(proposal=>[proposal.id,{...proposal,revision}])).values()];
-    const state: ManagedState = { extractionVersion:EXTRACTION_VERSION,technologyChoices,presentation:{...presentation,view:view.mode},layouts:placement.layouts,generatedLayouts:placement.generatedLayouts, proposals:status.proposals, ...(analyzer&&!options.check?{analysisIdentity,analysisFiles}:oldState?.analysisIdentity?{analysisIdentity:oldState.analysisIdentity,analysisFiles:oldState.analysisFiles}:{}), ...(aiComplete ? {analysisFingerprint:fingerprint} : oldState?.analysisFingerprint ? {analysisFingerprint:oldState.analysisFingerprint} : {}), labels:Object.fromEntries(facts.map(f=>[f.id,{source:plainLabels.get(f.id)!,analysis:f.label,...(labelRefs[f.id]?{refs:labelRefs[f.id]}:{})}])), version: 1, diagram: config.diagram, base: JSON.parse(printDiagramJson(model.model)), document: { slug: docSlug, text: documentText }, evidence };
+    const state: ManagedState = { ...(refined?{structure:'v2' as const}:{}), ...(overviewDone?{overview:OVERVIEW_VERSION}:{}), extractionVersion:EXTRACTION_VERSION,technologyChoices,presentation:{...presentation,view:view.mode},layouts:placement.layouts,generatedLayouts:placement.generatedLayouts, proposals:status.proposals, ...(analyzer&&!options.check?{analysisIdentity,analysisFiles}:oldState?.analysisIdentity?{analysisIdentity:oldState.analysisIdentity,analysisFiles:oldState.analysisFiles}:{}), ...(aiComplete ? {analysisFingerprint:fingerprint} : oldState?.analysisFingerprint ? {analysisFingerprint:oldState.analysisFingerprint} : {}), labels:Object.fromEntries(facts.map(f=>[f.id,{source:plainLabels.get(f.id)!,analysis:f.label,...(labelRefs[f.id]?{refs:labelRefs[f.id]}:{})}])), version: 1, diagram: config.diagram, base: JSON.parse(printDiagramJson(model.model)), document: { slug: docSlug, text: documentText }, evidence };
     const imported = await synchronizeDiscoveredSources(texts, data, beforeFiles);
     data = imported.data; status.pending.push(...imported.pending);
     const generated=[...new Set([config.diagram,...parseSources(imported.files['sources.json']??null).sources.map(source=>source.diagram)])];
@@ -248,3 +265,4 @@ export class RepositoryEngine {
 }
 
 export { inspectRepository } from './inspect';
+export { repositoryLayout } from './layout';

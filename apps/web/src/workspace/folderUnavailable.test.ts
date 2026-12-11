@@ -25,7 +25,7 @@ describe('folderUnavailable: the folder message matches where the app runs', () 
   });
 
   it('keeps the connector instructions for a local install', () => {
-    expect(folderUnavailable(none)).toEqual({ message: 'Execute joinlet connect no computador para escolher uma pasta.', signIn: false });
+    expect(folderUnavailable(none)).toEqual({ message: 'Execute joinlet open no computador para escolher uma pasta.', signIn: false });
   });
 
   it('has an English translation for every message', () => {

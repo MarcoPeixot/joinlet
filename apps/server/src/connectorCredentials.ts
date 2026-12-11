@@ -4,9 +4,12 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { digest } from '@strukt/workspace/repository-reader';
 
-export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string }
+export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string;workspaceName?:string }
+/** What `joinlet status` reads: written by the running connector, holds no secrets. */
+export interface ConnectorStatus { seenAt:number;syncedAt?:number;phase?:string;pending?:string[];proposals?:number;error?:string }
+const connectorsDirectory=()=>join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'connectors');
 const paths=(origin:string)=>{
-  const directory=join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'connectors');
+  const directory=connectorsDirectory();
   const prefix=digest(origin).slice(0,16);
   return {directory,prefix,current:join(directory,prefix+'.json'),saved:(id:string)=>join(directory,`${prefix}-${digest(id).slice(0,16)}.json`)};
 };
@@ -37,4 +40,24 @@ export async function loadConnectorCredentials(origin:string,root?:string|null):
   if(matches.size>1)throw Error('This folder is paired with several workspaces. Use a new pairing code from the workspace you want to open.');
   if(current&&!current.root)return current;
   throw Error('This folder is not paired with Joinlet. Use the pairing command from its workspace.');
+}
+
+/** Origins this folder was already connected to. */
+export async function connectorOrigins(root:string):Promise<string[]> {
+  const directory=connectorsDirectory(),found=new Set<string>();
+  for(const name of await readdir(directory).catch(()=>[] as string[])) {
+    if(!name.endsWith('.json'))continue;
+    try{const value=JSON.parse(await readFile(join(directory,name),'utf8'));if(typeof value.origin==='string'&&typeof value.root==='string'&&resolve(value.root)===resolve(root))found.add(value.origin);}catch{/* unreadable files are not connections */}
+  }
+  return [...found].sort();
+}
+const statusPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.status`);};
+export async function saveConnectorStatus(origin:string,id:string,status:ConnectorStatus) {
+  await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});
+  const path=statusPath(origin,id),pending=path+'.'+randomUUID()+'.tmp';
+  try {await writeFile(pending,JSON.stringify(status),{mode:0o600});await rename(pending,path);}
+  finally {await rm(pending,{force:true});}
+}
+export async function readConnectorStatus(origin:string,id:string):Promise<ConnectorStatus|null> {
+  try{const value=JSON.parse(await readFile(statusPath(origin,id),'utf8'));return typeof value.seenAt==='number'?value:null;}catch{return null;}
 }

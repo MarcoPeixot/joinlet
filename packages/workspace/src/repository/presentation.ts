@@ -1,25 +1,43 @@
 import { createHash } from 'node:crypto';
+import { builtinModules } from 'node:module';
 import { parseDiagramJson } from '@strukt/json';
 import type { RepositoryConfig, RepositoryFact } from './contracts';
 import { repositoryTechnology, technologySummary } from './technologies';
 const production=(d:RepositoryFact['dependencies'][number])=>d.scope!=='development'&&d.usage!=='type'&&d.usage!=='unknown';
 
 export { developmentSource } from './sourceKinds';
-const groupId=(path:string)=>'repo_group_'+createHash('sha256').update(path).digest('hex').slice(0,14);
-const groups:Record<string,[string,string]>={apps:['Aplicações','Applications'],packages:['Pacotes compartilhados','Shared packages'],services:['Serviços','Services'],src:['Código','Source'],tools:['Ferramentas','Tools']};
 
-export function repositoryPresentation(facts:RepositoryFact[],config:RepositoryConfig,sourceLabels:Map<string,string>) {
+const NODE=new Set(builtinModules);
+const PYTHON=new Set('abc argparse asyncio base64 collections contextlib copy csv dataclasses datetime decimal enum functools glob hashlib heapq hmac http importlib inspect io itertools json logging math multiprocessing os pathlib pickle platform queue random re secrets shutil signal socket sqlite3 string struct subprocess sys tempfile textwrap threading time traceback typing unittest urllib uuid warnings weakref xml zipfile'.split(' '));
+const RUBY=new Set('base64 csv date digest erb fileutils json logger net/http optparse pathname securerandom set socket stringio time uri yaml'.split(' '));
+/** Language batteries say nothing about how a system is put together; they stay in the document, not on the map. */
+export function standardLibrary(fact:RepositoryFact):boolean {
+  if(fact.kind!=='dependency')return false;
+  const path=fact.refs[0]?.path??'',name=fact.label;
+  if(/\.go$/.test(path))return !name.split('/')[0]!.includes('.');
+  if(/\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/.test(path))return NODE.has(name);
+  if(/\.py$/.test(path))return PYTHON.has(name);
+  if(/\.rb$/.test(path))return RUBY.has(name);
+  return false;
+}
+const groupId=(path:string)=>'repo_group_'+createHash('sha256').update(path).digest('hex').slice(0,14);
+const groups:Record<string,[string,string]>={apps:['Aplicações','Applications'],packages:['Pacotes compartilhados','Shared packages'],services:['Serviços','Services'],src:['Código','Source'],tools:['Ferramentas','Tools'],backend:['Servidor','Server'],server:['Servidor','Server'],frontend:['Interface','Interface'],client:['Cliente','Client'],web:['Web','Web'],mobile:['Mobile','Mobile'],api:['API','API'],ml:['Aprendizado de máquina','Machine learning'],infra:['Infraestrutura','Infrastructure'],scripts:['Scripts','Scripts'],shared:['Compartilhado','Shared'],core:['Núcleo','Core']};
+
+export function repositoryPresentation(facts:RepositoryFact[],config:RepositoryConfig,sourceLabels:Map<string,string>,refined=false) {
   const referenced=new Set(facts.flatMap(f=>f.dependencies.filter(production).map(d=>d.target)));
-  const libraries=facts.filter(f=>f.kind==='dependency'&&referenced.has(f.id));
+  // Asking for the dependency view shows everything, standard library included.
+  const hidden=new Set(config.view==='dependencies'?[]:facts.filter(standardLibrary).map(f=>f.id));
+  const libraries=facts.filter(f=>f.kind==='dependency'&&referenced.has(f.id)&&!hidden.has(f.id));
   const modules=facts.filter(f=>f.kind!=='dependency');
-  const edges=facts.reduce((n,f)=>n+f.dependencies.length,0);
-  const mode=config.view==='modules'||(config.view!=='dependencies'&&(facts.length>24||edges>60))?'modules':'dependencies';
+  const edges=facts.reduce((n,f)=>n+f.dependencies.filter(d=>!hidden.has(d.target)).length,0);
+  const mode=config.view==='modules'||(config.view!=='dependencies'&&(facts.length-hidden.size>24||edges>60))?'modules':'dependencies';
   const visible=mode==='modules'?modules:[...modules,...libraries];
   const ids=new Set(visible.map(f=>f.id));
   const ordered=[...visible].sort((a,b)=>(a.path??a.label).localeCompare(b.path??b.label));
+  // Refined: modules are boxed by top-level folder in both views (libraries stay outside) and a wrapper's own entry module joins its folder.
   const folders=new Map<string,RepositoryFact[]>();
-  if(mode==='modules')for(const fact of ordered){
-    const folder=fact.path?.includes('/')?fact.path.split('/')[0]:undefined;
+  if(mode==='modules'||refined)for(const fact of ordered){
+    const folder=refined?(fact.kind==='module'&&fact.path&&fact.path!=='.'?fact.path.split('/')[0]:undefined):fact.path?.includes('/')?fact.path.split('/')[0]:undefined;
     if(folder)folders.set(folder,[...(folders.get(folder)??[]),fact]);
   }
   const grouped=new Map([...folders].filter(([,members])=>members.length>1));
@@ -29,7 +47,7 @@ export function repositoryPresentation(facts:RepositoryFact[],config:RepositoryC
     return {id:fact.id,label:mode==='modules'?short:fact.label,tech:stack||(mode==='modules'?fact.path:fact.tech),icon,presentation:'card',description:[fact.label,fact.path,technologySummary(fact,Infinity)].filter(Boolean).join(' · ')};
   };
   const nodes:unknown[]=[];
-  for(const [folder,members]of grouped)nodes.push({id:groupId(folder),type:'group',label:(groups[folder]?.[config.locale==='pt-BR'?0:1]??folder)+' · '+folder,icon:'folder',children:members.map(makeNode)});
+  for(const [folder,members]of grouped){const friendly=groups[folder]?.[config.locale==='pt-BR'?0:1];nodes.push({id:groupId(folder),type:'group',label:friendly&&friendly!==folder?friendly+' · '+folder:folder,icon:'folder',children:members.map(makeNode)});}
   for(const fact of ordered)if(!fact.path||!grouped.has(fact.path.split('/')[0]!))nodes.push(makeNode(fact));
   const parsed=parseDiagramJson(JSON.stringify({version:1,style:{direction:'down',styleMode:'plain'},nodes,connections:ordered.flatMap(f=>f.dependencies.filter((d,i,list)=>production(d)&&ids.has(d.target)&&list.findIndex(other=>other.target===d.target&&production(other))===i).map(d=>({from:f.id,to:d.target,...(mode==='dependencies'?{label:'imports'}:{})})))}));
   if(parsed.diagnostics.some(d=>d.severity==='error'))throw Error('Repository extraction produced an invalid model.');

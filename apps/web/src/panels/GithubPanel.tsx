@@ -63,7 +63,7 @@ export function GithubPanel() {
   </SidePanel>;
   if (!session || session.mode === 'lan') return <GithubPanelBody />;
   return <SidePanel label="GitHub">
-    <PanelHeader icon={<GitPullRequest size={14} />} title="GitHub" onClose={closeGithub} />
+    <PanelHeader icon={<GitPullRequest size={14} />} title={session.mode === 'cloud' ? uiText('Conectar projeto') : 'GitHub'} onClose={closeGithub} />
     <section className="min-h-0 flex-1 overflow-y-auto p-4 text-body">
       {/* In Cloud the repository is linked to the open workspace; switching the whole session to a
           GitHub repository hid every Cloud workspace, so it is only offered to sessions already in one. */}

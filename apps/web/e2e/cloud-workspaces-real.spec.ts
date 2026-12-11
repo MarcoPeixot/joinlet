@@ -26,8 +26,9 @@ test('uses real Cloud sessions and connector, copies pairing, follows code and c
  await context.addCookies([{name:'joinlet_session',value:token,url:origin}]);await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
  await page.goto(origin+'/app/?lang=pt-BR');await expect(page.getByRole('navigation',{name:'Workspace'})).toContainText('loja');
  await page.getByRole('button',{name:'Menu do workspace'}).click();await expect(page.getByRole('menuitem',{name:/Gerar contexto para agentes/})).toHaveCount(0);
- await page.getByRole('menuitem',{name:/^Abrir pasta/}).click();await expect(page.getByRole('button',{name:'Conectar computador',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Conectar computador',exact:true}).click();const command=page.locator('pre').filter({hasText:'joinlet connect --cloud-url'});await expect(command).toBeVisible();
+ await page.getByRole('menuitem',{name:/^Abrir pasta/}).click();const code=page.getByRole('button',{name:'Computador sem navegador: gerar código',exact:true});await expect(code).toBeVisible();
+ await expect(page.locator('pre').filter({hasText:'joinlet connect --cloud-url '+origin})).toBeVisible();
+ await code.click();const command=page.locator('pre').filter({hasText:'--pair'});await expect(command).toBeVisible();
  await command.dblclick();expect(await page.evaluate(()=>window.getSelection()?.toString())).toBeTruthy();
  await page.getByRole('button',{name:'Copiar comando de conexão',exact:true}).click();await expect(page.getByRole('button',{name:'Copiar comando de conexão'})).toHaveText('Copiado.');
  const text=await page.evaluate(()=>navigator.clipboard.readText());expect(text).toContain('joinlet connect --cloud-url '+origin);const pair=text.match(/--pair ([A-Fa-f0-9]+)/)![1]!;

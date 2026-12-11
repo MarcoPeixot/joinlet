@@ -3,6 +3,8 @@ import { RepositoryEngine, inspectRepository } from './engine';
 import { createMemoryAdapter } from '../storage';
 const files=new Map([['apps/api/main.ts','export const api=true;'],['apps/billing/main.ts','export const stripe=true;']]);
 const reader=()=>({list:async()=>[...files].map(([path,text])=>({path,revision:text})),read:async(path:string)=>files.get(path)??null,revision:async()=>JSON.stringify([...files])});
+const nodeById=(nodes:{id:string;children?:unknown[]}[],id:string):any=>{for(const n of nodes){if(n.id===id)return n;const found=nodeById((n.children??[]) as typeof nodes,id);if(found)return found;}};
+
 it('routes sibling-module AI evidence to review instead of renaming the API',async()=>{
  const result=await new RepositoryEngine(reader(),createMemoryAdapter(),{analyze:async input=>({facts:input.facts.filter(f=>f.path==='apps/api').map(f=>({...f,label:'Payments processor',refs:[{path:'apps/billing/main.ts',line:1,contains:'stripe'}]})),proposals:[]})}).run();
  expect(result.files['diagrams/repository.strukt.json']).not.toContain('Payments processor');expect(result.status.proposals).toContainEqual(expect.objectContaining({summary:'Payments processor',reason:expect.stringContaining('another module'),ops:expect.any(Array)}));
@@ -31,7 +33,7 @@ it('migrates unproved generated labels into review while preserving human diagra
  const adapter=createMemoryAdapter();const first=await new RepositoryEngine(reader(),adapter).run();
  const state=JSON.parse((await adapter.read('repository-state.json'))!),module=Object.keys(state.labels)[0]!;
  state.labels[module].analysis='Legacy generated label';delete state.labels[module].refs;delete state.extractionVersion;await adapter.write('repository-state.json',JSON.stringify(state));
- const model=JSON.parse(first.files['diagrams/repository.strukt.json']!);model.nodes.find((n:{id:string})=>n.id===module).label='Human customization';await adapter.write('diagrams/repository.strukt.json',JSON.stringify(model));
+ const model=JSON.parse(first.files['diagrams/repository.strukt.json']!);nodeById(model.nodes,module).label='Human customization';await adapter.write('diagrams/repository.strukt.json',JSON.stringify(model));
  const migrated=await new RepositoryEngine(reader(),adapter).run();expect(migrated.files['diagrams/repository.strukt.json']).toContain('Human customization');expect(migrated.status.proposals.some(p=>p.reason.includes('no verified module evidence'))).toBe(true);
  expect((await new RepositoryEngine(reader(),adapter).run()).changed).toEqual([]);
 });

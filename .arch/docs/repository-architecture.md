@@ -36,7 +36,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 ### @strukt/cli — `apps/cli`
 
 - **TypeScript** (ícone): `apps/cli/src/args.ts:1`, `apps/cli/src/cloudAllowlist.ts:1`, `apps/cli/src/cloudCollect.ts:1`, `apps/cli/src/cloudDrift.ts:1`, `apps/cli/src/cloudTesting.ts:1`
-- **Node.js**: `apps/cli/src/commands/context.ts:1`, `apps/cli/src/commands/diff.ts:1`, `apps/cli/src/commands/export.ts:1`, `apps/cli/src/commands/importCloud.ts:1`, `apps/cli/src/commands/importCloud.ts:2`
+- **Node.js**: `apps/cli/src/commands/connection.ts:1`, `apps/cli/src/commands/connection.ts:2`, `apps/cli/src/commands/connection.ts:3`, `apps/cli/src/commands/context.ts:1`, `apps/cli/src/commands/diff.ts:1`
 
 ### @strukt/mcp — `apps/mcp`
 
@@ -130,7 +130,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/json — `packages/json` — `apps/cli/src/commands/check.ts:5`
 - @strukt/layout — `packages/layout` — `apps/cli/src/commands/importCloud.ts:8`
 - @strukt/ops — `packages/ops` — `apps/cli/src/commands/sync.ts:3`
-- @strukt/server — `apps/server` — `apps/cli/src/commands/repository.ts:14`
+- @strukt/server — `apps/server` — `apps/cli/src/commands/connection.ts:4`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/args.ts:1`
 
 #### Tipos
