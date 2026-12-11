@@ -61,6 +61,7 @@ function WorkspaceHeader() {
   const catalog = useCatalog((s) => s.catalog);
   const activeId = useCatalog((s) => s.activeId);
   const busy = useCatalog((s) => s.busy);
+  const cloud = useCatalog((s) => s.cloud);
   const available = useCatalog((s) => s.available);
   return (
     <>
@@ -95,7 +96,7 @@ function WorkspaceHeader() {
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
         <MenuSeparator />
         <MenuItem icon={<FolderOpen size={15} />} hint="<pasta>/.arch" onSelect={() => void openFolderPicker()}>{uiText("Abrir pasta…")}</MenuItem>
-        <MenuItem icon={<GitPullRequest size={15} />} onSelect={openGithub}>{uiText("Conectar repositório…")}</MenuItem>
+        <MenuItem icon={<GitPullRequest size={15} />} onSelect={openGithub}>{cloud ? uiText("Conectar computador ou repositório…") : uiText("Conectar repositório…")}</MenuItem>
         {!collaborationSession() && workspace.store.getState().source?.kind === 'folder' && workspace.store.getState().source?.label.startsWith('/') && (
           <MenuItem icon={<Bot size={15} />} onSelect={() => {
             const label = workspace.store.getState().source?.label ?? '';

@@ -51,6 +51,8 @@ function jsonOf(plan: SyncPlan, written: string[]) {
   };
 }
 
+export const AI_NOTICE = 'Provedor de IA configurado: os arquivos alterados do código podem ser enviados a ele ("ai": false em .arch/repository.json desliga).';
+
 /**
  * `joinlet sync`: imports the repository files listed in `.arch/sources.json` and merges them into the target diagrams
  * (ids, positions and human annotations are kept), then records what it imported in `.arch/sync.json`. `--check` writes
@@ -68,9 +70,10 @@ export async function runSync(args: CliArgs, io: CliIo): Promise<number> {
     const { localReader } = await import('@strukt/workspace/repository-reader');
     const { localRepositoryAi } = await import('../../../server/src/localRepositoryAi');
     const { analyzer } = await localRepositoryAi();
+    if (analyzer && !args.check) io.err(AI_NOTICE);
     const result = await new RepositoryEngine(await localReader(opened.root), opened.adapter, analyzer).run({ check: args.check });
     if (args.json) io.out(JSON.stringify({ ...result.status, changed: result.changed }));
-    else { io.out(`Joinlet repository: ${result.status.phase}; ${result.changed.length} architecture files changed.`); for (const pending of result.status.pending) io.out(pending); }
+    else { io.out(`Joinlet repository: ${result.status.phase}; ${result.changed.length} architecture files changed.`); for (const pending of result.status.pending) io.out(pending); if (result.status.proposals.length) io.out(`${result.status.proposals.length} proposta(s) para revisar: abra "joinlet open" (painel de repositório).`); }
     return args.check && (result.changed.length || result.status.pending.length || result.status.proposals.length) ? 1 : 0;
   }
   const plan = await planSync({ root: opened.root, adapter: opened.adapter, data: opened.data });

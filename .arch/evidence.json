@@ -593,7 +593,7 @@
         "contains": "'@strukt/ops'",
         "line": 9,
         "path": "apps/mcp/src/tools.ts",
-        "snippet": "f6df6743"
+        "snippet": "c6153ecb"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db": [
@@ -702,10 +702,10 @@
     ],
     "edge:repo_bde7b76204809a→repo_484fb1e9cea553": [
       {
-        "contains": "import('../../../server/src/connector')",
-        "line": 14,
-        "path": "apps/cli/src/commands/repository.ts",
-        "snippet": "63e3c8a5"
+        "contains": "'../../../server/src/connectorCredentials'",
+        "line": 4,
+        "path": "apps/cli/src/commands/connection.ts",
+        "snippet": "fadd39bb"
       }
     ],
     "edge:repo_bde7b76204809a→repo_5c1ab4b7e80ad1": [
@@ -1798,6 +1798,24 @@
         "snippet": "d233100c"
       },
       {
+        "contains": "import { access, realpath } from 'node:fs/promises';",
+        "line": 1,
+        "path": "apps/cli/src/commands/connection.ts",
+        "snippet": "136e26e9"
+      },
+      {
+        "contains": "'node:path'",
+        "line": 2,
+        "path": "apps/cli/src/commands/connection.ts",
+        "snippet": "cf91a741"
+      },
+      {
+        "contains": "'node:os'",
+        "line": 3,
+        "path": "apps/cli/src/commands/connection.ts",
+        "snippet": "e4a9d375"
+      },
+      {
         "contains": "import { relative, resolve, sep } from 'node:path';",
         "line": 1,
         "path": "apps/cli/src/commands/context.ts",
@@ -1828,12 +1846,6 @@
         "snippet": "ff1dbf58"
       },
       {
-        "contains": "'node:path'",
-        "line": 2,
-        "path": "apps/cli/src/commands/importCloud.ts",
-        "snippet": "d2d3ecbf"
-      },
-      {
         "contains": "import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';",
         "line": 1,
         "path": "apps/cli/src/commands/init.ts",
@@ -1862,18 +1874,6 @@
         "line": 1,
         "path": "apps/cli/src/commands/repository.ts",
         "snippet": "182ccb11"
-      },
-      {
-        "contains": "import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises';",
-        "line": 1,
-        "path": "apps/cli/src/commands/site.ts",
-        "snippet": "0a8455ee"
-      },
-      {
-        "contains": "import { addItem, slugify } from '@strukt/workspace';",
-        "line": 1,
-        "path": "apps/cli/src/commands/sources.ts",
-        "snippet": "724e21af"
       }
     ],
     "repo_d4ff4b28356bed": [
@@ -2015,7 +2015,7 @@
         "contains": "export {",
         "line": 1,
         "path": "packages/ops/src/index.ts",
-        "snippet": "d7b63798"
+        "snippet": "ea1082e4"
       },
       {
         "contains": "import { applyOps, syncLayout } from '@strukt/core';",
@@ -2229,9 +2229,9 @@
     "CLI": [
       {
         "contains": "export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {",
-        "line": 12,
+        "line": 14,
         "path": "apps/cli/src/commands/repository.ts",
-        "snippet": "f49fea3a"
+        "snippet": "fb587a1a"
       },
       {
         "contains": "export function registerRepositoryKnowledge",
@@ -2249,13 +2249,13 @@
     "Connector": [
       {
         "contains": "async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {",
-        "line": 47,
+        "line": 48,
         "path": "apps/server/src/connector.ts",
-        "snippet": "8880f25a"
+        "snippet": "2045bb07"
       },
       {
         "contains": "export async function loadConnectorCredentials",
-        "line": 28,
+        "line": 31,
         "path": "apps/server/src/connectorCredentials.ts",
         "snippet": "e97f1317"
       },
@@ -2281,9 +2281,9 @@
     "Editor": [
       {
         "contains": "export function RepositoryConnection",
-        "line": 17,
+        "line": 24,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
-        "snippet": "5db0abac"
+        "snippet": "6171a99d"
       },
       {
         "contains": "export function matchesRemoteSource",
@@ -2317,9 +2317,9 @@
       },
       {
         "contains": "export function CopyCode",
-        "line": 8,
+        "line": 9,
         "path": "apps/web/src/ui/CopyCode.tsx",
-        "snippet": "79470c47"
+        "snippet": "02b06179"
       },
       {
         "contains": "test('uses real Cloud sessions",
@@ -2371,13 +2371,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 28,
+        "line": 36,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 37,
+        "line": 45,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2397,19 +2397,19 @@
     "Engine": [
       {
         "contains": "export class RepositoryEngine",
-        "line": 53,
+        "line": 54,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "00fab3c2"
       },
       {
         "contains": "export function repositoryPresentation",
-        "line": 11,
+        "line": 26,
         "path": "packages/workspace/src/repository/presentation.ts",
-        "snippet": "473e1135"
+        "snippet": "8b7cf58a"
       },
       {
         "contains": "export function repositoryReadme",
-        "line": 40,
+        "line": 58,
         "path": "packages/workspace/src/repository/presentation.ts",
         "snippet": "9fb8bc07"
       },
@@ -2421,7 +2421,7 @@
       },
       {
         "contains": "it('defaults to grouped modules",
-        "line": 23,
+        "line": 24,
         "path": "packages/workspace/src/repository/presentation.test.ts",
         "snippet": "37ffd1e0"
       },
@@ -2439,9 +2439,9 @@
       },
       {
         "contains": "export async function extractRepositoryFacts",
-        "line": 23,
+        "line": 50,
         "path": "packages/workspace/src/repository/facts.ts",
-        "snippet": "6d6c2ddd"
+        "snippet": "7ba7cdfd"
       }
     ],
     "GitHub": [
@@ -2467,7 +2467,7 @@
       },
       {
         "contains": "session.workspace;res.json({connections:",
-        "line": 108,
+        "line": 118,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "b4293efd"
       },
@@ -2641,7 +2641,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 263,
+        "line": 275,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2657,19 +2657,19 @@
     "edge:CLI→Engine": [
       {
         "contains": "new RepositoryEngine(reader, adapter, analyzer)",
-        "line": 23,
+        "line": 37,
         "path": "apps/cli/src/commands/repository.ts",
-        "snippet": "b851c109"
+        "snippet": "f79b995d"
       },
       {
         "contains": "const instructions=args.check?",
-        "line": 25,
+        "line": 39,
         "path": "apps/cli/src/commands/repository.ts",
         "snippet": "cd3cb9d1"
       },
       {
         "contains": "locale: repositoryLocale(Intl.DateTimeFormat()",
-        "line": 26,
+        "line": 40,
         "path": "apps/cli/src/commands/repository.ts",
         "snippet": "a3faee15"
       }
@@ -2677,7 +2677,7 @@
     "edge:Connector→Hub": [
       {
         "contains": "post('/api/repository-connector/update'",
-        "line": 79,
+        "line": 98,
         "path": "apps/server/src/connector.ts",
         "snippet": "0ddd5ebc"
       }
@@ -2685,23 +2685,23 @@
     "edge:Connector→Local": [
       {
         "contains": "service=createRepositoryService",
-        "line": 69,
+        "line": 88,
         "path": "apps/server/src/connector.ts",
-        "snippet": "f05629f8"
+        "snippet": "02a6245e"
       }
     ],
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 66,
+        "line": 84,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
-        "snippet": "e86e78b2"
+        "snippet": "057c4717"
       }
     ],
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 26,
+        "line": 34,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }
@@ -2709,13 +2709,13 @@
     "edge:Engine→AI": [
       {
         "contains": "analyzer!.analyze",
-        "line": 137,
+        "line": 141,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "e4973c8c"
       },
       {
         "contains": "path==='/api/repository-connector/analyze'",
-        "line": 64,
+        "line": 81,
         "path": "apps/server/src/connector.ts",
         "snippet": "cc070261"
       },
@@ -2729,7 +2729,7 @@
     "edge:Engine→Architecture": [
       {
         "contains": "await writeBatch(this.adapter",
-        "line": 238,
+        "line": 255,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "61b1817f"
       }
@@ -2737,25 +2737,25 @@
     "edge:Engine→Importers": [
       {
         "contains": "await synchronizeDiscoveredSources",
-        "line": 224,
+        "line": 241,
         "path": "packages/workspace/src/repository/engine.ts",
-        "snippet": "464b326a"
+        "snippet": "31f45899"
       }
     ],
     "edge:Engine→Knowledge": [
       {
         "contains": "const projected=projectRepositoryDocuments",
-        "line": 168,
+        "line": 185,
         "path": "packages/workspace/src/repository/engine.ts",
-        "snippet": "4e69ae9b"
+        "snippet": "f2df2296"
       }
     ],
     "edge:Hub→Runtime": [
       {
         "contains": "queue.command(c.id,{type:'apply'",
-        "line": 303,
+        "line": 315,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "306c5e00"
+        "snippet": "04b8c5ef"
       }
     ],
     "edge:Knowledge→Architecture": [
@@ -2777,13 +2777,13 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 282,
+        "line": 294,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "a34f0271"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 283,
+        "line": 295,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "e5714f98"
       }
@@ -2791,7 +2791,7 @@
     "edge:Worker→GitHub": [
       {
         "contains": "const pullRequest=await target.flush()",
-        "line": 289,
+        "line": 301,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "39d40dc0"
       }
@@ -2799,7 +2799,7 @@
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 265,
+        "line": 277,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }

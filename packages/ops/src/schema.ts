@@ -111,6 +111,16 @@ export const OP_SCHEMAS: Record<AiOp['op'], JsonSchema> = {
 
 export const OP_KINDS = Object.keys(OP_SCHEMAS) as AiOp['op'][];
 
+/** One line per op (`name{required*, optional}`) for agents that only see a tool description, derived so it cannot drift. */
+export function opSignatures(): string {
+  const shape = (schema: JsonSchema): string => {
+    const { properties, required = [] } = schema as { properties: Record<string, { type?: string; properties?: object }>; required?: string[] };
+    return Object.entries(properties).filter(([name]) => name !== 'op')
+      .map(([name, value]) => name + (required.includes(name) ? '*' : '') + (value.properties ? `{${shape(value as JsonSchema)}}` : '')).join(', ');
+  };
+  return OP_KINDS.map((kind) => `${kind}{${shape(OP_SCHEMAS[kind])}}`).join('; ');
+}
+
 /** input_schema of the apply_diagram_ops tool (sent with strict: true). Built once: byte-stable for prompt caching. */
 export const TOOL_INPUT_SCHEMA = {
   type: 'object' as const,
