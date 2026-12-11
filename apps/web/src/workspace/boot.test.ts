@@ -602,7 +602,7 @@ describe('openFolderPicker without a connector nor a folder picker (Safari/Firef
     await f.boot.openFolderPicker();
 
     const ui = f.ui.uiStore.getState();
-    expect(ui.toast).toBe('Execute joinlet connect no computador para escolher uma pasta.');
+    expect(ui.toast).toBe('Execute joinlet open no computador para escolher uma pasta.');
     expect(ui.toastAction).toBeNull();
     expect(f.folder.pickFolder).not.toHaveBeenCalled();
   });

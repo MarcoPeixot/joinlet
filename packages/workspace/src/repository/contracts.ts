@@ -11,11 +11,20 @@ export interface SourceRef { path: string; line: number; contains: string }
 export interface RepositoryTechnology { id: string; refs: SourceRef[] }
 export interface RepositoryDependency { target: string; ref: SourceRef; usage?: 'value' | 'type' | 'include' | 'unknown'; scope?: 'production' | 'development' }
 export interface RepositoryFact { limitations?: string[]; unresolved?: { name:string; ref:SourceRef; usage?:string; scope?:string }[]; id: string; label: string; tech?: string; kind?: 'module' | 'dependency'; path?: string; technologies?: RepositoryTechnology[]; primaryTechnology?: string; refs: SourceRef[]; dependencies: RepositoryDependency[] }
-export interface RepositoryProposal { revision?:string; id: string; summary: string; refs: SourceRef[]; ops: unknown[]; reason: string }
-export interface RepositoryAnalysis { facts: RepositoryFact[]; proposals: RepositoryProposal[] }
+/** `diagram`: the proposal creates its own diagram (titled `title`, evidence per element) instead of editing the managed one. */
+export interface RepositoryProposal { revision?:string; id: string; summary: string; refs: SourceRef[]; ops: unknown[]; reason: string; diagram?: string; title?: string; evidence?: Record<string, SourceRef[]> }
+/** The system as a person would draw it: containers and external systems, not folders or imports. */
+export interface RepositoryOverview {
+  groups?: { id: string; label: string }[];
+  components: { id: string; label: string; tech?: string; description?: string; group?: string; refs: SourceRef[] }[];
+  connections: { from: string; to: string; label?: string }[];
+}
+export interface RepositoryAnalysis { facts: RepositoryFact[]; proposals: RepositoryProposal[]; overview?: RepositoryOverview }
 export interface RepositoryAnalyzer {
   identity?: string;
-  analyze(input: { files: { path: string; text: string }[]; facts: RepositoryFact[]; revision: string; signal?: AbortSignal }): Promise<RepositoryAnalysis>;
+  /** The analyzer also answers `task: 'overview'`. */
+  overview?: boolean;
+  analyze(input: { files: { path: string; text: string }[]; facts: RepositoryFact[]; revision: string; task?: 'overview'; signal?: AbortSignal }): Promise<RepositoryAnalysis>;
 }
 export class RepositoryProviderNotConfigured extends Error {
   constructor() { super('AI provider is not configured; semantic code analysis is pending.'); this.name = 'RepositoryProviderNotConfigured'; }

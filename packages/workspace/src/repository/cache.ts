@@ -6,8 +6,8 @@ import type { RepositoryAnalyzer, RepositoryAnalysis } from './contracts';
 
 /** Only validated analysis responses are cached; source text is hashed, never persisted here. */
 export function cachedRepositoryAnalyzer(analyzer: RepositoryAnalyzer, identity: string): RepositoryAnalyzer {
-  return { identity, async analyze(input) {
-    const key=digest(identity+'\n'+JSON.stringify({files:input.files,facts:input.facts}));
+  return { identity, overview: analyzer.overview, async analyze(input) {
+    const key=digest(identity+'\n'+JSON.stringify({files:input.files,facts:input.facts,task:input.task}));
     const directory=join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'repository-analysis');
     const path=join(directory,key+'.json');
     try{const raw=JSON.parse(await readFile(path,'utf8')) as {created:number;analysis:RepositoryAnalysis};if(raw.created>Date.now()-30*86400_000&&Array.isArray(raw.analysis.facts)&&Array.isArray(raw.analysis.proposals))return raw.analysis;}catch{}

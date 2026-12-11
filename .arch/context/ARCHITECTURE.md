@@ -844,42 +844,42 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `AI`: `apps/server/src/repositoryAi.ts#L6` — trecho esperado: `export function repositoryAnalyzer(client: AiClient, model: string): RepositoryAnalyzer {`
 - `AI`: `apps/server/src/repositoryAi.test.ts#L5` — trecho esperado: `it('sends detected stack`
 - `Architecture`: `packages/workspace/src/repository/transaction.ts#L14` — trecho esperado: `export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise\<void\> {`
-- `CLI`: `apps/cli/src/commands/repository.ts#L12` — trecho esperado: `export async function runRepository(args: CliArgs, io: CliIo): Promise\<number\> {`
+- `CLI`: `apps/cli/src/commands/repository.ts#L14` — trecho esperado: `export async function runRepository(args: CliArgs, io: CliIo): Promise\<number\> {`
 - `CLI`: `apps/mcp/src/repositoryKnowledge.ts#L13` — trecho esperado: `export function registerRepositoryKnowledge`
 - `CLI`: `apps/mcp/src/repositoryKnowledge.test.ts#L9` — trecho esperado: `it('offers grounded analysis`
-- `Connector`: `apps/server/src/connector.ts#L47` — trecho esperado: `async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {`
-- `Connector`: `apps/server/src/connectorCredentials.ts#L28` — trecho esperado: `export async function loadConnectorCredentials`
+- `Connector`: `apps/server/src/connector.ts#L48` — trecho esperado: `async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {`
+- `Connector`: `apps/server/src/connectorCredentials.ts#L31` — trecho esperado: `export async function loadConnectorCredentials`
 - `Connector`: `apps/server/src/connectorCredentials.test.ts#L8` — trecho esperado: `it('resumes the connection`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.ts#L31` — trecho esperado: `export async function repositorySourceContext`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.test.ts#L12` — trecho esperado: `it('respects shared include/exclude`
 - `edge:CLI→Architecture`: `apps/mcp/src/workspace.ts#L71` — trecho esperado: `await writeBatch(ws.adapter`
-- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L23` — trecho esperado: `new RepositoryEngine(reader, adapter, analyzer)`
-- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L25` — trecho esperado: `const instructions=args.check?`
-- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L26` — trecho esperado: `locale: repositoryLocale(Intl.DateTimeFormat()`
-- `edge:Connector→Hub`: `apps/server/src/connector.ts#L79` — trecho esperado: `post('/api/repository-connector/update'`
-- `edge:Connector→Local`: `apps/server/src/connector.ts#L69` — trecho esperado: `service=createRepositoryService`
-- `edge:Editor→Hub`: `apps/web/src/panels/RepositoryConnection.tsx#L66` — trecho esperado: `request('/api/repositories/github',{repo,branch,locale:getLocale()})`
-- `edge:Editor→Local`: `apps/web/src/panels/RepositoryConnection.tsx#L26` — trecho esperado: `request('/api/repositories',{dir,locale:getLocale()})`
-- `edge:Engine→AI`: `packages/workspace/src/repository/engine.ts#L137` — trecho esperado: `analyzer!.analyze`
-- `edge:Engine→AI`: `apps/server/src/connector.ts#L64` — trecho esperado: `path==='/api/repository-connector/analyze'`
+- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L37` — trecho esperado: `new RepositoryEngine(reader, adapter, analyzer)`
+- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L39` — trecho esperado: `const instructions=args.check?`
+- `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L40` — trecho esperado: `locale: repositoryLocale(Intl.DateTimeFormat()`
+- `edge:Connector→Hub`: `apps/server/src/connector.ts#L98` — trecho esperado: `post('/api/repository-connector/update'`
+- `edge:Connector→Local`: `apps/server/src/connector.ts#L88` — trecho esperado: `service=createRepositoryService`
+- `edge:Editor→Hub`: `apps/web/src/panels/RepositoryConnection.tsx#L84` — trecho esperado: `request('/api/repositories/github',{repo,branch,locale:getLocale()})`
+- `edge:Editor→Local`: `apps/web/src/panels/RepositoryConnection.tsx#L34` — trecho esperado: `request('/api/repositories',{dir,locale:getLocale()})`
+- `edge:Engine→AI`: `packages/workspace/src/repository/engine.ts#L141` — trecho esperado: `analyzer!.analyze`
+- `edge:Engine→AI`: `apps/server/src/connector.ts#L81` — trecho esperado: `path==='/api/repository-connector/analyze'`
 - `edge:Engine→AI`: `apps/remote/src/repositoryConnectorSmoke.ts#L30` — trecho esperado: `assert.equal(initial.connections[0]!.phase,'paused')`
-- `edge:Engine→Architecture`: `packages/workspace/src/repository/engine.ts#L238` — trecho esperado: `await writeBatch(this.adapter`
-- `edge:Engine→Importers`: `packages/workspace/src/repository/engine.ts#L224` — trecho esperado: `await synchronizeDiscoveredSources`
-- `edge:Engine→Knowledge`: `packages/workspace/src/repository/engine.ts#L168` — trecho esperado: `const projected=projectRepositoryDocuments`
-- `edge:Hub→Runtime`: `apps/remote/src/repositoryHub.ts#L303` — trecho esperado: `queue.command(c.id,{type:'apply'`
+- `edge:Engine→Architecture`: `packages/workspace/src/repository/engine.ts#L255` — trecho esperado: `await writeBatch(this.adapter`
+- `edge:Engine→Importers`: `packages/workspace/src/repository/engine.ts#L241` — trecho esperado: `await synchronizeDiscoveredSources`
+- `edge:Engine→Knowledge`: `packages/workspace/src/repository/engine.ts#L185` — trecho esperado: `const projected=projectRepositoryDocuments`
+- `edge:Hub→Runtime`: `apps/remote/src/repositoryHub.ts#L315` — trecho esperado: `queue.command(c.id,{type:'apply'`
 - `edge:Knowledge→Architecture`: `packages/workspace/src/repository/knowledge.ts#L55` — trecho esperado: `export function connectRepositoryKnowledge`
 - `edge:Local→Engine`: `apps/server/src/repositories.ts#L53` — trecho esperado: `new RepositoryEngine(reader, storage, analyzer())`
-- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L282` — trecho esperado: `new RepositoryEngine(source,adapter,analyzer)`
-- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L283` — trecho esperado: `const instructions=target.syncAgentInstructions()`
-- `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L289` — trecho esperado: `const pullRequest=await target.flush()`
-- `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L265` — trecho esperado: `const job=queue.claim()`
-- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L17` — trecho esperado: `export function RepositoryConnection`
+- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L294` — trecho esperado: `new RepositoryEngine(source,adapter,analyzer)`
+- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L295` — trecho esperado: `const instructions=target.syncAgentInstructions()`
+- `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L301` — trecho esperado: `const pullRequest=await target.flush()`
+- `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L277` — trecho esperado: `const job=queue.claim()`
+- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L24` — trecho esperado: `export function RepositoryConnection`
 - `Editor`: `apps/web/src/workspace/remote.ts#L24` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L27` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L173` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L905` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L11` — trecho esperado: `export async function openRepositoryFolder`
-- `Editor`: `apps/web/src/ui/CopyCode.tsx#L8` — trecho esperado: `export function CopyCode`
+- `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
 - `Editor`: `apps/web/src/app/AppShell.tsx#L114` — trecho esperado: `function RepositoryDock()`
 - `Editor`: `apps/web/src/github/session.ts#L42` — trecho esperado: `if(catalogStore.getState().cloud)`
@@ -888,22 +888,22 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Editor`: `apps/web/src/workspace/repositoryAnalysis.ts#L14` — trecho esperado: `export async function verifyRepositoryAnalysisContext`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L81` — trecho esperado: `test('offers source-backed enrichment`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L125` — trecho esperado: `test('rejects a delayed AI edit`
-- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L28` — trecho esperado: `const job=connections.find(c=\>c.id===pendingOpen.current`
-- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L37` — trecho esperado: `if((error as {status?:number}).status===409)return;`
+- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L36` — trecho esperado: `const job=connections.find(c=\>c.id===pendingOpen.current`
+- `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L45` — trecho esperado: `if((error as {status?:number}).status===409)return;`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L100` — trecho esperado: `test('waits for a completed analysis`
 - `Editor`: `apps/web/e2e/optional-login.spec.ts#L29` — trecho esperado: `test('explains unavailable GitHub`
-- `Engine`: `packages/workspace/src/repository/engine.ts#L53` — trecho esperado: `export class RepositoryEngine`
-- `Engine`: `packages/workspace/src/repository/presentation.ts#L11` — trecho esperado: `export function repositoryPresentation`
-- `Engine`: `packages/workspace/src/repository/presentation.ts#L40` — trecho esperado: `export function repositoryReadme`
+- `Engine`: `packages/workspace/src/repository/engine.ts#L54` — trecho esperado: `export class RepositoryEngine`
+- `Engine`: `packages/workspace/src/repository/presentation.ts#L26` — trecho esperado: `export function repositoryPresentation`
+- `Engine`: `packages/workspace/src/repository/presentation.ts#L58` — trecho esperado: `export function repositoryReadme`
 - `Engine`: `packages/workspace/src/repository/layout.ts#L31` — trecho esperado: `export async function repositoryLayout`
-- `Engine`: `packages/workspace/src/repository/presentation.test.ts#L23` — trecho esperado: `it('defaults to grouped modules`
+- `Engine`: `packages/workspace/src/repository/presentation.test.ts#L24` — trecho esperado: `it('defaults to grouped modules`
 - `Engine`: `packages/workspace/src/repository/technologies.ts#L59` — trecho esperado: `export function detectRepositoryTechnologies`
 - `Engine`: `packages/workspace/src/repository/technologies.test.ts#L21` — trecho esperado: `it('detects frameworks`
-- `Engine`: `packages/workspace/src/repository/facts.ts#L23` — trecho esperado: `export async function extractRepositoryFacts`
+- `Engine`: `packages/workspace/src/repository/facts.ts#L50` — trecho esperado: `export async function extractRepositoryFacts`
 - `GitHub`: `apps/remote/src/repositorySnapshot.ts#L9` — trecho esperado: `export async function githubSnapshot(token: string, repo: string, branch: string, fetcher?: typeof fetch): Promise\<RepositoryReader & { sha: string }\> {`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L36` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
 - `Hub`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
-- `Hub`: `apps/remote/src/repositoryHub.ts#L108` — trecho esperado: `session.workspace;res.json({connections:`
+- `Hub`: `apps/remote/src/repositoryHub.ts#L118` — trecho esperado: `session.workspace;res.json({connections:`
 - `Hub`: `apps/remote/src/repositoryAuthorizationSmoke.ts#L17` — trecho esperado: `assert.equal(response.status, 503)`
 - `Importers`: `packages/workspace/src/repository/importers.ts#L36` — trecho esperado: `export async function synchronizeDiscoveredSources(texts: Map\<string,string\>, data: WorkspaceData, before: Map\<string,string|null\>) {`
 - `Importers`: `packages/workspace/src/repository/importers.test.ts#L19` — trecho esperado: `it('imports long, underscored`
@@ -930,7 +930,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Runtime`: `apps/remote/src/database.ts#L5` — trecho esperado: `db.exec('PRAGMA busy_timeout=5000')`
 - `Runtime`: `apps/remote/src/repositoryStartupSmoke.ts#L29` — trecho esperado: `for(let round=0;round\<3;round++)`
 - `Syntax`: `packages/workspace/src/repository/syntax.ts#L44` — trecho esperado: `export async function parseSource`
-- `Worker`: `apps/remote/src/repositoryHub.ts#L263` — trecho esperado: `async function runNext() {`
+- `Worker`: `apps/remote/src/repositoryHub.ts#L275` — trecho esperado: `async function runNext() {`
 
 ### Conexões
 
@@ -1369,7 +1369,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
 - `edge:repo_8c5967fd8486f3→repo_d4ff4b28356bed`: `scripts/check-repository-parsers.ts#L2` — trecho esperado: `'../packages/workspace/src/repository/syntax.ts'`
 - `edge:repo_bde7b76204809a→repo_41ba823706ed42`: `apps/cli/src/commands/importCloud.ts#L8` — trecho esperado: `'@strukt/layout'`
-- `edge:repo_bde7b76204809a→repo_484fb1e9cea553`: `apps/cli/src/commands/repository.ts#L14` — trecho esperado: `import('../../../server/src/connector')`
+- `edge:repo_bde7b76204809a→repo_484fb1e9cea553`: `apps/cli/src/commands/connection.ts#L4` — trecho esperado: `'../../../server/src/connectorCredentials'`
 - `edge:repo_bde7b76204809a→repo_5c1ab4b7e80ad1`: `apps/cli/src/cloudCollect.ts#L2` — trecho esperado: `'@strukt/dsl/import'`
 - `edge:repo_bde7b76204809a→repo_71391bfad4e6b4`: `apps/cli/src/cloudAllowlist.test.ts#L3` — trecho esperado: `'@strukt/git'`
 - `edge:repo_bde7b76204809a→repo_d4ff4b28356bed`: `apps/cli/src/cloudDrift.ts#L5` — trecho esperado: `'@strukt/workspace/fs'`
@@ -1544,19 +1544,19 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_bde7b76204809a`: `apps/cli/src/cloudDrift.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_bde7b76204809a`: `apps/cli/src/cloudTesting.ts#L1` — trecho esperado: `import { awsOutputs, azureListingJson, gcpListingJson } from '@strukt/dsl/cloud-fixtures';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/check.ts#L1` — trecho esperado: `import { SOURCES_PATH, diagramPath, openConcerns, parseSources, validateSourceTargets } from '@strukt/workspace';`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L1` — trecho esperado: `import { access, realpath } from 'node:fs/promises';`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L2` — trecho esperado: `'node:path'`
+- `repo_bde7b76204809a`: `apps/cli/src/commands/connection.ts#L3` — trecho esperado: `'node:os'`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/context.ts#L1` — trecho esperado: `import { relative, resolve, sep } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/diff.ts#L1` — trecho esperado: `import { dirname, join, resolve } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/evidence.ts#L1` — trecho esperado: `import { EVIDENCE_PATH, printEvidence } from '@strukt/workspace';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/export.ts#L1` — trecho esperado: `import { basename, dirname, join, resolve } from 'node:path';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L1` — trecho esperado: `import { readFile, stat } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/importCloud.ts#L2` — trecho esperado: `'node:path'`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/init.ts#L1` — trecho esperado: `import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/list.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/pr-comment.ts#L1` — trecho esperado: `import { prComment } from '@strukt/git';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/publish.ts#L1` — trecho esperado: `import { readFile } from 'node:fs/promises';`
 - `repo_bde7b76204809a`: `apps/cli/src/commands/repository.ts#L1` — trecho esperado: `import { mkdir, stat } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/site.ts#L1` — trecho esperado: `import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises';`
-- `repo_bde7b76204809a`: `apps/cli/src/commands/sources.ts#L1` — trecho esperado: `import { addItem, slugify } from '@strukt/workspace';`
 - `repo_d4ff4b28356bed`: `packages/workspace/package.json#L2` — trecho esperado: `"name": "@strukt/workspace",`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/accessContext.ts#L1` — trecho esperado: `import { AsyncLocalStorage } from 'node:async_hooks';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/agentHarness.ts#L1` — trecho esperado: `const START = '\<!-- joinlet:knowledge-harness:start --\>';`

@@ -15,3 +15,7 @@ it('runs the actual paired CLI process through two-way edits, persisted restart 
 it('starts API and worker concurrently and preserves authenticated workspaces after restart',()=>{
  expect(execFileSync('bun',[new URL('./repositoryStartupSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet concurrent startup smoke passed');
 },65_000);
+
+it('authorizes `joinlet connect` in the browser, without codes, and reports it in `joinlet status`',()=>{
+  expect(execFileSync('bun',[new URL('./repositoryBrowserSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:90_000})).toContain('Joinlet browser connect smoke passed');
+},95_000);

@@ -4,7 +4,7 @@ import type { McpWorkspace } from '@strukt/mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { applyRepositoryProposal, discardRepositoryProposal } from '../../server/src/repositoryReview';
 import express from 'express';
-import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
+import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { createMemoryAdapter, loadWorkspace, validEvidencePath, workspaceFiles } from '@strukt/workspace';
 import { RepositoryEngine,readRepositoryConfig } from '@strukt/workspace/repository';
 import { digest } from '@strukt/workspace/repository-reader';
@@ -47,6 +47,16 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     CREATE TABLE IF NOT EXISTS repository_webhooks(id TEXT PRIMARY KEY,created INTEGER NOT NULL);`);
   const oauthWorkspace=()=> (db.query('PRAGMA table_info(repository_oauth)').all() as {name:string}[]).some(c=>c.name==='workspace');
   if(!oauthWorkspace()){try{db.exec('ALTER TABLE repository_oauth ADD COLUMN workspace TEXT');}catch(error){if(!oauthWorkspace())throw error;}}
+  const pairingChallenge=()=> (db.query('PRAGMA table_info(repository_pairing)').all() as {name:string}[]).some(c=>c.name==='challenge');
+  if(!pairingChallenge()){try{db.exec('ALTER TABLE repository_pairing ADD COLUMN challenge TEXT');}catch(error){if(!pairingChallenge())throw error;}}
+  /** One-time code (10 min) for one workspace; with a challenge, only the holder of its verifier can claim it. */
+  const issuePairing=(owner:number,workspace:string,locale:unknown,challenge:string|null)=>{
+    if(queue.forWorkspace(workspace))throw Error('Disconnect the current repository first.');
+    const code=randomBytes(12).toString('hex').toUpperCase(),expires=now()+600_000;
+    db.query('DELETE FROM repository_pairing WHERE expires<? OR owner=?').run(now(),owner);
+    db.query('INSERT INTO repository_pairing(code,owner,workspace,expires,version,locale,challenge) VALUES (?,?,?,?,?,?,?)').run(tokenHash(code),owner,workspace,expires,auth.accounts.get(owner)!.session_version,repositoryLocale(locale),challenge);
+    return {code,expires};
+  };
   const user=(req: express.Request) => {
     const session=auth.webSession(heldCookie(req.headers.cookie,'joinlet_session') ?? '');
     if (!session) throw Object.assign(Error('Sign in to connect a repository.'),{status:401});
@@ -69,8 +79,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const analyzer=await hostedRepositoryAnalyzer(hosted.store,owner,fetcher);
     if(!analyzer)return undefined;
     const identity=digest(hosted.store.settings(owner)??'');
-    return { identity, async analyze(input:Parameters<typeof analyzer.analyze>[0]) {
-      const key=digest(`${owner}:${identity}:`+JSON.stringify({files:input.files,facts:input.facts}));
+    return { identity, overview: analyzer.overview, async analyze(input:Parameters<typeof analyzer.analyze>[0]) {
+      const key=digest(`${owner}:${identity}:`+JSON.stringify({files:input.files,facts:input.facts,task:input.task}));
       const cached=db.query('SELECT value FROM repository_analysis_cache WHERE key=? AND created>?').get(key,now()-30*86400_000) as {value:string}|null;
       if(cached)return JSON.parse(values.open(cached.value,`repository-analysis:${owner}`));
       const result=await analyzer.analyze(input);
@@ -151,14 +161,16 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     queue.put({id,owner:session.userId,workspace,kind:'github',data:JSON.stringify({repo,branch,workBranch,repoId:info.id,locale:repositoryLocale(req.body?.locale)}),status:JSON.stringify(emptyStatus(id)),updated:now(),version:auth.accounts.get(session.userId)!.session_version});queue.enqueue(id);res.status(202).json(view(queue.get(id)!));
   }));
   router.post('/api/connectors/pairing',protect((req,res)=>{
-    const session=user(req),workspace=session.workspace;if(queue.forWorkspace(workspace))throw Error('Disconnect the current repository first.');
-    const code=randomBytes(12).toString('hex').toUpperCase();db.query('DELETE FROM repository_pairing WHERE expires<? OR owner=?').run(now(),session.userId);db.query('INSERT INTO repository_pairing(code,owner,workspace,expires,version,locale) VALUES (?,?,?,?,?,?)').run(tokenHash(code),session.userId,workspace,now()+600_000,auth.accounts.get(session.userId)!.session_version,repositoryLocale(req.body?.locale));res.json({code,expires:now()+600_000});
+    const session=user(req);res.json(issuePairing(session.userId,session.workspace,req.body?.locale,null));
   }));
   router.post('/api/repository-connector/claim',protect(async(req,res)=>{
     if(typeof req.body?.code!=='string'||req.body.code.length!==24)throw Error('Invalid pairing code.');
-    const pair=db.query('DELETE FROM repository_pairing WHERE code=? AND expires>? RETURNING *').get(tokenHash(req.body.code.toUpperCase()),now()) as {owner:number;workspace:string;version:number;locale:string}|null;
-    if(!pair||auth.accounts.get(pair.owner)?.session_version!==pair.version)throw Error('Pairing expired.');await archive(pair.workspace);
-    const token=authToken(),id=crypto.randomUUID();queue.put({id,owner:pair.owner,workspace:pair.workspace,kind:'local',data:JSON.stringify({token:tokenHash(token)}),status:JSON.stringify({...emptyStatus(id),phase:'folder'}),updated:now(),version:pair.version});res.json({id,token,locale:repositoryLocale(pair.locale)});
+    const pair=db.query('DELETE FROM repository_pairing WHERE code=? AND expires>? RETURNING *').get(tokenHash(req.body.code.toUpperCase()),now()) as {owner:number;workspace:string;version:number;locale:string;challenge:string|null}|null;
+    if(!pair||auth.accounts.get(pair.owner)?.session_version!==pair.version)throw Error('Pairing expired.');
+    if(pair.challenge&&(typeof req.body.verifier!=='string'||createHash('sha256').update(req.body.verifier).digest('hex')!==pair.challenge))throw Error('Pairing was started by another process.');
+    await archive(pair.workspace);
+    const token=authToken(),id=crypto.randomUUID();queue.put({id,owner:pair.owner,workspace:pair.workspace,kind:'local',data:JSON.stringify({token:tokenHash(token)}),status:JSON.stringify({...emptyStatus(id),phase:'folder'}),updated:now(),version:pair.version});
+    res.json({id,token,locale:repositoryLocale(pair.locale),workspaceName:hosted.store.listWorkspaces(pair.owner,false).find(w=>w.id===pair.workspace)?.name});
   }));
   router.post('/api/repository-connector/poll',protect((req,res)=>{const c=connector(req);db.query('UPDATE repository_connections SET updated=? WHERE id=?').run(now(),c.id);res.json({id:c.id,analysisIdentity:digest(hosted.store.settings(c.owner)??''),commands:queue.commands(c.id).map(command=>({id:command.id,...JSON.parse(command.data)}))});}));
   router.post('/api/repository-connector/analyze',protect(async(req,res)=>{
@@ -300,5 +312,5 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   let lastReconcile=0;
   const tick=async()=>{if(now()-lastReconcile>60_000){lastReconcile=now();for(const c of queue.list())if(c.kind==='github'&&JSON.parse(c.status).phase!=='conflict'&&(JSON.parse(c.data).failures??0)<3){ try {const data=JSON.parse(c.data),token=await tokenFor(c.owner),ref=await githubApi(token,fetcher)<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);if(ref.object.sha!==JSON.parse(c.status).analyzedRevision)queue.enqueue(c.id);} catch {queue.update(c.id,{phase:'paused',error:'Repository authorization or network is unavailable.'});} }}await runNext();};
   const timer=options.repositoryWorker?setInterval(()=>void tick().catch(()=>{}),1000):undefined;timer?.unref();
-  return {router,queue,runNext,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  return {router,queue,runNext,issuePairing,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }
