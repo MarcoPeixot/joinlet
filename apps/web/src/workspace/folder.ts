@@ -8,7 +8,7 @@ import type { StorageAdapter } from '@strukt/workspace';
 export interface FileHandleLike {
   kind: 'file';
   name: string;
-  getFile(): Promise<{ text(): Promise<string>; lastModified: number }>;
+  getFile(): Promise<{ text(): Promise<string>; lastModified: number; size?: number }>;
   createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }>;
 }
 
@@ -143,16 +143,16 @@ export async function requestPermission(handle: DirHandleLike): Promise<boolean>
   return ((await handle.requestPermission?.({ mode: 'readwrite' })) ?? 'granted') === 'granted';
 }
 
-type Picker = (options: { mode: 'readwrite'; id?: string }) => Promise<DirHandleLike>;
+type Picker = (options: { mode: 'read' | 'readwrite'; id?: string }) => Promise<DirHandleLike>;
 
 export function canPickFolder(): boolean {
   return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 }
 
 /** Folder picker; `null` when the user cancels. */
-export async function pickFolder(): Promise<DirHandleLike | null> {
+export async function pickFolder(mode: 'read' | 'readwrite' = 'readwrite'): Promise<DirHandleLike | null> {
   try {
-    return await (window as unknown as { showDirectoryPicker: Picker }).showDirectoryPicker({ mode: 'readwrite', id: 'strukt' });
+    return await (window as unknown as { showDirectoryPicker: Picker }).showDirectoryPicker({ mode, id: 'strukt' });
   } catch (err) {
     if ((err as { name?: string } | null)?.name === 'AbortError') return null;
     throw err;

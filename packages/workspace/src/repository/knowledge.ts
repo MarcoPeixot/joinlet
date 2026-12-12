@@ -1,5 +1,5 @@
 import {posix} from 'node:path';
-import {digest} from './reader';
+import {digest} from './sourceRules';
 import {addItem} from '../workspace';
 import type {WorkspaceData} from '../workspace';
 import {BOARD_MAX_ITEMS,itemCardId,reconcileBoard} from '../board';

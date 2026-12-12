@@ -3111,7 +3111,6 @@
   "Não foi possível abrir a pasta.": "Could not open the folder.",
   "O conector está desconectado. Inicie joinlet connect no computador pareado.": "The connector is offline. Start joinlet connect on the paired computer.",
   "Este workspace está conectado ao GitHub. Crie outro workspace para conectar uma pasta local.": "This workspace is connected to GitHub. Create another workspace to connect a local folder.",
-  "Conecte este computador no painel para escolher uma pasta.": "Connect this computer in the panel to choose a folder.",
   "Não foi possível preparar a arquitetura da pasta.": "Could not prepare the folder architecture.",
   "A pasta ainda está sendo preparada. Acompanhe o progresso no painel.": "The folder is still being prepared. Follow progress in the panel.",
   "Não foi possível carregar os workspaces.": "Could not load workspaces.",
@@ -3189,5 +3188,15 @@
   "Visual": "Visual",
   "Montando a interface…": "Building the interface…",
   "Interface incompleta.": "Incomplete interface.",
-  "Não consegui montar esta interface.": "I couldn't build this interface."
+  "Não consegui montar esta interface.": "I couldn't build this interface.",
+  "Escolha a pasta do projeto no painel.": "Choose the project folder in the panel.",
+  "Escolher pasta do projeto": "Choose project folder",
+  "O código é analisado neste computador e não é enviado. Vão para o workspace o diagrama, os documentos do projeto e as linhas citadas como evidência.": "The code is analyzed on this computer and is not uploaded. The workspace receives the diagram, the project documents and the lines cited as evidence.",
+  "Lendo e analisando a pasta…": "Reading and analyzing the folder…",
+  "Arquitetura criada a partir de {0} arquivos.": "Architecture created from {0} files.",
+  "Arquitetura criada a partir de {0} arquivos. Para atualizar, escolha a pasta de novo.": "Architecture created from {0} files. To update it, choose the folder again.",
+  "Para manter a pasta sincronizada sozinha, use o conector do Joinlet (precisa estar instalado):": "To keep the folder in sync on its own, use the Joinlet connector (it must be installed):",
+  "Abra um workspace antes de escolher a pasta.": "Open a workspace before choosing the folder.",
+  "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
+  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder."
 }

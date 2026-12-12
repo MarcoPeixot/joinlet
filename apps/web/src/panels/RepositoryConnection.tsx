@@ -12,8 +12,8 @@ import { inputClass } from '../ui/controls';
 import { Select } from '../ui/Select';
 import { AgentNextStep } from './AgentNextStep';
 import { requestAuthHeaders } from '../workspace/requestAuth';
-import { openConnectedRepository, openFolderPicker } from '../workspace/boot';
-import { canPickFolder } from '../workspace/folder';
+import { importFolderArchitecture, openConnectedRepository, openFolderPicker } from '../workspace/boot';
+import { canPickFolder, pickFolder } from '../workspace/folder';
 
 const PHASE: Record<string,string> = { queued:'Aguardando análise',folder:'Escolha a pasta no computador',git:'Verificando Git',files:'Lendo arquivos',architecture:'Analisando arquitetura',sync:'Gravando arquitetura',ready:'Arquitetura atualizada',review:'Revisão necessária',paused:'Análise pendente',conflict:'Conflito encontrado',disconnected:'Conector desconectado',error:'Não foi possível sincronizar' };
 type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch?:string;updated?:number;pendingWrites?:number};
@@ -23,6 +23,7 @@ const settled=(c:Connection)=>!!c.persistedRevision&&['ready','paused','review']
 const phaseLabel=(c:Connection)=>c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
 export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const [connections,setConnections]=useState<Connection[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[path,setPath]=useState(''),[pair,setPair]=useState<string|null>(null),[repos,setRepos]=useState<{name:string;branch:string}[]>([]),[repo,setRepo]=useState(''),[branch,setBranch]=useState(''),[branches,setBranches]=useState<string[]>([]);
+  const [analyzing,setAnalyzing]=useState(false),[imported,setImported]=useState<number|null>(null);
   const [instructions,setInstructions]=useState(false),[mcp,setMcp]=useState<{url:string;token?:string}|null>(null);
   const [githubConfigured,setGithubConfigured]=useState(false),[githubInstallUrl,setGithubInstallUrl]=useState<string|null>(null),[reposLoaded,setReposLoaded]=useState(false),[githubConnected,setGithubConnected]=useState(false),[connecting,setConnecting]=useState(false);
   const pendingOpen=useRef<string|null>(null);
@@ -58,6 +59,8 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
     void listRepos().catch(()=>setGithubConnected(false));
   },[cloud,githubConfigured,githubConnected,reposLoaded,connections.length]);
   const pick=()=>run(async()=>{if(!available){setInstructions(true);return;}const result=await request('/api/repositories/pick',{});if(result.path){setPath(result.path);await connect(result.path);}});
+  // The picker needs the click's user gesture: it is the first thing the handler does.
+  const analyzeFolder=()=>run(async()=>{const handle=await pickFolder('read');if(!handle)return;setImported(null);setAnalyzing(true);try{setImported(await importFolderArchitecture(handle));}finally{setAnalyzing(false);}});
   const listRepos=async()=>{const data=await request('/api/repositories/github/repos');setRepos(data.repos);setReposLoaded(true);if(data.repos.length===1)await chooseRepo(data.repos[0].name,data.repos);};
   const loadRepos=()=>run(async()=>{try{await listRepos();}catch(error){if(!['github_authorization_required','github_authorization_expired'].includes((error as {code?:string}).code??''))throw error;const auth=await request('/api/repositories/github/authorize',{});window.location.assign(auth.url);}});
   const chooseRepo=async(name:string,list=repos)=>{setRepo(name);setBranch(list.find(r=>r.name===name)?.branch??'');const data=await request(`/api/repositories/github/branches?repo=${encodeURIComponent(name)}`);setBranches(data.branches);};
@@ -72,9 +75,15 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
       {!available&&<p className="text-caption text-muted">{canPickFolder()?uiText('Acesso direto do navegador: salva .arch; Git e acompanhamento em segundo plano exigem o conector.'):uiText('Execute joinlet open no computador para habilitar pasta, Git e análise do projeto.')}</p>}
     </>}
     {cloud&&available&&connections.length===0&&<>
-      <p className="text-caption text-muted">{uiText('Na pasta do projeto, rode este comando e autorize no navegador:')}</p>
+      {canPickFolder()&&<>
+        <Button variant="primary" disabled={busy} icon={<FolderOpen size={14}/>} onClick={()=>void analyzeFolder()}>{uiText('Escolher pasta do projeto')}</Button>
+        <p className="text-caption text-muted">{uiText('O código é analisado neste computador e não é enviado. Vão para o workspace o diagrama, os documentos do projeto e as linhas citadas como evidência.')}</p>
+        {analyzing&&<p role="status" className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{uiText('Lendo e analisando a pasta…')}</p>}
+        {imported!==null&&<><p role="status" className="flex items-center gap-2 text-caption"><Check size={12} className="shrink-0"/>{uiText('Arquitetura criada a partir de {0} arquivos. Para atualizar, escolha a pasta de novo.',[String(imported)])}</p><AgentNextStep url={agentMcpUrl()??window.location.origin+'/mcp'}/></>}
+      </>}
+      <p className="text-caption text-muted">{canPickFolder()?uiText('Para manter a pasta sincronizada sozinha, use o conector do Joinlet (precisa estar instalado):'):uiText('Na pasta do projeto, rode este comando e autorize no navegador:')}</p>
       <CopyCode text={window.location.origin==='https://app.joinlet.co'?'joinlet connect':`joinlet connect --cloud-url ${window.location.origin}`} label={uiText('Copiar comando')}/>
-      <p className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{uiText('Aguardando o comando. Esta tela avança sozinha quando a pasta conectar.')}</p>
+      {!canPickFolder()&&<p className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{uiText('Aguardando o comando. Esta tela avança sozinha quando a pasta conectar.')}</p>}
       <Button variant="secondary" disabled={busy} icon={<FolderOpen size={14}/>} onClick={()=>void run(async()=>{const result=await request('/api/connectors/pairing',{locale:getLocale()});setPair(result.code);})}>{uiText('Computador sem navegador: gerar código')}</Button>
       {pair&&<div className="text-caption"><p>{uiText('Execute no computador. O código expira em dez minutos.')}</p><CopyCode text={`joinlet connect --cloud-url ${window.location.origin} --pair ${pair}`} label={uiText('Copiar comando de conexão')}/></div>}
       {repos.length===0&&(githubConnected&&!reposLoaded?<p className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{uiText('Carregando seus repositórios…')}</p>:<Button variant="secondary" disabled={busy||!githubConfigured} icon={<GitBranch size={14}/>} onClick={()=>void loadRepos()}>{uiText('Conectar repositório GitHub')}</Button>)}
