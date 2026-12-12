@@ -1,8 +1,6 @@
 import { Parser, Language, type Node } from 'web-tree-sitter';
-import { readFileSync, existsSync } from 'node:fs';
-import { dirname, join, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { extname } from 'node:path';
+import { parserAsset } from '#parser-assets';
 
 export const EXTRACTION_VERSION = 'syntax-v1-evidence-v2';
 import type { ImportUsage, SyntaxImport, SyntaxResult } from './contracts';
@@ -10,20 +8,11 @@ export type { SyntaxResult } from './contracts';
 const extensions: Record<string, string> = { js:'javascript',jsx:'javascript',mjsx:'javascript',cjsx:'javascript',mtsx:'tsx',ctsx:'tsx',mjs:'javascript',cjs:'javascript',ts:'typescript',mts:'typescript',cts:'typescript',tsx:'tsx',py:'python',java:'java',go:'go',rs:'rust',rb:'ruby',php:'php',cs:'c_sharp',fs:'fsharp',c:'c',h:'c',cpp:'cpp',swift:'swift',kt:'kotlin',kts:'kotlin',scala:'scala' };
 const languages = new Map<string, Promise<Language>>();
 let initialization: Promise<void> | undefined;
-let manifest: { assets: { file: string; sha256: string }[] };
-function asset(file: string): Uint8Array {
-  const source = fileURLToPath(new URL('../../parsers/', import.meta.url));
-  const root = existsSync(join(source,'manifest.json')) ? source : join(dirname(process.execPath),'parsers');
-  manifest ??= JSON.parse(readFileSync(join(root,'manifest.json'),'utf8'));
-  const bytes = readFileSync(join(root,file));
-  if (manifest.assets.find(a=>a.file===file)?.sha256 !== createHash('sha256').update(bytes).digest('hex')) throw Error(`Parser asset failed integrity verification: ${file}`);
-  return bytes;
-}
 async function language(name: string): Promise<Language> {
-  initialization ??= Parser.init({ wasmBinary: asset('web-tree-sitter.wasm') });
+  initialization ??= parserAsset('web-tree-sitter.wasm').then(wasmBinary => Parser.init({ wasmBinary }));
   await initialization;
   let loaded = languages.get(name);
-  if (!loaded) { loaded = Language.load(asset(`tree-sitter-${name}.wasm`)); languages.set(name,loaded); }
+  if (!loaded) { loaded = parserAsset(`tree-sitter-${name}.wasm`).then(bytes => Language.load(bytes)); languages.set(name,loaded); }
   return loaded;
 }
 const nc=(node:Node|null|undefined):Node[] => (node?.namedChildren??[]).filter((child):child is Node=>child!==null);

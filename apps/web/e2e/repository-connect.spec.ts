@@ -1,6 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { addItem, newWorkspace, workspaceFiles } from '../../../packages/workspace/src/workspace';
 
 let server: ChildProcess, origin: string;
 test.beforeAll(async () => {
@@ -12,6 +13,11 @@ test.beforeAll(async () => {
   });
 });
 test.afterAll(async () => { server?.kill('SIGTERM'); if (server?.exitCode === null) await new Promise((done) => server.once('exit', done)); });
+
+async function openConnectPanel(page: Page) {
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Connect computer or repository…', exact: true }).click();
+}
 
 const status = (patch: Record<string, unknown>) => ({
   id: 'c1', phase: 'queued', completed: 0, total: 0, analyzedRevision: null, persistedRevision: null, coverage: 'partial', pending: [], proposals: [],
@@ -48,8 +54,7 @@ test('connecting a GitHub repository: repositories appear by themselves, progres
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'New diagram', exact: true }).click();
   await page.getByRole('textbox', { name: 'Diagram name', exact: true }).fill('Twin');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: /^Panels/ }).click();
-  await page.getByRole('menuitemcheckbox', { name: /^GitHub/ }).click();
+  await openConnectPanel(page);
 
   // No "Connect GitHub repository" click: the only repository and its branch are already chosen.
   const repo = page.getByRole('combobox', { name: 'GitHub repository' }), branch = page.getByRole('combobox', { name: 'Repository branch' });
@@ -78,4 +83,90 @@ test('connecting a GitHub repository: repositories appear by themselves, progres
   await expect(next).toContainText('claude mcp add --scope user --transport http joinlet');
   await expect(next).toContainText('get_architecture');
   await expect(page.getByRole('button', { name: 'Copy request' })).toBeVisible();
+});
+
+const PROJECT: Record<string, string> = {
+  'README.md': '# Shop\n\nA small shop with a web front end and a Python API.\n',
+  '.gitignore': 'local/\n',
+  '.env': 'TOKEN=SENTINEL_ENV\n',
+  'local/notes.py': 'SENTINEL_IGNORED = 1\n',
+  'backend/app/main.py': 'from app.routers import users\n',
+  'backend/app/routers/users.py': 'from app.services import accounts\n',
+  'backend/app/services/accounts.py': 'def total():\n    return "SENTINEL_BODY"\n',
+  'web/src/main.ts': "import { get } from './api/client';\nget();\n",
+  'web/src/api/client.ts': 'export const get = () => fetch("/api/users");\n',
+};
+
+/** The native picker cannot be driven: hand the app a real directory from the browser's private file system. */
+async function pickerReturns(page: Page, files: Record<string, string>) {
+  await page.addInitScript((files) => {
+    Object.assign(window, { showDirectoryPicker: async () => {
+      const project = await (await navigator.storage.getDirectory()).getDirectoryHandle('shop', { create: true });
+      for (const [path, text] of Object.entries(files)) {
+        const parts = path.split('/'), name = parts.pop()!;
+        let dir = project;
+        for (const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
+        const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        await writable.write(text);
+        await writable.close();
+      }
+      return project;
+    } });
+  }, files);
+}
+
+/** A fresh account on a workspace with one empty diagram. */
+async function openNewWorkspace(page: Page) {
+  const email = randomUUID() + '@example.test', password = 'fixture-' + randomUUID();
+  await page.goto(origin + '/app/?lang=en');
+  await page.getByRole('button', { name: 'Sign in to your account', exact: true }).click();
+  await page.getByRole('button', { name: 'Create an account', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Diagram name', exact: true }).fill('Draft');
+  await page.keyboard.press('Enter');
+}
+
+test('choosing the project folder draws the architecture in the workspace without uploading the code', async ({ page }) => {
+  await pickerReturns(page, PROJECT);
+  const sent: string[] = [], failures: string[] = [];
+  page.on('request', (request) => sent.push(request.postData() ?? ''));
+  page.on('response', (response) => { if (response.status() >= 400 && response.request().method() !== 'GET') failures.push(`${response.status()} ${response.url()}`); });
+
+  await openNewWorkspace(page);
+  // The workspace menu's "Open folder…" goes straight to the folder picker.
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: /^Open folder/ }).click();
+  await expect(page.getByText(/Architecture created from \d+ files/).first()).toBeVisible({ timeout: 60000 });
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  expect(failures).toEqual([]);
+  expect(sent.join('\n')).not.toMatch(/SENTINEL/);
+
+  // The panel's button does the same, and choosing again updates instead of failing on what is already there.
+  await openConnectPanel(page);
+  await page.getByRole('button', { name: 'Choose project folder', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /To update it, choose the folder again/ })).toBeVisible({ timeout: 60000 });
+  expect(failures).toEqual([]);
+
+  // It is saved in the workspace, not only drawn: it survives a reload.
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Workspace' }).getByText(/Overview/).first()).toBeVisible();
+});
+
+test('a folder that already has .arch opens it in an untouched workspace', async ({ page }) => {
+  const data = addItem(newWorkspace('Curated'), 'doc', 'Decisions we made', '# Decisions we made\n\nWritten by hand.\n').data;
+  const arch = Object.fromEntries(Object.entries(workspaceFiles(data)).map(([path, text]) => ['.arch/' + path, text]));
+  // `cloud.json` is something a cloud workspace refuses to store: it must be left behind, not fail the import.
+  await pickerReturns(page, { ...PROJECT, ...arch, '.arch/cloud.json': '{}' });
+  await openNewWorkspace(page);
+
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: /^Open folder/ }).click();
+  await expect(page.getByText(/Architecture created from \d+ files/).first()).toBeVisible({ timeout: 60000 });
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Workspace' }).getByText('Decisions we made')).toBeVisible();
 });

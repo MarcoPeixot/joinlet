@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { digest } from './reader';
+import { digest } from './sourceRules';
 import type { RepositoryAnalyzer, RepositoryAnalysis } from './contracts';
 
 /** Only validated analysis responses are cached; source text is hashed, never persisted here. */

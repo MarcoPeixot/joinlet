@@ -9,7 +9,7 @@ import { mergeIntoDiagram } from '../syncMerge';
 import { applyOps } from '@strukt/core';
 import { reconcileBoard } from '../board';
 import { slugify, uniqueSlug } from '../slug';
-import { digest } from './reader';
+import { digest } from './sourceRules';
 
 /** Keep existing portable mapping slugs, which are identifiers rather than titles. */
 function addSourceDiagram(data: WorkspaceData, slug: string): WorkspaceData {

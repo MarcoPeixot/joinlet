@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { digest } from './reader';
+import { digest } from './sourceRules';
 import { developmentSource } from './sourceKinds';
 import type { RepositoryFact, RepositoryLocale, RepositoryOverview, RepositoryProposal, SourceRef } from './contracts';
 
