@@ -65,7 +65,7 @@ export async function generateRichDoc(client: AiClient, request: RichDocRequest,
   const response = await client.beta.messages.create(
     {
       model: models.doc,
-      max_tokens: 32000,
+      max_tokens: 16000,
       system: [{ type: 'text', text: RICH_DOC_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
       tools: [RICH_DOC_TOOL],
       tool_choice: { type: 'auto', disable_parallel_tool_use: true },

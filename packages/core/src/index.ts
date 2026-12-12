@@ -21,7 +21,7 @@ export { readChatEdit, sketchEditError } from './chatEdit';
 export type { RichBlock, RichDoc, RichTone } from './richDoc';
 export { RICH_DOC_SCHEMA, RICH_LIMITS, readRichDoc } from './richDoc';
 export type { A2uiRead, ChatSegment } from './a2ui';
-export { A2UI_CATALOG_ID, A2UI_COMPONENTS, A2UI_FENCE, A2UI_FUNCTIONS, A2UI_LIMITS, A2UI_VERSION, readA2uiMessages, splitA2ui } from './a2ui';
+export { A2UI_CATALOG_ID, A2UI_COMPONENTS, A2UI_FENCE, A2UI_FUNCTIONS, A2UI_LIMITS, A2UI_VERSION, readA2uiMessages, splitA2ui, stripA2ui } from './a2ui';
 export { splitDiagram } from './splitDiagram';
 export type { DiagramPart } from './chatEdit';
 export { readChatModel } from './chatModel';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { A2UI_LIMITS, readA2uiMessages, splitA2ui } from './a2ui';
+import { A2UI_LIMITS, readA2uiMessages, splitA2ui, stripA2ui } from './a2ui';
 
 const surface = (...components: unknown[]) => [{ version: '1.0', createSurface: { surfaceId: 's', components } }];
 const ok = (value: unknown) => readA2uiMessages(JSON.stringify(value));
@@ -88,5 +88,17 @@ describe('readA2uiMessages', () => {
 
   it('refuses __proto__ keys', () => {
     expect(readA2uiMessages('[{"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/","value":{"__proto__":{"x":1}}}}]')).toMatchObject({ ok: false });
+  });
+});
+
+describe('stripA2ui', () => {
+  it('leaves the words around an interface, and nothing of its JSON', () => {
+    expect(stripA2ui('Preencha:\n\n```a2ui\n[{"version":"1.0"}]\n```\n\nDepois eu continuo.')).toBe('Preencha:\n\nDepois eu continuo.');
+  });
+
+  it('keeps other code fences, drops an unclosed interface, and is empty for an answer that was only an interface', () => {
+    expect(stripA2ui('a\n```json\n{"x":1}\n```\nb')).toBe('a\n```json\n{"x":1}\n```\nb');
+    expect(stripA2ui('Veja:\n```a2ui\n[{"ver')).toBe('Veja:');
+    expect(stripA2ui('```a2ui\n[]\n```')).toBe('');
   });
 });

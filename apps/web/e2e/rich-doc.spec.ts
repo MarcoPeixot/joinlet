@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { axeFindings } from './support/axe';
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Workspace' });
 const markdown = [
@@ -41,6 +42,9 @@ test('a document opens as a visual form: hero, cards, steps, callout and table',
   await expect(rich.locator('.sk-rich-callout[data-tone="warning"]')).toContainText('ponto único de falha');
   await expect(rich.locator('.sk-rich-table tbody tr')).toHaveCount(2);
   await page.screenshot({ path: testInfo.outputPath('basic.png') });
+  // The hero is the page's h1: sections start at h2, so heading order holds (WCAG, axe).
+  await expect(rich.getByRole('heading', { level: 2, name: 'Componentes' })).toBeVisible();
+  expect(await axeFindings(page)).toEqual([]);
 
   // The editor stays mounted behind it: switching back shows the same text, untouched.
   await page.getByRole('button', { name: 'Editar', exact: true }).click();

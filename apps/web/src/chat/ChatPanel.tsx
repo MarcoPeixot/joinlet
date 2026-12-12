@@ -25,7 +25,7 @@ import { DiagramReferences } from '../workspace/DiagramReferences';
 import type { CitationResolver } from './citations';
 import { goToCitation } from './reveal';
 import { chatStore, useChat } from './session';
-import { readA2uiMessages, splitA2ui } from '@strukt/core';
+import { readA2uiMessages, splitA2ui, stripA2ui } from '@strukt/core';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import type { ChatMessage } from './store';
@@ -301,12 +301,12 @@ export function ChatPanel() {
                 {message.undo && <Button size="sm" className="mt-2" disabled={loading} icon={<RotateCcw size={12} />} onClick={() => chatStore.getState().undoChange(message.id)}>{uiText("Desfazer alteração")}</Button>}
               </div>}
               {!(loading && index === messages.length - 1) && <div className="sk-chat-message-actions">
-                <IconButton label={uiText("Copiar resposta")} iconSize={14} onClick={() => { void navigator.clipboard.writeText(message.content).then(() => showToast(uiText("Resposta copiada.")), () => showToast(uiText("Não foi possível copiar."))); }}><Copy /></IconButton>
-                {!messages[index - 1]?.assistant && <IconButton label={uiText("Salvar resposta como documento")} iconSize={14} onClick={() => void saveMarkdownAsDoc(docTitle(message.content, title || uiText("Resposta do chat")), message.content)}><FileText /></IconButton>}
+                <IconButton label={uiText("Copiar resposta")} iconSize={14} onClick={() => { void navigator.clipboard.writeText(stripA2ui(message.content) || message.content).then(() => showToast(uiText("Resposta copiada.")), () => showToast(uiText("Não foi possível copiar."))); }}><Copy /></IconButton>
+                {!messages[index - 1]?.assistant && !!stripA2ui(message.content) && <IconButton label={uiText("Salvar resposta como documento")} iconSize={14} onClick={() => void saveMarkdownAsDoc(docTitle(stripA2ui(message.content), title || uiText("Resposta do chat")), stripA2ui(message.content))}><FileText /></IconButton>}
               </div>}
               {message.interrupted && <div className="mt-1 flex flex-wrap items-center gap-2"><p className="text-caption text-faint">{uiText("Resposta interrompida.")}</p>{index === messages.length - 1 && !loading && !error && <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => void chatStore.getState().retry()}>{uiText("Gerar novamente")}</Button>}</div>}
-              {messages[index - 1]?.assistant && !message.interrupted && !(loading && index === messages.length - 1) && (
-                <Button size="sm" className="mt-2" icon={<FileText size={13} />} onClick={() => void saveMarkdownAsDoc(docTitle(message.content, messages[index - 1]!.assistant!.name), message.content)}>{uiText("Salvar como documento")}</Button>
+              {messages[index - 1]?.assistant && !message.interrupted && !(loading && index === messages.length - 1) && !!stripA2ui(message.content) && (
+                <Button size="sm" className="mt-2" icon={<FileText size={13} />} onClick={() => void saveMarkdownAsDoc(docTitle(stripA2ui(message.content), messages[index - 1]!.assistant!.name), stripA2ui(message.content))}>{uiText("Salvar como documento")}</Button>
               )}
             </div>
           ),

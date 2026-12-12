@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { axeFindings } from './support/axe';
 
 const CATALOG = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 const ui = (surfaceId: string, components: unknown[], dataModel?: unknown) => '```a2ui\n' + JSON.stringify([{ version: '1.0', createSurface: { surfaceId, catalogId: CATALOG, components, ...(dataModel ? { dataModel } : {}) } }]) + '\n```';
@@ -102,4 +103,55 @@ test('an interface that never closed is not drawn half-way', async ({ page }) =>
   await ask(page, panel, 'oi');
   await expect(panel.getByText('Interface incompleta.')).toBeVisible();
   await expect(panel.locator('.sk-a2ui')).toHaveCount(0);
+});
+
+test('an interface with every kind of input passes axe (24px targets, labels)', async ({ page }) => {
+  const everything = ui('s3', [
+    { id: 'root', component: 'Card', child: 'col' },
+    { id: 'col', component: 'Column', children: ['title', 'tabs', 'nome', 'pick', 'chips', 'ok', 'slider', 'when', 'row'] },
+    text('title', 'Novo serviço'),
+    { id: 'tabs', component: 'Tabs', tabs: [{ title: 'Geral', child: 'tg' }, { title: 'Avançado', child: 'ta' }] },
+    text('tg', 'Dados gerais'),
+    text('ta', 'Opções avançadas'),
+    { id: 'nome', component: 'TextField', label: 'Nome do serviço', value: { '@path': '/n' } },
+    { id: 'pick', component: 'ChoicePicker', label: 'Tipo', variant: 'mutuallyExclusive', options: [{ label: 'API', value: 'api' }, { label: 'Worker', value: 'w' }], value: { '@path': '/t' } },
+    { id: 'chips', component: 'ChoicePicker', label: 'Camadas', variant: 'multipleSelection', displayStyle: 'checkbox', options: [{ label: 'Cache', value: 'c' }, { label: 'Fila', value: 'f' }], value: { '@path': '/l' } },
+    { id: 'ok', component: 'CheckBox', label: 'Expor publicamente', value: { '@path': '/p' } },
+    { id: 'slider', component: 'Slider', label: 'Réplicas', min: 1, max: 10, value: { '@path': '/r' } },
+    { id: 'when', component: 'DateTimeInput', label: 'Entrega', enableDate: true, value: { '@path': '/d' } },
+    { id: 'row', component: 'Row', children: ['a', 'b'] },
+    ...button('a', 'Criar', { name: 'criar', userMessage: 'Criar', context: {} }),
+    ...button('b', 'Cancelar', { name: 'cancelar', userMessage: 'Cancelar', context: {} }),
+  ], { n: '', t: ['api'], l: [], p: false, r: 2, d: '' });
+  await page.route('**/api/ai/chat', (route) => route.fulfill(answer(`Aqui:\n\n${everything}`)));
+  const panel = await openChat(page);
+  await ask(page, panel, 'oi');
+  await expect(panel.getByRole('button', { name: 'Criar' })).toBeVisible();
+  expect(await axeFindings(page)).toEqual([]);
+});
+
+test('copying or saving an answer leaves the interface out', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route('**/api/ai/chat', (route) => route.fulfill(answer(`Escolha:\n\n${choose}\n\nDepois eu detalho.`)));
+  const panel = await openChat(page);
+  await ask(page, panel, 'Qual banco?');
+  await expect(panel.locator('.sk-a2ui')).toBeVisible();
+  await panel.getByRole('button', { name: 'Copiar resposta' }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe('Escolha:\n\nDepois eu detalho.');
+  await panel.getByRole('button', { name: 'Salvar resposta como documento' }).click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await expect(editor).toContainText('Depois eu detalho.');
+  await expect(editor).not.toContainText('createSurface');
+  await expect(editor).not.toContainText('a2ui');
+});
+
+test('an answer that is only an interface has nothing to save as a document', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route('**/api/ai/chat', (route) => route.fulfill(answer(choose)));
+  const panel = await openChat(page);
+  await ask(page, panel, 'Qual banco?');
+  await expect(panel.locator('.sk-a2ui')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Salvar resposta como documento' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Copiar resposta' })).toBeVisible();
 });
