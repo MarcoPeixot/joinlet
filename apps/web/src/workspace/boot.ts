@@ -32,6 +32,8 @@ import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
 import type { AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
+// A static import on purpose: an `import()` here splits one more script off the initial load (budget: e2e:production).
+import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
 import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog } from './catalog';
@@ -565,7 +567,6 @@ export async function importFolderArchitecture(handle: DirHandleLike): Promise<n
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
   await workspace.flush();
-  const { writeBatch } = await import('@strukt/workspace/repository-transaction');
   await writeBatch(target, reply.changes);
   await workspace.reload();
   if (Object.hasOwn(workspace.store.getState().data?.diagrams ?? {}, 'repository')) {
