@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 695,
+        "line": 696,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 242,
+        "line": 244,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b50fa85d"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 245,
+        "line": 247,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
