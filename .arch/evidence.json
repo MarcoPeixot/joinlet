@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 648,
+        "line": 696,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 241,
+        "line": 244,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b50fa85d"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 244,
+        "line": 247,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -931,19 +931,19 @@
       },
       {
         "contains": "\"react\": \"^19.3.0\",",
-        "line": 45,
+        "line": 47,
         "path": "apps/web/package.json",
         "snippet": "09526953"
       },
       {
         "contains": "\"react-dom\": \"^19.3.0\",",
-        "line": 46,
+        "line": 48,
         "path": "apps/web/package.json",
         "snippet": "b6c5e60d"
       },
       {
         "contains": "\"tailwindcss\": \"^4.3.3\",",
-        "line": 60,
+        "line": 62,
         "path": "apps/web/package.json",
         "snippet": "6cd7782a"
       },
@@ -2311,7 +2311,7 @@
       },
       {
         "contains": "export async function openRepositoryFolder",
-        "line": 11,
+        "line": 12,
         "path": "apps/web/src/workspace/openRepositoryFolder.ts",
         "snippet": "153f2344"
       },
@@ -2371,13 +2371,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 36,
+        "line": 37,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 45,
+        "line": 46,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2633,7 +2633,7 @@
     "Syntax": [
       {
         "contains": "export async function parseSource",
-        "line": 44,
+        "line": 33,
         "path": "packages/workspace/src/repository/syntax.ts",
         "snippet": "454e1586"
       }
@@ -2693,7 +2693,7 @@
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 84,
+        "line": 93,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "057c4717"
       }
@@ -2701,7 +2701,7 @@
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 34,
+        "line": 35,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }

@@ -15,7 +15,7 @@ import { stableStringify } from '../json';
 import { contextFiles } from '../context';
 import { mergeIntoDiagram } from '../syncMerge';
 import { matchGlob, parseSources } from '../sources';
-import { digest, sourcePath } from './reader';
+import { digest, sourcePath } from './sourceRules';
 import { DEFAULT_REPOSITORY_CONFIG, REPOSITORY_CONFIG, REPOSITORY_STATE, RepositoryProviderNotConfigured } from './contracts';
 import type { RepositoryAnalyzer, RepositoryConfig, RepositoryEntry, RepositoryFact, RepositoryLocale, RepositoryProposal, RepositoryReader, RepositoryStatus, SourceRef } from './contracts';
 import { writeBatch } from './transaction';
@@ -98,7 +98,7 @@ export class RepositoryEngine {
         const text = await this.reader.read(entry.path); status.metrics.reads++;
         cached = { revision: entry.revision, text, hash: digest(text ?? '') }; this.cache.set(entry.path, cached);
       }
-      if (cached.text !== null) { texts.set(entry.path, cached.text); bytes += Buffer.byteLength(cached.text); }
+      if (cached.text !== null) { texts.set(entry.path, cached.text); bytes += new TextEncoder().encode(cached.text).length; }
       else status.pending.push(`Unreadable, binary or oversized file: ${entry.path}`);
       status.completed++;
     }

@@ -34,6 +34,8 @@
     "@strukt/json": "workspace:*",
     "@strukt/layout": "workspace:*",
     "@strukt/workspace": "workspace:*",
+    "@noble/hashes": "1.8.0",
+    "ignore": "7.0.5",
     "@xyflow/react": "^12.11.6",
     "dompurify": "^3.5.1",
     "lucide": "^1.47.0",

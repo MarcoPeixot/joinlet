@@ -1,7 +1,7 @@
 import type {RepositoryReader,RepositoryConfig} from './contracts';
 import {matchGlob} from '../sources';
 import type {RepositorySourceContext} from './guidance';
-import {sourcePath,digest} from './reader';
+import {sourcePath,digest} from './sourceRules';
 const analyzable=(path:string)=>sourcePath(path)&&/\.(?:[cm]?[jt]sx?|py|java|go|rs|rb|php|cs|fs|c|h|cpp|swift|kts?|scala|vue|svelte|astro|md|markdown|mdx|json|ya?ml|toml|tf|xml|mod|gradle)$|(?:^|\/)Dockerfile$/.test(path);
 export function scopedRepositoryReader(reader:RepositoryReader,config:Pick<RepositoryConfig,'include'|'exclude'>):RepositoryReader{
  const allowed=(path:string)=>sourcePath(path)&&config.include.some(p=>matchGlob(p,path))&&!config.exclude.some(p=>matchGlob(p,path));
