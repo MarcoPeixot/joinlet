@@ -10,13 +10,16 @@ test.beforeEach(async () => {
   host = await startCollabHost({ name: 'Documentos', docs: { um: { title: 'Um', text: 'Primeiro' }, dois: { title: 'Dois', text: 'Segundo' } } });
 });
 test.afterEach(async () => { await host?.dispose(); });
-async function split(page: Page, url: string) {
+/** `reader`: a read-only link opens each document as its visual form, so the text mode is chosen in every pane. */
+async function split(page: Page, url: string, reader = false) {
   await page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
   await page.goto(url);
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Um', exact: true }).click();
+  if (reader) await page.getByRole('button', { name: 'Texto', exact: true }).click();
   await expect(page.locator('.cm-content:visible')).toContainText('Primeiro');
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Dois', exact: true }).click();
+  if (reader) await page.locator('.sk-doc-pane').last().getByRole('button', { name: 'Texto', exact: true }).click();
   await expect(page.locator('.cm-content:visible')).toHaveCount(2);
   await expect(page.locator('.sk-doc-pane:visible').last().locator('.cm-content')).toContainText('Segundo');
 }
@@ -44,7 +47,7 @@ test('both split documents synchronize through their rooms, including edits in t
 test('a view-only guest can compare and export two documents without gaining editing actions', async ({ browser }) => {
   const context = await browser.newContext();
   try {
-    const page = await context.newPage(); await split(page, host.viewInvite);
+    const page = await context.newPage(); await split(page, host.viewInvite, true);
     for (const editor of await page.locator('.cm-content:visible').all()) {
       await expect(editor).toHaveAttribute('contenteditable', 'true'); // Selectable for reading; CodeMirror state is read-only.
       await editor.click(); await page.keyboard.type(' proibido');
@@ -53,5 +56,19 @@ test('a view-only guest can compare and export two documents without gaining edi
     await expect(page.locator('.cm-content:visible').last()).toHaveText('Segundo');
     await expect(page.getByRole('button', { name: 'Mostrar formatação', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Exportar PDF', exact: true })).toHaveCount(2);
+  } finally { await context.close(); }
+});
+test('a read-only guest reads the visual form, and cannot ask the AI to lay it out', async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+    await page.goto(host.viewInvite);
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Um', exact: true }).click();
+    const rich = page.getByRole('region', { name: 'Visão visual do documento' });
+    await expect(rich).toContainText('Primeiro');
+    await expect(rich.getByText('Visão básica')).toBeVisible();
+    await expect(rich.getByRole('button', { name: 'Gerar com IA' })).toHaveCount(0);
+    await expect(page.locator('.cm-content:visible')).toHaveCount(0);
   } finally { await context.close(); }
 });

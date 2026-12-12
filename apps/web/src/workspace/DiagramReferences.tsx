@@ -15,7 +15,8 @@ function thumbnail(snapshot: DiagramSnapshot, theme: Theme) {
   thumbnails.set(snapshot, cache);
   return cache[theme]!;
 }
-function Preview({ slug, title }: { slug: string; title: string }) {
+/** A real thumbnail of a workspace diagram that opens it; `large` for an embed that is the point of its block. */
+export function Preview({ slug, title, large = false }: { slug: string; title: string; large?: boolean }) {
   const element = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -74,7 +75,7 @@ function Preview({ slug, title }: { slug: string; title: string }) {
       aria-label={uiText('Abrir diagrama {0}', [title])}
       onClick={() => void goToCitation({ diagram: slug, id: '' })}
     >
-      <span className="flex h-28 w-full items-center justify-center overflow-hidden p-2">
+      <span className={`flex w-full items-center justify-center overflow-hidden p-2 ${large ? 'h-72' : 'h-28'}`}>
         {url ? (
           <img src={url} alt={uiText('Prévia de {0}', [title])} className="h-full w-full object-contain" />
         ) : (

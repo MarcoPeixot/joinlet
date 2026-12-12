@@ -3,7 +3,7 @@ import { JoActivity } from './JoActivity';
 import { localizedAssistants as BUILTIN_ASSISTANTS } from '../i18n/assistants';
 import type { Assistant } from '@strukt/workspace';
 import { ArrowDown, ArrowUp, ChevronDown, Copy, FileText, History, MessageCirclePlus, Plug, RotateCcw, Settings2, Sparkles, Square, Trash2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../ai/markdown';
 import { openSettings } from '../settings/store';
 import { isBrowserPreview } from '../settings/publicAccess';
@@ -25,6 +25,9 @@ import { DiagramReferences } from '../workspace/DiagramReferences';
 import type { CitationResolver } from './citations';
 import { goToCitation } from './reveal';
 import { chatStore, useChat } from './session';
+import { readA2uiMessages, splitA2ui } from '@strukt/core';
+import { ChunkBoundary } from '../ui/ChunkBoundary';
+import { lazyWithRetry } from '../ui/lazyWithRetry';
 import type { ChatMessage } from './store';
 
 const SUGGESTIONS = {
@@ -36,22 +39,44 @@ const SUGGESTIONS = {
 
 const isCitationHref = (href: string) => parseReferenceHref(href) !== null;
 
+/** The A2UI renderer and its catalog (a few hundred KB) load only when an answer carries an interface. */
+const A2uiView = lazyWithRetry(() => import('./a2ui/A2uiView'));
+const NOTE = "my-2 rounded-control border border-dashed border-line-strong px-3 py-2 text-caption text-muted";
+
+/** An interface in an answer: checked here first, drawn by the lazy renderer; a click on it is the person's next message. */
+function UiBlock({ source, complete, streaming, interactive }: { source: string; complete: boolean; streaming: boolean; interactive: boolean }) {
+  const read = useMemo(() => (complete ? readA2uiMessages(source) : null), [source, complete]);
+  if (!complete) return <p className={NOTE} role="status">{streaming ? uiText("Montando a interface…") : uiText("Interface incompleta.")}</p>;
+  if (!read?.ok) return <p className={NOTE} role="status">{uiText("Não consegui montar esta interface.")}</p>;
+  return (
+    <ChunkBoundary quiet>
+      <Suspense fallback={<p className={NOTE} role="status">{uiText("Montando a interface…")}</p>}>
+        <A2uiView messages={read.messages} interactive={interactive} onAction={(text) => { if (chatStore.getState().status !== 'loading') void chatStore.getState().send(text); }} />
+      </Suspense>
+    </ChunkBoundary>
+  );
+}
+
 /** The answer as Markdown; a citation (`[[Id]]` the workspace has) is a link, and a click on it goes to the element. */
-function Answer({ message, resolve }: { message: ChatMessage; resolve: CitationResolver }) {
+function Answer({ message, resolve, streaming, interactive }: { message: ChatMessage; resolve: CitationResolver; streaming: boolean; interactive: boolean }) {
   const ready = useMarkdownReady();
-  const html = useMemo(() => renderMarkdown(linkCitations(message.content, resolve), { citations: isCitationHref }), [message.content, ready, resolve]);
+  const segments = useMemo(() => splitA2ui(message.content), [message.content]);
+  const html = useMemo(() => segments.map((segment) => (segment.type === 'text' ? renderMarkdown(linkCitations(segment.text, resolve), { citations: isCitationHref }) : null)), [segments, ready, resolve]);
   return (
     <>
-    <div
-      className="sk-markdown text-body"
-      onClick={(event) => {
-        const target = parseReferenceHref((event.target as Element).closest('a')?.getAttribute('href'));
-        if (!target) return;
-        event.preventDefault();
-        void goToCitation(target);
-      }}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    {segments.map((segment, i) => segment.type === 'text' ? (
+      <div
+        key={i}
+        className="sk-markdown text-body"
+        onClick={(event) => {
+          const target = parseReferenceHref((event.target as Element).closest('a')?.getAttribute('href'));
+          if (!target) return;
+          event.preventDefault();
+          void goToCitation(target);
+        }}
+        dangerouslySetInnerHTML={{ __html: html[i] ?? '' }}
+      />
+    ) : <UiBlock key={i} source={segment.source} complete={segment.complete} streaming={streaming} interactive={interactive} />)}
     <DiagramReferences markdown={message.content} resolve={resolve} />
     </>
   );
@@ -270,7 +295,7 @@ export function ChatPanel() {
             )
           ) : (
             <div key={message.id} data-role="assistant" className="max-w-full self-start break-words">
-              <Answer message={message} resolve={resolve} />
+              <Answer message={message} resolve={resolve} streaming={loading && index === messages.length - 1} interactive={!loading && index === messages.length - 1} />
               {message.changeSummary && <div className="mt-2 rounded-control bg-panel-2 p-2.5 text-caption">
                 <p className="text-muted">{message.changeSummary}</p>
                 {message.undo && <Button size="sm" className="mt-2" disabled={loading} icon={<RotateCcw size={12} />} onClick={() => chatStore.getState().undoChange(message.id)}>{uiText("Desfazer alteração")}</Button>}

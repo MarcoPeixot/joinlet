@@ -1,0 +1,25 @@
+/* A2UI's basic components read --a2ui-* variables; here they are the app's tokens, so light, dark and contrast follow. */
+.sk-a2ui {
+  --a2ui-color-primary: var(--sk-accent-strong);
+  --a2ui-color-primary-light: var(--sk-accent-soft);
+  --a2ui-color-primary-hover: var(--sk-accent);
+  --a2ui-color-primary-dark: var(--sk-accent);
+  --a2ui-color-on-primary: var(--sk-accent-ink);
+  --a2ui-color-background: var(--sk-panel);
+  --a2ui-color-on-background: var(--sk-ink);
+  --a2ui-color-surface: var(--sk-panel-2);
+  --a2ui-color-on-surface: var(--sk-ink);
+  --a2ui-color-secondary: var(--sk-panel-3);
+  --a2ui-color-input: var(--sk-panel);
+  --a2ui-color-on-input: var(--sk-ink);
+  --a2ui-color-border: var(--sk-line-strong);
+  --a2ui-text-color-text: var(--sk-ink);
+  --a2ui-text-caption-color: var(--sk-muted);
+  --a2ui-border-radius: var(--sk-radius-control);
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: var(--font-ui);
+  color: var(--sk-ink);
+}
+.sk-a2ui[inert] { opacity: .62; }
