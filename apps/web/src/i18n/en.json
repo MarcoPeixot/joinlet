@@ -3174,5 +3174,20 @@
   "Excluir {0} itens": "Delete {0} items",
   "Diagramas, documentos e sketches do workspace (⌘B).": "Workspace diagrams, documents and sketches (⌘B).",
   "Abrir o chat": "Open Chat",
-  "Usar MCP": "Use MCP"
+  "Usar MCP": "Use MCP",
+  "Dica": "Tip",
+  "Atenção": "Warning",
+  "Perigo": "Danger",
+  "Diagrama indisponível": "Diagram unavailable",
+  "Visão visual do documento": "Visual view of the document",
+  "Visão gerada por IA": "AI-generated view",
+  "Visão básica": "Basic view",
+  "Gerar de novo": "Generate again",
+  "Preparando a visão…": "Preparing the view…",
+  "Documento vazio. Escreva no modo Editar.": "Empty document. Write in Edit mode.",
+  "Modo do documento": "Document mode",
+  "Visual": "Visual",
+  "Montando a interface…": "Building the interface…",
+  "Interface incompleta.": "Incomplete interface.",
+  "Não consegui montar esta interface.": "I couldn't build this interface."
 }

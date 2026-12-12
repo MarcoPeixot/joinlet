@@ -2,7 +2,7 @@ import { uiText } from '../i18n';
 import { webHref } from '@strukt/workspace';
 import { useEffect, useState } from 'react';
 import type createDOMPurify from 'dompurify';
-import type { marked as markedParser } from 'marked';
+import type { marked as markedParser, Token } from 'marked';
 
 /**
  * Markdown → sanitized HTML, shared by workspace docs and the AI documentation modal. The text can
@@ -72,6 +72,11 @@ export function useMarkdownReady(): boolean {
     return () => { live = false; };
   }, [ready]);
   return ready;
+}
+
+/** Markdown → tokens (the structure, not HTML); null until the parser has loaded (`useMarkdownReady`). */
+export function lexMarkdown(markdown: string): Token[] | null {
+  return parser ? parser.lexer(markdown, { gfm: true }) : null;
 }
 
 export function escapeHtml(text: string): string {

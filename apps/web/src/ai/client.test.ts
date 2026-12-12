@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { requestChat, requestDoc, requestOps } from './client';
+import { requestChat, requestDoc, requestOps, requestRichDoc } from './client';
 import type { Fetch } from './client';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -47,6 +47,28 @@ describe('requestDoc', () => {
     expect(fetchFn.mock.calls[0]![0]).toBe('/api/ai/doc');
     expect(await requestDoc('A > B', answer(json(503, { error: 'sem chave' })))).toEqual({ kind: 'offline', reason: 'sem chave' });
     expect(await requestDoc('', answer(json(400, { error: 'O diagrama está vazio.' })))).toEqual({ kind: 'error', message: 'O diagrama está vazio.' });
+  });
+});
+
+describe('requestRichDoc', () => {
+  const ask = { title: 'API', markdown: '# API', diagrams: [{ slug: 'main', title: 'Principal' }] };
+  const doc = { blocks: [{ type: 'hero', title: 'API', markdown: 'Texto.' }] };
+
+  it('posts the document and returns the view', async () => {
+    const fetchFn = answer(json(200, { doc, model: 'claude-sonnet-5' }));
+    expect(await requestRichDoc(ask, fetchFn)).toEqual({ kind: 'ok', doc });
+    expect(fetchFn).toHaveBeenCalledWith('/api/ai/richdoc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) });
+  });
+
+  it('checks the view again, so a damaged or foreign answer never reaches the renderer', async () => {
+    const invalid = { kind: 'error', message: 'Resposta inválida do servidor de IA.' };
+    expect(await requestRichDoc(ask, answer(json(200, { doc: { blocks: [{ type: 'iframe', src: 'x' }] } })))).toEqual(invalid);
+    expect(await requestRichDoc(ask, answer(json(200, {})))).toEqual(invalid);
+  });
+
+  it('goes offline without a key or a server, and reports server errors', async () => {
+    expect(await requestRichDoc(ask, answer(json(503, { error: 'sem chave' })))).toEqual({ kind: 'offline', reason: 'sem chave' });
+    expect(await requestRichDoc(ask, answer(json(502, { error: 'A IA devolveu uma visão inválida. Tente de novo.' })))).toEqual({ kind: 'error', message: 'A IA devolveu uma visão inválida. Tente de novo.' });
   });
 });
 
