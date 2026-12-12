@@ -23,3 +23,5 @@
   color: var(--sk-ink);
 }
 .sk-a2ui[inert] { opacity: .62; }
+/* WCAG 2.2 target size: the basic catalog's native radios and checkboxes are 16px. */
+.sk-a2ui :is(input[type='radio'], input[type='checkbox']) { width: 24px; height: 24px; margin: 0; flex: none; }

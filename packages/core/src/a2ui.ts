@@ -59,6 +59,11 @@ export function splitA2ui(content: string): ChatSegment[] {
   return out;
 }
 
+/** The answer without its interfaces: what is worth copying or saving as a document (empty when the answer was only an interface). */
+export function stripA2ui(content: string): string {
+  return splitA2ui(content).flatMap((segment) => (segment.type === 'text' ? [segment.text.trim()] : [])).filter(Boolean).join('\n\n');
+}
+
 export type A2uiRead = { ok: true; messages: unknown[] } | { ok: false; error: string };
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

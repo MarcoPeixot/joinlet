@@ -51,7 +51,8 @@ function Block({ block }: { block: RichBlock }) {
         </header>
       );
     case 'heading': {
-      const Tag = `h${block.level + 1}` as 'h2' | 'h3' | 'h4';
+      // The hero is the page's h1, so a section is never above h2 (a `#` after the hero is an h2 drawn bigger).
+      const Tag = `h${Math.max(2, block.level)}` as 'h2' | 'h3';
       return <Tag className="sk-rich-heading" data-level={block.level}><Md inline text={block.text} /></Tag>;
     }
     case 'text':
