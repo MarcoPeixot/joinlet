@@ -14,7 +14,7 @@ import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { own } from '@strukt/core';
 import { docLink, referencesTo } from '@strukt/workspace';
-import { AlignLeft, Bold, ChevronDown, ChevronRight, Code, FileText, Heading1, Heading2, Heading3, Italic, Link, Link2, List, Quote, SlidersHorizontal } from 'lucide-react';
+import { AlignLeft, Bold, ChevronDown, ChevronRight, Code, Eye, FileText, Heading1, Heading2, Heading3, Italic, Link, Link2, List, Pencil, Quote, SlidersHorizontal } from 'lucide-react';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { diagramStore, useDiagram } from '../state/appStore';
@@ -31,7 +31,7 @@ import { remoteCursors, resolveCursors, selectionPresence, setRemoteCursors } fr
 import type { FormatKind } from './format';
 import { revealElement } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
-import { collaborationSession, isViewOnly } from '../workspace/boot';
+import { collaborationSession, isReaderOnly, isViewOnly } from '../workspace/boot';
 import type { CollaborationClient, CollaborationStatus } from '../workspace/collaboration';
 import { closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
 import { showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
@@ -41,6 +41,8 @@ import { lazyWithRetry } from '../ui/lazyWithRetry';
 
 /** The comment buttons of the doc's toolbar live with the comments (their chunk loads beside the editor). */
 const DocCommentButtons = lazyWithRetry(() => import('../comments/DocCommentButtons'));
+/** The visual form of the document (blocks, optionally laid out by the AI); loads only when someone opens it. */
+const RichDocView = lazyWithRetry(() => import('./rich/RichDocView'));
 
 /** Empty "Referenciado por": an action that sets `link: "doc:<slug>"` on a node of the open diagram. */
 function LinkToNode({ slug }: { slug: string }) {
@@ -138,6 +140,8 @@ function FormatBar({ disabled, onFormat, label = uiText("Formatação") }: { dis
 export function DocView({ slug, active = true, heading, actions, activate, onEdit }: { slug: string; active?: boolean; heading?: ReactNode; actions?: ReactNode; activate?: () => Promise<void>; onEdit?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const [formatOpen, setFormatOpen] = useState(false);
+  // People who can only read open the visual form; people who edit or comment open the editor (comments are made on selected text).
+  const [mode, setMode] = useState<'edit' | 'visual'>(() => (isReaderOnly() ? 'visual' : 'edit'));
   const [referencesOpen, setReferencesOpen] = useState(false);
   const [selectionAnchor, setSelectionAnchor] = useState<SelectionAnchor | null>(null);
   const selectionRef = useRef<HTMLDivElement>(null);
@@ -360,18 +364,24 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
           <div className="sk-doc-header-actions">
             {actions}
             <span className="sk-doc-tool-divider" />
-            {!readOnly && <IconButton label={uiText("Mostrar formatação")} pressed={formatOpen} onClick={() => setFormatOpen((value) => !value)}><SlidersHorizontal /></IconButton>}
+            <div className="sk-doc-mode" role="group" aria-label={uiText("Modo do documento")}>
+              <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}><Pencil size={12} />{readOnly ? uiText("Texto") : uiText("Editar")}</button>
+              <button type="button" aria-pressed={mode === 'visual'} onClick={() => setMode('visual')}><Eye size={12} />{uiText("Visual")}</button>
+            </div>
+            {!readOnly && mode === 'edit' && <IconButton label={uiText("Mostrar formatação")} pressed={formatOpen} onClick={() => setFormatOpen((value) => !value)}><SlidersHorizontal /></IconButton>}
             <IconButton label={uiText("Vínculos do documento")} pressed={referencesOpen} onClick={() => setReferencesOpen((value) => !value)}><Link2 /></IconButton>
-            <ChunkBoundary quiet><Suspense fallback={null}><DocCommentButtons slug={slug} disabled={!ready} activate={activate} /></Suspense></ChunkBoundary>
+            <ChunkBoundary quiet><Suspense fallback={null}><DocCommentButtons slug={slug} disabled={!ready || mode === 'visual'} activate={activate} /></Suspense></ChunkBoundary>
           </div>
         </div>
         {referencesOpen && <div className="sk-doc-links"><ReferencedBy slug={slug} /></div>}
       </div>
-      {formatOpen && <div className="sk-doc-tools"><FormatBar disabled={!ready || readOnly} onFormat={format} /></div>}
-      {active && selectionAnchor && !formatOpen && createPortal(<div ref={selectionRef} className="sk-doc-selection-toolbar sk-pop" style={{ left: selectionAnchor.left, top: selectionAnchor.top, width: selectionAnchor.width }} onMouseDown={(event) => event.preventDefault()}><FormatBar label={uiText("Formatação da seleção")} disabled={!ready || readOnly} onFormat={format} /></div>, document.body)}
-      <DiagramReferences markdown={text} resolve={resolveCitations} />
+      {formatOpen && mode === 'edit' && <div className="sk-doc-tools"><FormatBar disabled={!ready || readOnly} onFormat={format} /></div>}
+      {active && selectionAnchor && !formatOpen && mode === 'edit' && createPortal(<div ref={selectionRef} className="sk-doc-selection-toolbar sk-pop" style={{ left: selectionAnchor.left, top: selectionAnchor.top, width: selectionAnchor.width }} onMouseDown={(event) => event.preventDefault()}><FormatBar label={uiText("Formatação da seleção")} disabled={!ready || readOnly} onFormat={format} /></div>, document.body)}
+      {mode === 'edit' && <DiagramReferences markdown={text} resolve={resolveCitations} />}
       <div className="sk-doc-body">
-        <div className="sk-doc-editor">
+        {mode === 'visual' && <ChunkBoundary><Suspense fallback={null}><RichDocView title={title} markdown={text} readOnly={readOnly} /></Suspense></ChunkBoundary>}
+        {/* Stays mounted while the visual form is open: its history, selection and collaboration room live in it. */}
+        <div className="sk-doc-editor" hidden={mode === 'visual'}>
           <div ref={host} role="group" aria-label={uiText("Editor do documento")} className="sk-doc-editor-host" />
           {isShared && (!ready || status !== 'connected') && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : ready ? uiText("Reconectando…") : uiText("Sincronizando documento…")}</div>}
           {starter && <>{blank && <div className="sk-doc-blank-title">{title}</div>}{!readOnly && starters}</>}

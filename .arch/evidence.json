@@ -3,7 +3,7 @@
     "AI": [
       {
         "contains": "export function createHostedAi",
-        "line": 149,
+        "line": 150,
         "path": "apps/remote/src/hostedAi.ts",
         "snippet": "06748771"
       }
@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 646,
+        "line": 648,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -87,7 +87,7 @@
     "Local": [
       {
         "contains": "export function createApp",
-        "line": 172,
+        "line": 173,
         "path": "apps/server/src/app.ts",
         "snippet": "e272ac4d"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 239,
+        "line": 241,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b50fa85d"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 242,
+        "line": 244,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -647,9 +647,9 @@
     "edge:repo_86104d06094ed0→repo_484fb1e9cea553": [
       {
         "contains": "\"../../server/src/anthropic\"",
-        "line": 27,
+        "line": 28,
         "path": "apps/remote/src/hostedAi.ts",
-        "snippet": "148c150a"
+        "snippet": "1f55daab"
       }
     ],
     "edge:repo_86104d06094ed0→repo_4c5a34d0f0b789": [
@@ -931,19 +931,19 @@
       },
       {
         "contains": "\"react\": \"^19.3.0\",",
-        "line": 43,
+        "line": 45,
         "path": "apps/web/package.json",
         "snippet": "09526953"
       },
       {
         "contains": "\"react-dom\": \"^19.3.0\",",
-        "line": 44,
+        "line": 46,
         "path": "apps/web/package.json",
         "snippet": "b6c5e60d"
       },
       {
         "contains": "\"tailwindcss\": \"^4.3.3\",",
-        "line": 58,
+        "line": 60,
         "path": "apps/web/package.json",
         "snippet": "6cd7782a"
       },
@@ -1234,10 +1234,10 @@
         "snippet": "015d31a5"
       },
       {
-        "contains": "import { MODELS } from './anthropic';",
+        "contains": "import { A2UI_CATALOG_ID } from '@strukt/core';",
         "line": 1,
         "path": "apps/server/src/chat.ts",
-        "snippet": "5077b60c"
+        "snippet": "3f47b026"
       },
       {
         "contains": "'bun:sqlite'",
@@ -2044,6 +2044,12 @@
         "snippet": "24d5ad60"
       },
       {
+        "contains": "/**",
+        "line": 1,
+        "path": "packages/core/src/a2ui.ts",
+        "snippet": "10aad6c7"
+      },
+      {
         "contains": "/** Named connections use fixed endpoints; keys never cross between providers. */",
         "line": 1,
         "path": "packages/core/src/aiProviders.ts",
@@ -2150,12 +2156,6 @@
         "line": 1,
         "path": "packages/core/src/placement.ts",
         "snippet": "4429e336"
-      },
-      {
-        "contains": "import { drawingShape } from './model';",
-        "line": 1,
-        "path": "packages/core/src/shapes.ts",
-        "snippet": "fc308cc5"
       }
     ],
     "repo_e86a0d465b5caa": [
@@ -2299,7 +2299,7 @@
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 173,
+        "line": 177,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },

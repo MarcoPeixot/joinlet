@@ -61,6 +61,8 @@ let sharedSession: RemoteSession | null = null;
 export const collaborationSession = () => sharedSession;
 /** The session came from a read-only link: nothing here can be edited (the host would refuse it anyway). */
 export const isViewOnly = () => sharedSession?.readOnly === true;
+/** A read-only link that cannot comment either: for this person the document is only read (a commenter still selects text in the editor). */
+export const isReaderOnly = () => sharedSession?.readOnly === true && sharedSession.role !== 'comment';
 /** Folder of the open workspace (or the one waiting for "Reabrir pasta"). */
 let folder: DirHandleLike | null = null;
 
