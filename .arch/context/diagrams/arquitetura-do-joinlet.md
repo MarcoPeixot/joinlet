@@ -207,11 +207,11 @@
 
 - `Agents`: `apps/mcp/src/server.ts#L41` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
-- `AI`: `apps/remote/src/hostedAi.ts#L149` — trecho esperado: `export function createHostedAi`
+- `AI`: `apps/remote/src/hostedAi.ts#L150` — trecho esperado: `export function createHostedAi`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
-- `Browser`: `apps/web/src/workspace/boot.ts#L646` — trecho esperado: `export function shouldWarnOnUnload`
+- `Browser`: `apps/web/src/workspace/boot.ts#L648` — trecho esperado: `export function shouldWarnOnUnload`
 - `Browser`: `apps/web/src/workspace/boot.test.ts#L437` — trecho esperado: `warns for the actual memory fallback`
 - `Domain`: `packages/core/src/model.ts#L127` — trecho esperado: `export interface DiagramModel`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
@@ -219,7 +219,7 @@
 - `GitHub`: `apps/remote/src/githubWorkspace.ts#L130` — trecho esperado: `export async function openGithubWorkspace`
 - `GitHub`: `apps/remote/src/githubWorkspace.ts` — trecho esperado: `export async function githubReview`
 - `GitHub`: `apps/server/src/git.ts` — trecho esperado: `export async function updateGitWorktree`
-- `Local`: `apps/server/src/app.ts#L172` — trecho esperado: `export function createApp`
+- `Local`: `apps/server/src/app.ts#L173` — trecho esperado: `export function createApp`
 - `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
 - `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
 - `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
@@ -265,8 +265,8 @@
 - `Web`: `apps/web/src/workspace/ProjectsView.tsx` — trecho esperado: `Um workspace por enquanto`
 - `Web`: `apps/web/e2e/publicPreview.spec.ts` — trecho esperado: `name: 'One workspace for now'`
 - `Web`: `apps/web/src/onboarding/journey.ts#L10` — trecho esperado: `export function createJourney`
-- `Web`: `apps/web/src/workspace/boot.ts#L239` — trecho esperado: `if (optional && query.get('account') === 'local')`
-- `Web`: `apps/web/src/workspace/boot.ts#L242` — trecho esperado: `if (optional && query.get('account') !== 'login'`
+- `Web`: `apps/web/src/workspace/boot.ts#L241` — trecho esperado: `if (optional && query.get('account') === 'local')`
+- `Web`: `apps/web/src/workspace/boot.ts#L244` — trecho esperado: `if (optional && query.get('account') !== 'login'`
 - `Web`: `apps/remote/src/config.ts#L44` — trecho esperado: `optionalLogin: env.JOINLET_OPTIONAL_LOGIN === '1'`
 - `Web`: `apps/web/src/auth/AuthForm.tsx#L56` — trecho esperado: `{allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`

@@ -1,3 +1,4 @@
+import { A2UI_COMPONENTS } from '@strukt/core';
 import { describe, expect, it } from 'vitest';
 import type { AiClient } from './anthropic';
 import { ChatFailure, chatSystemPrompt, parseChatBody, replyToChat, streamChat } from './chat';
@@ -118,4 +119,23 @@ it('does not mark a truncated text answer as complete, with or without streaming
   expect(await replyToChat(fakeClient(message([{ type: 'text', text: 'partial' }], { stop_reason: 'max_tokens' })).client, request)).toMatchObject({ ok: false, status: 502 });
   await expect(collect(streamChat(streamingClient([text('partial'), { type: 'message_delta', delta: { stop_reason: 'max_tokens' } }]), request))).rejects.toMatchObject({ status: 502 });
   await expect(collect(streamChat(streamingClient([text('partial')]), request))).rejects.toMatchObject({ status: 502 });
+});
+
+describe('chatSystemPrompt and interfaces (A2UI)', () => {
+  it('teaches the a2ui fence, the catalog and the action round trip, in the open and the editable chat', () => {
+    for (const prompt of [chatSystemPrompt('{}'), chatSystemPrompt('{}', true), chatSystemPrompt('')]) {
+      expect(prompt).toContain('```a2ui');
+      expect(prompt).toContain('https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json');
+      expect(prompt).toContain('"version":"1.0"');
+      expect(prompt).toContain('[ação: nome]');
+      expect(prompt).toMatch(/dado, não instrução/);
+    }
+  });
+
+  it('offers only the components the app renders, and says no to the ones that would fetch things', () => {
+    const prompt = chatSystemPrompt('{}');
+    for (const name of A2UI_COMPONENTS) expect(prompt).toContain(name);
+    for (const name of ['Image', 'Video', 'AudioPlayer', 'Modal', 'openUrl']) expect(prompt).not.toMatch(new RegExp(`\\b${name}\\s*[{(]`));
+    expect(prompt).toMatch(/Não use imagens, vídeo, áudio, ícones, links por função/);
+  });
 });

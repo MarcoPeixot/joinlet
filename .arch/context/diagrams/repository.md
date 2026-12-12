@@ -382,7 +382,7 @@
 - `edge:repo_5c1ab4b7e80ad1→repo_e86a0d465b5caa`: `packages/dsl/src/import/cloud/graph.test.ts#L2` — trecho esperado: `'@strukt/json'`
 - `edge:repo_71391bfad4e6b4→repo_d4ff4b28356bed`: `packages/git/src/diff.ts#L4` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_71391bfad4e6b4→repo_e27f3faa9152db`: `packages/git/src/diff.ts#L2` — trecho esperado: `'@strukt/core'`
-- `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L27` — trecho esperado: `"../../server/src/anthropic"`
+- `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L28` — trecho esperado: `"../../server/src/anthropic"`
 - `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L13` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_86104d06094ed0→repo_71391bfad4e6b4`: `apps/remote/src/githubWorkspace.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/betaAccounts.ts#L2` — trecho esperado: `'@strukt/workspace'`
@@ -422,9 +422,9 @@
 - `repo_3b4e3efd29cd13`: `apps/web/docs/site.mjs#L1` — trecho esperado: `import { readFileSync } from 'node:fs';`
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L2` — trecho esperado: `"name": "@strukt/web",`
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L6` — trecho esperado: `"dev": "vite",`
-- `repo_3b4e3efd29cd13`: `apps/web/package.json#L43` — trecho esperado: `"react": "^19.3.0",`
-- `repo_3b4e3efd29cd13`: `apps/web/package.json#L44` — trecho esperado: `"react-dom": "^19.3.0",`
-- `repo_3b4e3efd29cd13`: `apps/web/package.json#L58` — trecho esperado: `"tailwindcss": "^4.3.3",`
+- `repo_3b4e3efd29cd13`: `apps/web/package.json#L45` — trecho esperado: `"react": "^19.3.0",`
+- `repo_3b4e3efd29cd13`: `apps/web/package.json#L46` — trecho esperado: `"react-dom": "^19.3.0",`
+- `repo_3b4e3efd29cd13`: `apps/web/package.json#L60` — trecho esperado: `"tailwindcss": "^4.3.3",`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-cloud-icons.py#L1` — trecho esperado: `"""Import official cloud SVG packs from an extracted directory (see docs/third-party/cloud-icons.md)."""`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L1` — trecho esperado: `/**`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L15` — trecho esperado: `'node:fs'`
@@ -472,7 +472,7 @@
 - `repo_484fb1e9cea553`: `apps/server/src/app.ts#L1` — trecho esperado: `import { streamSSE } from 'hono/streaming';`
 - `repo_484fb1e9cea553`: `apps/server/src/app.ts#L26` — trecho esperado: `'@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'`
 - `repo_484fb1e9cea553`: `apps/server/src/audit.ts#L1` — trecho esperado: `import { createHash, randomBytes } from 'node:crypto';`
-- `repo_484fb1e9cea553`: `apps/server/src/chat.ts#L1` — trecho esperado: `import { MODELS } from './anthropic';`
+- `repo_484fb1e9cea553`: `apps/server/src/chat.ts#L1` — trecho esperado: `import { A2UI_CATALOG_ID } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L8` — trecho esperado: `'bun'`
 - `repo_484fb1e9cea553`: `apps/server/src/connector.ts#L1` — trecho esperado: `import { serve, file } from 'bun';`
@@ -604,6 +604,7 @@
 - `repo_d5a16586640c40`: `packages/ops/src/schema.ts#L1` — trecho esperado: `import { CARDINALITIES, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DIRECTIONS, SHAPES, STYLE_MODES, TYPEFACES } from '@strukt/core';`
 - `repo_d5a16586640c40`: `packages/ops/tsconfig.json#L1` — trecho esperado: `{ "extends": "../../tsconfig.base.json", "include": ["src"] }`
 - `repo_e27f3faa9152db`: `packages/core/package.json#L2` — trecho esperado: `"name": "@strukt/core",`
+- `repo_e27f3faa9152db`: `packages/core/src/a2ui.ts#L1` — trecho esperado: `/**`
 - `repo_e27f3faa9152db`: `packages/core/src/aiProviders.ts#L1` — trecho esperado: `/** Named connections use fixed endpoints; keys never cross between providers. */`
 - `repo_e27f3faa9152db`: `packages/core/src/applyOps.ts#L1` — trecho esperado: `import { RESERVED_NAME, edgeId, own } from './ids';`
 - `repo_e27f3faa9152db`: `packages/core/src/canvasDiagrams.ts#L1` — trecho esperado: `import { applyOps } from './applyOps';`
@@ -622,7 +623,6 @@
 - `repo_e27f3faa9152db`: `packages/core/src/index.ts#L1` — trecho esperado: `export const STRUKT_FORMAT_VERSION = 1;`
 - `repo_e27f3faa9152db`: `packages/core/src/model.ts#L1` — trecho esperado: `export type ID = string;`
 - `repo_e27f3faa9152db`: `packages/core/src/placement.ts#L1` — trecho esperado: `import type { Rect, Size } from './geometry';`
-- `repo_e27f3faa9152db`: `packages/core/src/shapes.ts#L1` — trecho esperado: `import { drawingShape } from './model';`
 - `repo_e86a0d465b5caa`: `packages/json/package.json#L2` — trecho esperado: `"name": "@strukt/json",`
 - `repo_e86a0d465b5caa`: `packages/json/src/index.ts#L1` — trecho esperado: `export { printDiagramJson, DIAGRAM_JSON_VERSION, SCHEMA_REF } from './print';`
 - `repo_e86a0d465b5caa`: `packages/json/src/parse.ts#L1` — trecho esperado: `import {`

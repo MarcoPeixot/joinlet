@@ -1,8 +1,8 @@
 import { requestAuthHeaders } from '../workspace/requestAuth';
 import { getLocale } from '../i18n';
 import { systemMessage, uiText } from '../i18n';
-import { readChatEdit } from '@strukt/core';
-import type { ChatEdit, ChatTarget, ChatModelChoice, ChatSearchActivity } from '@strukt/core';
+import { readChatEdit, readRichDoc } from '@strukt/core';
+import type { RichDoc, ChatEdit, ChatTarget, ChatModelChoice, ChatSearchActivity } from '@strukt/core';
 import type { DiagramOp } from '@strukt/core';
 
 export type AiMode = 'edit' | 'generate';
@@ -64,6 +64,18 @@ export async function requestDoc(json: string, fetchFn: Fetch = defaultFetch, si
   const { markdown } = res.data;
   if (typeof markdown !== 'string') return { kind: 'error', message: uiText("Resposta inválida do servidor de IA.") };
   return { kind: 'ok', markdown };
+}
+
+export type RichDocReply = Reply<{ doc: RichDoc }>;
+
+/** POST /api/ai/richdoc: a Markdown document (+ the workspace's diagrams it may embed) → its visual layout, checked again here. */
+export async function requestRichDoc(body: { title: string; markdown: string; diagrams: { slug: string; title: string }[] }, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<RichDocReply> {
+  const res = await post('/api/ai/richdoc', body, fetchFn, signal);
+  if (res.kind === 'offline') return res;
+  if (res.status >= 400) return failure(res.status, res.data);
+  const doc = readRichDoc(res.data.doc);
+  if (!doc) return { kind: 'error', message: uiText("Resposta inválida do servidor de IA.") };
+  return { kind: 'ok', doc };
 }
 
 export interface ChatTurn { role: 'user' | 'assistant'; content: string }

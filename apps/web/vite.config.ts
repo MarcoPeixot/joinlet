@@ -6,6 +6,9 @@ import { documentationPlugin } from './docs/site.mjs';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), documentationPlugin(), sourceStampPlugin(new URL('../..', import.meta.url).href)],
+  // A2UI (@a2ui/react, @a2ui/web_core) reads zod 3 internals (`_def.typeName`), while the root `overrides` pins zod 4.6.6
+  // (it fixes GHSA-mrhx-c7xc-m3w5, which `bun audit` fails on). zod 4 ships the v3 API at `zod/v3`: A2UI gets it from there.
+  resolve: { alias: [{ find: /^zod$/, replacement: 'zod/v3' }] },
   // The AI proxy (apps/server) keeps the API key; the browser only ever calls /api on this origin.
   // Target 127.0.0.1 (not localhost) so the proxy never depends on IPv4/IPv6 resolution order; changeOrigin
   // stays false (default) so the forwarded Host is localhost:5178, which the server's Host check accepts.

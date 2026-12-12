@@ -70,17 +70,17 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/web — `apps/web`
 
-- **React** (ícone): `apps/web/package.json:43`, `apps/web/package.json:44`, `apps/web/src/analytics/AnalyticsConsent.tsx:1`, `apps/web/src/comments/CommentsHost.tsx:6`
+- **React** (ícone): `apps/web/package.json:45`, `apps/web/package.json:46`, `apps/web/src/analytics/AnalyticsConsent.tsx:1`, `apps/web/src/comments/CommentsHost.tsx:6`
 - **TypeScript**: `apps/web/scripts/build-icon-subset.ts:1`, `apps/web/scripts/build-logos-subset.ts:1`, `apps/web/scripts/build-lucide-categories.ts:1`, `apps/web/src/actions/canvasDiagrams.ts:1`, `apps/web/src/actions/clipboard.ts:1`
 - **JavaScript**: `apps/web/docs/client.js:1`, `apps/web/docs/site.mjs:1`
 - **Python**: `apps/web/scripts/build-cloud-icons.py:1`
 - **Node.js**: `apps/web/docs/site.mjs:1`, `apps/web/scripts/build-icon-subset.ts:15`, `apps/web/scripts/build-icon-subset.ts:16`, `apps/web/scripts/build-logos-subset.ts:8`, `apps/web/scripts/build-lucide-categories.ts:11`
-- **Tailwind CSS**: `apps/web/package.json:58`
+- **Tailwind CSS**: `apps/web/package.json:60`
 - **Vite**: `apps/web/package.json:6`
 
 ### @strukt/core — `packages/core`
 
-- **TypeScript** (ícone): `packages/core/src/aiProviders.ts:1`, `packages/core/src/applyOps.ts:1`, `packages/core/src/canvasDiagrams.ts:1`, `packages/core/src/catalogSearch.ts:1`, `packages/core/src/chatEdit.ts:1`
+- **TypeScript** (ícone): `packages/core/src/a2ui.ts:1`, `packages/core/src/aiProviders.ts:1`, `packages/core/src/applyOps.ts:1`, `packages/core/src/canvasDiagrams.ts:1`, `packages/core/src/catalogSearch.ts:1`
 
 ### @strukt/dsl — `packages/dsl`
 
@@ -208,7 +208,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 - @modelcontextprotocol/sdk — `apps/remote/src/auth.ts:9`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:13`
-- @strukt/server — `apps/server` — `apps/remote/src/hostedAi.ts:27`
+- @strukt/server — `apps/server` — `apps/remote/src/hostedAi.ts:28`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/betaAccounts.ts:2`
 - express — `apps/remote/src/accountDirectory.ts:1`
 - ws — `apps/remote/src/collaboration.ts:11`
@@ -250,7 +250,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 - @anthropic-ai/sdk — `apps/server/src/app.test.ts:1`
 - @modelcontextprotocol/sdk — `apps/server/src/app.test.ts:5`
-- @strukt/core — `packages/core` — `apps/server/src/chatEdit.test.ts:7`
+- @strukt/core — `packages/core` — `apps/server/src/chat.test.ts:1`
 - @strukt/dsl — `packages/dsl` — `apps/server/src/diagram.test.ts:3`
 - @strukt/git — `packages/git` — `apps/server/src/git.test.ts:9`
 - @strukt/git — `packages/git` — `apps/server/src/app.test.ts:11`
@@ -285,6 +285,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 #### Produção (imports estáticos)
 
+- @a2ui/react — `apps/web/src/chat/a2ui/A2uiView.tsx:1`
+- @a2ui/web_core — `apps/web/src/chat/a2ui/A2uiView.tsx:2`
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
 - @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:5`
@@ -381,10 +383,12 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./board.css — `apps/web/src/board/BoardView.tsx:30`
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`
+- ./a2ui.css — `apps/web/src/chat/a2ui/A2uiView.tsx:9`
 - ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
 - ./documents.css — `apps/web/src/docs/DocView.tsx:10`
+- ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:20`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:4`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
@@ -419,7 +423,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Desenvolvimento
 
 - fast-check — `packages/core/src/diff.test.ts:1`
-- vitest — `packages/core/src/applyOps.test.ts:1`
+- vitest — `packages/core/src/a2ui.test.ts:1`
 
 ### @strukt/dsl
 
