@@ -30,9 +30,9 @@ https://github.com/kieler/elkjs — license: https://www.eclipse.org/legal/epl-2
 Copyright Google LLC and the A2UI project contributors. `@a2ui/react` and `@a2ui/web_core` (0.17.0, protocol v1.0)
 are used unmodified, loaded on demand, to draw the interfaces the chat's AI writes (`apps/web/src/chat/a2ui/`),
 restricted to a subset of the basic catalog (`packages/core/src/a2ui.ts`). The shape of the example message in the
-chat's system prompt (`apps/server/src/chat.ts`) follows the protocol documentation. They need `zod` 3.x, which is why
-the root `overrides` pins only `zod@4`. https://github.com/a2ui-project/a2ui — license:
-https://www.apache.org/licenses/LICENSE-2.0
+chat's system prompt (`apps/server/src/chat.ts`) follows the protocol documentation. They read zod 3's API, which
+zod 4.6.6 (pinned by the root `overrides`) ships at `zod/v3`; `apps/web/vite.config.ts` aliases `zod` to it.
+https://github.com/a2ui-project/a2ui — license: https://www.apache.org/licenses/LICENSE-2.0
 
 ## Excalidraw — MIT
 Copyright (c) 2020 Excalidraw. `@excalidraw/excalidraw` is used unmodified as the sketch editor
