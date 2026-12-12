@@ -24,6 +24,7 @@ import {
 import { chatEventStream } from "../../server/src/chatStream";
 import { proposeOps } from "../../server/src/diagram";
 import { writeDoc } from "../../server/src/doc";
+import { generateRichDoc, parseRichDocBody } from "../../server/src/richDoc";
 import { MODELS, type AiClient } from "../../server/src/anthropic";
 import type { HostedStore } from "./hostedStore";
 import { HostedError } from "./hostedStore";
@@ -305,6 +306,12 @@ export function createHostedAi(store: HostedStore, fetcher?: typeof fetch) {
         if (typeof req.body?.json !== "string" || req.body.json.length > 200_000)
           throw new HostedError(400, "Invalid document request.");
         const result = await writeDoc(client, req.body.json, signal, ai.models);
+        return res.status(result.ok ? 200 : result.status).json(result);
+      }
+      if (path === "/api/ai/richdoc") {
+        const body = parseRichDocBody(req.body);
+        if (typeof body === "string") throw new HostedError(400, body);
+        const result = await generateRichDoc(client, body, signal, ai.models);
         return res.status(result.ok ? 200 : result.status).json(result);
       }
       if (path !== "/api/ai/chat")

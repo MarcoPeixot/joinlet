@@ -40,6 +40,7 @@ import { buildDefaultArchitecture, mapRepoWithAi } from './repoDiscovery';
 import type { AiClient } from './anthropic';
 import { proposeOps } from './diagram';
 import { writeDoc } from './doc';
+import { generateRichDoc, parseRichDocBody } from './richDoc';
 import type { GithubAuth } from './githubAuth';
 import { gitBranches, gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitRepoRoot, gitStatus, initializeRepoWorkspace, updateGitWorktree, withGithubToken } from './git';
 import { ChatFailure, parseChatBody, replyToChat, streamChatEvents } from './chat';
@@ -356,6 +357,22 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
       const result = await writeDoc(ai.client, body.json, signal, ai.models);
       if (!result.ok) return c.json({ error: result.error }, result.status);
       return c.json({ markdown: result.markdown });
+    } catch (err) {
+      const { status, error } = describeError(err);
+      return c.json({ error }, status);
+    }
+  });
+
+  app.post('/api/ai/richdoc', async (c) => {
+    const ai = provider(c.req.header('x-strukt-session'));
+    if (!ai) return c.json({ error: NO_KEY }, 503);
+    const body = parseRichDocBody(await readJson(c));
+    if (typeof body === 'string') return c.json({ error: body }, 400);
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(deadlineMs)]);
+    try {
+      const result = await generateRichDoc(ai.client, body, signal, ai.models);
+      if (!result.ok) return c.json({ error: result.error }, result.status);
+      return c.json({ doc: result.doc, model: result.model });
     } catch (err) {
       const { status, error } = describeError(err);
       return c.json({ error }, status);

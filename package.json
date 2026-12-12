@@ -44,7 +44,7 @@
     "ip-address": "10.7.4",
     "body-parser": "2.4.0",
     "fast-uri": "3.1.9",
-    "zod": "4.6.6"
+    "zod@4": "4.6.6"
   },
   "license": "AGPL-3.0-only"
 }
