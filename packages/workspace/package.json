@@ -4,6 +4,9 @@
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "imports": {
+    "#parser-assets": { "browser": "./src/repository/parserAssets.browser.ts", "default": "./src/repository/parserAssets.ts" }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./access-context": "./src/accessContext.ts",
@@ -18,6 +21,7 @@
     "./collaboration-sqlite": "./src/collaborationSqlite.ts",
     "./specialist": "./src/specialistTemplates.ts",
     "./repository": "./src/repository/engine.ts",
+    "./repository-rules": "./src/repository/sourceRules.ts",
     "./repository-contracts": "./src/repository/contracts.ts",
     "./repository-technologies": "./src/repository/technologies.ts",
     "./repository-reader": "./src/repository/reader.ts",

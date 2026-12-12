@@ -6,7 +6,7 @@ import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
 import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, isHostedApp, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
-import { systemMessage, uiText } from '../i18n';
+import { getLocale, systemMessage, uiText } from '../i18n';
 import {
   CONTEXT_DIR, DEFAULT_WORKSPACE_NAME, VERSIONS_DIR, parseCommentsPath, createMemoryAdapter, loadWorkspace, newWorkspace, readFiles, replaceFiles, slugify,
   workspaceFiles, writeFiles,
@@ -31,6 +31,7 @@ import { folderUnavailable } from './folderUnavailable';
 import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
+import type { AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
 import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog } from './catalog';
@@ -527,6 +528,52 @@ workspace.store.subscribe((state, previous) => {
   void updateCatalog((catalog) => catalog ? { ...catalog, entries: catalog.entries.map((entry) => entry.id === activeId ? { ...entry, name: state.data!.manifest.name, logo: state.data!.manifest.logo } : entry) } : { version: 1, activeId: null, entries: [] })
     .catch(() => catalogStore.setState({ error: uiText("O nome foi salvo no workspace, mas não foi atualizado na lista de projetos.") }));
 });
+
+/** The files of a folder's `.arch` that a cloud workspace can hold, or `null` when it has none. */
+async function readFolderArch(arch: StorageAdapter): Promise<Record<string, string> | null> {
+  if ((await arch.read('strukt.json')) === null) return null;
+  const files: Record<string, string> = {};
+  for (const path of await arch.list()) {
+    if (!/^((strukt|strukt\.schema|board|evidence|model|concerns|assistants|library|repository|repository-state|sources|sync)\.json|diagrams\/[^/]+\.json|docs\/[^/]+\.md|sketches\/[^/]+\.excalidraw|context\/.+)$/.test(path)) continue;
+    const text = await arch.read(path);
+    if (text !== null) files[path] = text;
+  }
+  return files;
+}
+
+/** "Escolher pasta do projeto": analyzes the folder in this browser and saves the result in the open workspace. Returns the files read. */
+export async function importFolderArchitecture(handle: DirHandleLike): Promise<number> {
+  await workspace.flush();
+  const target = adapter, data = workspace.store.getState().data;
+  if (!target || !data) throw new Error(uiText('Abra um workspace antes de escolher a pasta.'));
+  const current: Record<string, string> = {};
+  for (const path of await target.list()) {
+    if (path.startsWith('versions/') || path.startsWith('comments/') || path.endsWith('.bak')) continue;
+    const text = await target.read(path);
+    if (text !== null) current[path] = text;
+  }
+  // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
+  const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
+  const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
+  const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
+  const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<AnalyzeReply>) => resolve(event.data);
+    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
+    worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() } satisfies AnalyzeRequest);
+  }).finally(() => worker.terminate());
+  if ('error' in reply) throw new Error(reply.error);
+  if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
+  // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
+  await workspace.flush();
+  const { writeBatch } = await import('@strukt/workspace/repository-transaction');
+  await writeBatch(target, reply.changes);
+  await workspace.reload();
+  if (Object.hasOwn(workspace.store.getState().data?.diagrams ?? {}, 'repository')) {
+    await workspace.openDiagram('repository');
+    requestFit();
+  }
+  return reply.files;
+}
 
 /** "Abrir pasta…": opens `<pasta>/.arch`, or copies the current workspace there when it has none. */
 export async function openFolderPicker(): Promise<void> {

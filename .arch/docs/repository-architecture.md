@@ -70,12 +70,12 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/web — `apps/web`
 
-- **React** (ícone): `apps/web/package.json:45`, `apps/web/package.json:46`, `apps/web/src/analytics/AnalyticsConsent.tsx:1`, `apps/web/src/comments/CommentsHost.tsx:6`
+- **React** (ícone): `apps/web/package.json:47`, `apps/web/package.json:48`, `apps/web/src/analytics/AnalyticsConsent.tsx:1`, `apps/web/src/comments/CommentsHost.tsx:6`
 - **TypeScript**: `apps/web/scripts/build-icon-subset.ts:1`, `apps/web/scripts/build-logos-subset.ts:1`, `apps/web/scripts/build-lucide-categories.ts:1`, `apps/web/src/actions/canvasDiagrams.ts:1`, `apps/web/src/actions/clipboard.ts:1`
 - **JavaScript**: `apps/web/docs/client.js:1`, `apps/web/docs/site.mjs:1`
 - **Python**: `apps/web/scripts/build-cloud-icons.py:1`
 - **Node.js**: `apps/web/docs/site.mjs:1`, `apps/web/scripts/build-icon-subset.ts:15`, `apps/web/scripts/build-icon-subset.ts:16`, `apps/web/scripts/build-logos-subset.ts:8`, `apps/web/scripts/build-lucide-categories.ts:11`
-- **Tailwind CSS**: `apps/web/package.json:60`
+- **Tailwind CSS**: `apps/web/package.json:62`
 - **Vite**: `apps/web/package.json:6`
 
 ### @strukt/core — `packages/core`
@@ -302,6 +302,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @fontsource-variable/sora — `apps/web/src/export/fonts.ts:1`
 - @iconify-json/logos — `apps/web/scripts/build-logos-subset.ts:9`
 - @lezer/highlight — `apps/web/src/docs/livePreview.ts:16`
+- @noble/hashes — `apps/web/src/shims/nodeCrypto.ts:1`
 - @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:2`
 - @strukt/dsl — `packages/dsl` — `apps/web/src/actions/export.ts:40`
 - @strukt/json — `packages/json` — `apps/web/src/ai/aiStore.ts:2`
@@ -309,6 +310,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/web/src/actions/library.ts:3`
 - @xyflow/react — `apps/web/src/app/AppShell.tsx:5`
 - dompurify — `apps/web/src/docs/markdown.ts:46`
+- ignore — `apps/web/src/workspace/folderReader.ts:1`
 - lucide — `apps/web/scripts/build-lucide-categories.ts:12`
 - lucide-react — `apps/web/src/app/BootScreen.tsx:5`
 - marked — `apps/web/docs/site.mjs:2`
@@ -398,6 +400,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
 - ./build/sourceStamp.mjs — `apps/web/vite.config.ts:4`
+- ./build/browserAnalysis.mjs — `apps/web/vite.config.ts:6`
 
 #### Limitações sintáticas
 
@@ -547,6 +550,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/dsl — `packages/dsl` — `packages/workspace/src/diagram.ts:3`
 - @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:2`
 - @strukt/layout — `packages/layout` — `packages/workspace/src/repository/importers.ts:1`
+- #parser-assets — `packages/workspace/src/repository/syntax.ts:3`
 - fflate — `packages/workspace/src/zip.ts:2`
 - ignore — `packages/workspace/src/repository/reader.ts:1`
 - web-tree-sitter — `packages/workspace/src/repository/syntax.ts:1`
