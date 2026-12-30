@@ -3,7 +3,8 @@
 #   curl -fsSL https://app.joinlet.co/install.sh | sh
 # A specific version: curl -fsSL https://app.joinlet.co/install.sh | JOINLET_VERSION=v0.1.0 sh
 # JOINLET_RELEASES_URL, JOINLET_HOME and JOINLET_BIN override the source and the destination;
-# JOINLET_STALL_SECONDS, how long a download may stand still (30).
+# JOINLET_STALL_SECONDS, how long a download may stand still (30); JOINLET_WAIT_SECONDS, how long to
+# wait for a version that is still being published (60).
 set -eu
 
 # Portuguese or English, by the terminal's language.
@@ -56,23 +57,31 @@ main() {
   trap "trap '' HUP INT TERM; exit 130" HUP INT TERM
 
   asset=joinlet-$os-$arch.tar.gz
-  if [ -n "${JOINLET_VERSION:-}" ]; then
-    printf '%s' "$JOINLET_VERSION" | grep -qx 'v[0-9][0-9A-Za-z._-]*' || die 'JOINLET_VERSION deve ser como v1.2.3.' 'JOINLET_VERSION must look like v1.2.3.'
-    tags=$JOINLET_VERSION
-  else
-    feed=$(fetch "$releases.atom" 2>/dev/null) || {
-      [ "$?" -ne 28 ] || stalled
-      die 'Não foi possível consultar as versões no GitHub. Confira a internet e rode o comando de novo.' \
-        'Could not read the releases on GitHub. Check your connection and run the command again.'
-    }
-    # Newest first; prereleases count. A release still without packages is skipped.
-    tags=$(printf '%s\n' "$feed" | grep -o 'releases/tag/v[0-9A-Za-z._-]*' | sed 's#.*/##' | head -n 10)
-  fi
-  version=
-  for tag in $tags; do
-    if fetch -o "$work/$asset.sha256" "$releases/download/$tag/$asset.sha256" 2>/dev/null; then version=$tag; break
-    else [ "$?" -ne 28 ] || stalled # not "this release has no package": never fall back to an older one
+  version= waited=0
+  # A new site is online a little before its release: wait up to a minute before giving up.
+  while :; do
+    if [ -n "${JOINLET_VERSION:-}" ]; then
+      printf '%s' "$JOINLET_VERSION" | grep -qx 'v[0-9][0-9A-Za-z._-]*' || die 'JOINLET_VERSION deve ser como v1.2.3.' 'JOINLET_VERSION must look like v1.2.3.'
+      tags=$JOINLET_VERSION
+    else
+      feed=$(fetch "$releases.atom" 2>/dev/null) || {
+        [ "$?" -ne 28 ] || stalled
+        die 'Não foi possível consultar as versões no GitHub. Confira a internet e rode o comando de novo.' \
+          'Could not read the releases on GitHub. Check your connection and run the command again.'
+      }
+      # Newest first; prereleases count. A release still without packages is skipped.
+      tags=$(printf '%s\n' "$feed" | grep -o 'releases/tag/v[0-9A-Za-z._-]*' | sed 's#.*/##' | head -n 10)
     fi
+    for tag in $tags; do
+      if fetch -o "$work/$asset.sha256" "$releases/download/$tag/$asset.sha256" 2>/dev/null; then version=$tag; break
+      else [ "$?" -ne 28 ] || stalled # not "this release has no package": never fall back to an older one
+      fi
+    done
+    [ -z "$version" ] && [ "$waited" -lt "${JOINLET_WAIT_SECONDS:-60}" ] || break
+    [ "$waited" -ne 0 ] || say 'A versão está sendo publicada. Tentando de novo por até um minuto…' \
+      'The version is being published. Trying again for up to a minute…'
+    sleep 5
+    waited=$((waited + 5))
   done
   [ -n "$version" ] || die "Não encontrei o pacote para este computador${JOINLET_VERSION:+ na versão $JOINLET_VERSION}. Tente de novo em alguns minutos." \
     "No package for this computer was found${JOINLET_VERSION:+ in version $JOINLET_VERSION}. Try again in a few minutes."

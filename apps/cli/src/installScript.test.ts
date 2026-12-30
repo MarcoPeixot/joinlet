@@ -255,6 +255,23 @@ os.waitpid(pid, 0)
     } finally { stuck.delete(path); }
   }, 30_000);
 
+  it('waits for a version that is still being published', async () => {
+    const home = newHome();
+    // The release does not exist yet when the installer first asks for it.
+    setTimeout(() => publish('v8.0.0'), 1500);
+    const result = await install(home, { JOINLET_VERSION: 'v8.0.0' });
+    expect(result.out).toContain('The version is being published');
+    expect(result.code).toBe(0);
+    expect(run(home)).toBe('v8.0.0');
+  }, 30_000);
+
+  it('gives up after the wait when the version never appears', async () => {
+    const result = await install(newHome(), { JOINLET_VERSION: 'v9.9.9', JOINLET_WAIT_SECONDS: '5' });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('The version is being published');
+    expect(result.out).toContain('in version v9.9.9');
+  }, 30_000);
+
   it('installs a chosen version', async () => {
     const home = newHome();
     publish('v7.0.0');
@@ -262,6 +279,6 @@ os.waitpid(pid, 0)
     expect((await install(home, { JOINLET_VERSION: 'v7.0.0' })).code).toBe(0);
     expect(run(home)).toBe('v7.0.0');
     expect((await install(home, { JOINLET_VERSION: '../x' })).code).toBe(1);
-    expect((await install(home, { JOINLET_VERSION: 'v0.0.0' })).out).toContain('in version v0.0.0');
+    expect((await install(home, { JOINLET_VERSION: 'v0.0.0', JOINLET_WAIT_SECONDS: '0' })).out).toContain('in version v0.0.0');
   });
 });
