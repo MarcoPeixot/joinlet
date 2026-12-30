@@ -37,13 +37,27 @@ export interface StruktServerOptions {
   /** Command runner for the GitHub tools; tests inject a fake. */
   runner?: CommandRunner;
   githubTools?: boolean;
+  /** Offer only the tools that read; the caller must also give a workspace whose adapter refuses writes. */
+  readOnly?: boolean;
 }
+
+/** An allowlist, so a tool added later stays hidden from read-only access until someone lists it here. */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'list_diagrams', 'get_diagram', 'view_diagram', 'search_elements', 'search_model', 'get_doc', 'get_architecture',
+  'get_element', 'get_entity_views', 'get_relation', 'get_neighbors', 'find_path', 'get_context', 'get_flows',
+  'list_components', 'list_templates', 'get_comments', 'get_perspectives', 'get_timeline', 'get_sync_status',
+  'get_implementation_plan', 'get_overview', 'get_repository_analysis_plan', 'list_repository_files', 'read_repository_file',
+]);
 
 /** The Joinlet MCP server over one open workspace. */
 export function createStruktServer(ws: McpWorkspace, options: StruktServerOptions = {}): McpServer {
   // Where the code cannot be reached the source tools are not registered, so they are not suggested either.
-  const instructions = hasSource(ws) ? INSTRUCTIONS : INSTRUCTIONS.split('\n').filter((line) => !/get_sync_status|get_repository_analysis_plan/.test(line)).join('\n') + '\norganize_workspace organiza pastas; get_overview e connect_overview ligam itens existentes.';
-  const server = new McpServer(SERVER_INFO, { instructions });
+  const offered = hasSource(ws) ? INSTRUCTIONS : INSTRUCTIONS.split('\n').filter((line) => !/get_sync_status|get_repository_analysis_plan/.test(line)).join('\n') + '\norganize_workspace organiza pastas; get_overview e connect_overview ligam itens existentes.';
+  const server = new McpServer(SERVER_INFO, { instructions: options.readOnly ? `Este acesso é somente de leitura: nada pode ser criado nem alterado. Para gravar, a pessoa precisa autorizar o agente de novo com "Ler e escrever".\n${offered}` : offered });
+  if (options.readOnly) {
+    const register = server.registerTool.bind(server);
+    server.registerTool = ((name, config, handler) => (READ_ONLY_TOOLS.has(name) ? register(name, config, handler) : undefined)) as McpServer['registerTool'];
+  }
   registerResources(server, ws);
   registerTools(server, ws);
   registerSync(server, ws);

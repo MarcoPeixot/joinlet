@@ -1427,6 +1427,7 @@
   "Restaurar {0}": "Restore {0}",
   "Restaurar": "Restore",
   "Não foi possível restaurar. Tente de novo.": "Could not restore. Try again.",
+  "Não foi possível desfazer agora; tente de novo.": "Could not undo right now; try again.",
   "Sem perder o contexto.": "Without losing context.",
   "Sem permissão para a pasta.": "No permission for this folder.",
   "Sem permissão para abrir a pasta deste projeto.": "No permission to open this project's folder.",

@@ -6,6 +6,9 @@ it('migrates existing accounts to multiple isolated Cloud workspaces',()=>{
 it('lets a signed-in owner authorize a local agent on one Cloud workspace over MCP',()=>{
   expect(execFileSync('bun',[new URL('./cloudMcpSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:30_000})).toContain('Joinlet Cloud MCP smoke passed');
 },35_000);
+it('limits what an agent may do, lists it, ends it and survives two windows renewing at once',()=>{
+  expect(execFileSync('bun',[new URL('./agentAccessSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:30_000})).toContain('Joinlet agent access smoke passed');
+},35_000);
 it.each(["cloud", "self-hosted"])("%s: isolates hosted accounts and providers, enforces invitations, syncs real sockets and restores a snapshot", (mode) => {
   const output = execFileSync(
     "bun",
