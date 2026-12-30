@@ -413,6 +413,16 @@ describe('workspace', () => {
     expect(diagram.getState().model.order).toEqual(['DoAgente']);
   });
 
+  it('a reload keeps what was edited while the files were being read, and saves it', async () => {
+    const { diagram, workspace, adapter } = await setup();
+    const reading = workspace.reload();
+    diagram.getState().apply([{ op: 'add_node', id: 'Agora' }], { Agora: { x: 0, y: 0 } });
+    await expect(reading).rejects.toThrow('mudou enquanto era relido');
+    expect(diagram.getState().model.order).toEqual(['Agora']);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(adapter.files.get('diagrams/visao-geral.strukt.json')).toBe(jsonOf({ op: 'add_node', id: 'Agora' }));
+  });
+
   it('reload refuses while the diagram store is read-only and keeps the doc view when it still exists', async () => {
     const { diagram, workspace, adapter } = await setup();
     const doc = await workspace.create('doc', 'Notas');
