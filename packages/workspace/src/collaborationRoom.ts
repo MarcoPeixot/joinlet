@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { COLLAB_EXTERNAL, COLLAB_REPAIR } from './collaboration';
+import { CollaborationBusy } from './collaborationBudget';
 import { CollaborationRefusal } from './collaborationFiles';
 import { sanitizePresence } from './collaborationPresence';
 import type { PresenceInfo } from './collaborationPresence';
@@ -22,6 +23,8 @@ export const PRESENCE_MIN_GAP_MS = 30;
 export const COLLAB_CLOSE_NOT_FOUND = 4404;
 /** Close code for a socket whose invite was revoked or has expired: the client stops, it does not reconnect. */
 export const COLLAB_CLOSE_REVOKED = 4403;
+/** The host has no room for this right now (`CollaborationBusy`): the client keeps what it holds and retries. */
+export const COLLAB_CLOSE_BUSY = 4503;
 
 /**
  * What a guest is told about a failure: a refusal's own message (pt-BR, safe), never an adapter's or SQLite's (they
@@ -82,6 +85,8 @@ interface Room {
   failure?: Uint8Array;
   /** Its item is being deleted: updates are not taken (nor acknowledged, so their authors keep them). */
   sealed?: boolean;
+  /** Being let go: the store is about to forget it, so nobody may join this one any more. */
+  leaving?: Promise<void>;
   /** A copy of `doc` where each update is tried first; kept in step with `doc`, rebuilt after a refused update. */
   candidate?: Y.Doc;
 }
@@ -103,7 +108,12 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
   const roomFor = (name: string): Promise<Room> => {
     let pending = rooms.get(name);
     if (!pending) {
-      pending = store.load(name).then(async (doc) => {
+      // Rooms nobody is in are only kept to be quick to reopen: they give up their place first.
+      pending = store.load(name).catch(async (error: unknown) => {
+        if (!(error instanceof CollaborationBusy)) throw error;
+        await evictIdle();
+        return store.load(name);
+      }).then(async (doc) => {
         const repair = store.repair?.(name, doc);
         if (repair) await store.append(name, repair);
         const room: Room = { doc, peers: new Map(), queue: Promise.resolve() };
@@ -121,6 +131,24 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       void pending.catch(() => rooms.delete(name));
     }
     return pending;
+  };
+
+  const discard = (name: string, room: Room): Promise<void> => room.leaving ??= (async () => {
+    await room.queue.catch(() => {});
+    if (room.peers.size) return;
+    await store.release?.(name);
+    clearTimeout(room.eviction);
+    rooms.delete(name);
+    room.candidate?.destroy();
+    room.doc.destroy();
+  })().finally(() => { room.leaving = undefined; });
+
+  const evictIdle = async (): Promise<void> => {
+    for (const [name, pending] of rooms) {
+      // Only settled rooms: the one asking is itself pending.
+      const room = await Promise.race([pending, null]).catch(() => null);
+      if (room && !room.peers.size) await discard(name, room).catch(() => {});
+    }
   };
 
   const announce = (room: Room) => {
@@ -193,7 +221,11 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
     /** Rejects when the room cannot open; a `CollaborationRefusal` is told to the peer first (the host then closes it). */
     async join(name: string, peer: CollaborationPeer): Promise<void> {
       let room: Room;
-      try { room = await roomFor(name); }
+      try {
+        room = await roomFor(name);
+        // Releasing can wait on the network: joining meanwhile would leave the peer in a room the store forgot.
+        while (room.leaving) { await room.leaving.catch(() => {}); room = await roomFor(name); }
+      }
       catch (error) {
         if (error instanceof CollaborationRefusal) peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(error.message)));
         throw error;
@@ -259,7 +291,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
           // next time: "try again later" makes it keep the edit and reconnect.
           if (!(error instanceof CollaborationRefusal)) return peer.close(1013);
           peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(message)));
-          peer.close(1011);
+          peer.close(error instanceof CollaborationBusy ? COLLAB_CLOSE_BUSY : 1011);
         }
       } else if (packet[0] === COLLAB_PRESENCE) {
         let raw: unknown;
@@ -281,6 +313,8 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       const results = await Promise.allSettled([...rooms].map(async ([name, pending]) => {
         const room = await pending.catch(() => null);
         if (!room) return;
+        await room.leaving?.catch(() => {});
+        if (rooms.get(name) !== pending) return;
         clearTimeout(room.eviction);
         const peers = [...room.peers.keys()];
         room.peers.clear();
@@ -300,16 +334,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       announce(room);
       if (!room.peers.size) {
         const evict = () => {
-          if (room.peers.size) return;
-          void room.queue.catch(() => {}).then(async () => {
-            if (room.peers.size) return;
-            try { await store.release?.(name); }
-            catch { room.eviction = setTimeout(evict, 60_000); return; }
-            if (room.peers.size) return;
-            rooms.delete(name);
-            room.candidate?.destroy();
-            room.doc.destroy();
-          });
+          void discard(name, room).catch(() => { room.eviction = setTimeout(evict, 60_000); });
         };
         room.eviction = setTimeout(evict, 60_000);
       }
