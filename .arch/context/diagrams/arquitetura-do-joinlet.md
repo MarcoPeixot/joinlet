@@ -230,7 +230,7 @@
 - `Remote`: `apps/remote/src/accountDirectory.ts#L7` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts#L57` — trecho esperado: `Joinlet profile smoke passed:`
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
-- `Remote`: `apps/remote/src/hostedStore.ts#L190` — trecho esperado: `const createWorkspace = db.transaction`
+- `Remote`: `apps/remote/src/hostedStore.ts#L193` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
 - `Remote`: `apps/remote/src/passwordAuth.ts#L96` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
@@ -238,7 +238,7 @@
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
 - `Remote`: `apps/remote/src/repositoryRoutes.ts` — trecho esperado: `export function repositoryRoutes`
 - `Remote`: `apps/remote/src/auth.ts` — trecho esperado: `selectWebRepo(token:`
-- `SQLite`: `apps/remote/src/hostedStore.ts#L53` — trecho esperado: `export function createHostedStore`
+- `SQLite`: `apps/remote/src/hostedStore.ts#L56` — trecho esperado: `export function createHostedStore`
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
