@@ -232,13 +232,26 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const listedBefore=(id:string)=>(db.query('SELECT manifest FROM repository_listed WHERE connection=?').get(id) as {manifest:string}|null)?.manifest;
   const remember=(id:string,manifest:string|null|undefined)=>{if(!manifest)return;const old=listedBefore(id);db.query('INSERT OR REPLACE INTO repository_listed(connection,manifest) VALUES (?,?)').run(id,old?keepListed(manifest,old,()=>true):manifest);};
   const setBaseline=(id:string,path:string,text:string|null)=>{if(path===MANIFEST_PATH){remember(id,baselineOf(id)[path]);remember(id,text);}if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(id,path,text);};
-  /** Writes waiting for the computer. Each command carries one file. */
-  const applies=(id:string,path:string)=>queue.commands(id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as FileMutation[]).filter(change=>change.path===path).map(change=>({...change,command:command.id})):[];});
-  const dropApplies=(id:string,path:string)=>{for(const change of applies(id,path))queue.ack(id,change.command);};
-  const deliver=(id:string,path:string,text:string|null,expected:string|null)=>{dropApplies(id,path);queue.command(id,{type:'apply',changes:[{path,text,expected}]});};
+  /**
+   * The writes waiting for the computer, read once and indexed by file, and kept in step with what is queued or
+   * dropped through it. Use it within one synchronous stretch: a request in between changes the queue.
+   */
+  const waitingWrites=(id:string)=>{
+    const byPath=new Map<string,(FileMutation&{command:string})[]>(),paths=new Map<string,string[]>();
+    const of=(path:string)=>byPath.get(path)??[];
+    const add=(command:string,changes:FileMutation[])=>{paths.set(command,changes.map(change=>change.path));for(const change of changes){const list=byPath.get(change.path);if(list)list.push({...change,command});else byPath.set(change.path,[{...change,command}]);}};
+    for(const command of queue.allCommands(id)){const data=JSON.parse(command.data);if(data.type==='apply')add(command.id,data.changes);}
+    /** A command is confirmed whole: the other files it carried go with it. */
+    const drop=(path:string)=>{for(const {command} of of(path)){queue.ack(id,command);for(const other of paths.get(command)??[])byPath.set(other,of(other).filter(change=>change.command!==command));}};
+    const deliver=(path:string,text:string|null,expected:string|null)=>{drop(path);const changes=[{path,text,expected}];add(queue.command(id,{type:'apply',changes}),changes);};
+    return {of,drop,deliver};
+  };
+  const applies=(id:string,path:string)=>waitingWrites(id).of(path);
+  const dropApplies=(id:string,path:string)=>waitingWrites(id).drop(path);
+  const deliver=(id:string,path:string,text:string|null,expected:string|null)=>waitingWrites(id).deliver(path,text,expected);
   /** Sends the computer the files of listed items it does not have; it skips the ones already identical. */
-  const restore=(id:string,manifest:string,cloud:Record<string,string>,held:Record<string,unknown>)=>{
-    for(const path of listedFiles(manifest,Object.keys(cloud)))if(!Object.hasOwn(held,path)&&!applies(id,path).length)deliver(id,path,cloud[path]!,null);
+  const restore=(id:string,manifest:string,cloud:Record<string,string>,held:Record<string,unknown>,writes=waitingWrites(id))=>{
+    for(const path of listedFiles(manifest,Object.keys(cloud)))if(!Object.hasOwn(held,path)&&!writes.of(path).length)writes.deliver(path,cloud[path]!,null);
   };
   /** After a choice between a deleted and an edited item, the list follows the file. */
   const relist=async(c:RepositoryConnection,path:string,text:string|null)=>{
@@ -258,30 +271,31 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const storage=hosted.store.adapter(c.workspace),previous=await snapshot(c.workspace),baseline=baselineOf(c.id);
     // First exchange with a workspace already drawn from a folder (in the browser, or by an earlier connection).
     const merging=!Object.keys(baseline).length&&Object.hasOwn(previous,'repository-state.json');
-    const changes:FileMutation[]=[],settled:[string,string|null][]=[],later:(()=>void)[]=[];
+    const changes:FileMutation[]=[],settled:[string,string|null][]=[],later:((writes:ReturnType<typeof waitingWrites>)=>void)[]=[];
+    const budget={cells:40_000_000},queued=waitingWrites(c.id);
     for(const [path,text] of Object.entries(files)){
       if(!validEvidencePath(path)||(text!==null&&typeof text!=='string'))throw Error('Invalid workspace file.');
       // Installed connectors send whatever is in the folder: refusing one name would refuse the whole upload.
       if(!isSyncedPath(path))continue;
       const cloud=Object.hasOwn(previous,path)?previous[path]!:null,base=Object.hasOwn(baseline,path)?baseline[path]!:null;
       const clear=()=>db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
-      const take=()=>{settled.push([path,text]);later.push(()=>{dropApplies(c.id,path);clear();});if(cloud!==text)changes.push({path,text,expected:cloud});};
+      const take=()=>{settled.push([path,text]);later.push(writes=>{writes.drop(path);clear();});if(cloud!==text)changes.push({path,text,expected:cloud});};
       if(cloud===text||generated(path)){take();continue;}
       if(!merging){
         // The folder did not change: what the Joinlet has is newer and still has to reach it.
-        if(base!==null&&text===base){later.push(()=>{clear();const waiting=applies(c.id,path).at(-1);if(waiting?.text!==cloud||waiting.expected!==text)deliver(c.id,path,cloud,text);});continue;}
+        if(base!==null&&text===base){later.push(writes=>{clear();const waiting=writes.of(path).at(-1);if(waiting?.text!==cloud||waiting.expected!==text)writes.deliver(path,cloud,text);});continue;}
         // The computer just wrote what the Joinlet sent; a newer edit may be waiting behind it. Asked before anything
         // is taken from the folder: an echo of a file already deleted in the cloud would bring it back.
-        if(applies(c.id,path).some(change=>change.text===text)){settled.push([path,text]);continue;}
+        if(queued.of(path).some(change=>change.text===text)){settled.push([path,text]);continue;}
         if(cloud===base||!Object.keys(baseline).length){take();continue;}
       }else if(cloud===null){take();continue;}
       // A folder that had no .arch holds only what was just generated: the Joinlet's version wins without asking.
-      const merged=mergeFile(path,base,cloud,text,'cloud');
-      if(merged.conflict&&!(merging&&initialized)){later.push(()=>{dropApplies(c.id,path);db.query('INSERT OR REPLACE INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run(c.id,path,text);});continue;}
+      const merged=mergeFile(path,base,cloud,text,'cloud',budget);
+      if(merged.conflict&&!(merging&&initialized)){later.push(writes=>{writes.drop(path);db.query('INSERT OR REPLACE INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run(c.id,path,text);});continue;}
       settled.push([path,text]);if(merged.text!==cloud)changes.push({path,text:merged.text,expected:cloud});
-      later.push(()=>{clear();if(merged.text===text)dropApplies(c.id,path);else deliver(c.id,path,merged.text,text);});
+      later.push(writes=>{clear();if(merged.text===text)writes.drop(path);else writes.deliver(path,merged.text,text);});
     }
-    if(merging)for(const [path,text] of Object.entries(previous))if(!Object.hasOwn(files,path)&&!path.startsWith('context/'))later.push(()=>deliver(c.id,path,text,null));
+    if(merging)for(const [path,text] of Object.entries(previous))if(!Object.hasOwn(files,path)&&!path.startsWith('context/'))later.push(writes=>writes.deliver(path,text,null));
     // An item leaves the list only when the computer reports its file deleted: an older checkout is not a removal.
     const before=previous[MANIFEST_PATH],at=changes.findIndex(change=>change.path===MANIFEST_PATH);
     const next=at<0?before:changes[at]!.text;
@@ -292,12 +306,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       if(at>=0)changes.splice(at,1);
       if(listed!==before)changes.push({path:MANIFEST_PATH,text:listed!,expected:before!});
       const held=files[MANIFEST_PATH]??baseline[MANIFEST_PATH]??before!;
-      later.push(()=>deliver(c.id,MANIFEST_PATH,listed!,held));
+      later.push(writes=>writes.deliver(MANIFEST_PATH,listed!,held));
     }
     // A connector that just started sends everything it has: what is missing goes back, except what it says it keeps.
-    if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(()=>restore(c.id,listed,previous,{...files,...Object.fromEntries(holding.map(path=>[path,true]))}));
+    if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(writes=>restore(c.id,listed,previous,{...files,...Object.fromEntries(holding.map(path=>[path,true]))},writes));
     await writeBatch(storage,changes);
-    db.transaction(()=>{for(const [path,text] of settled)setBaseline(c.id,path,text);for(const step of later)step();})();
+    db.transaction(()=>{for(const [path,text] of settled)setBaseline(c.id,path,text);const writes=waitingWrites(c.id);for(const step of later)step(writes);})();
     return changes.map(change=>change.path);
   };
   const protect=(handler:express.RequestHandler):express.RequestHandler => (req,res,next)=>Promise.resolve().then(()=>handler(req,res,next)).catch(error=>{
@@ -558,14 +572,14 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       }
       // What earlier attempts committed but never confirmed: finding it on GitHub is not someone else's change.
       const sent=(data.sent??{}) as Record<string,string[]>,mark=(text:string|null)=>text===null?'':digest(text);
-      const paths=[...new Set([...Object.keys(cloud),...Object.keys(base),...Object.keys(remote)])],merged:Record<string,string>={},clashes:string[]=[];
+      const paths=[...new Set([...Object.keys(cloud),...Object.keys(base),...Object.keys(remote)])],merged:Record<string,string>={},clashes:string[]=[],budget={cells:40_000_000};
       for(const path of paths){
         const mine=own(ours,path),theirs=own(remote,path);
         const before=!finished&&Object.hasOwn(sent,path)&&sent[path]!.includes(mark(theirs))?theirs:own(base,path);
         let text=mine;
         if(mine!==theirs){
           if(mine===before||(generated(path)&&theirs!==before))text=theirs;
-          else if(theirs!==before&&!generated(path)){const both=mergeFile(path,before,mine,theirs,'cloud');if(both.conflict)clashes.push(path);else text=both.text;}
+          else if(theirs!==before&&!generated(path)){const both=mergeFile(path,before,mine,theirs,'cloud',budget);if(both.conflict)clashes.push(path);else text=both.text;}
         }
         if(text!==null)merged[path]=text;
       }
