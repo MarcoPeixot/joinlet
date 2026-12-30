@@ -61,10 +61,11 @@ export function newWorkspace(name: string, first?: { title: string; snapshot: Di
 type ItemContent = DiagramSnapshot | string;
 
 /** Adds an item with a slug derived from its title (unique per kind) and gives it a Quadro card. */
-export function addItem(data: WorkspaceData, kind: ItemKind, title: string, content?: ItemContent): { data: WorkspaceData; slug: string } {
+/** `reserved`: names that are free in the list and still not to be taken (what is in the trash keeps its history). */
+export function addItem(data: WorkspaceData, kind: ItemKind, title: string, content?: ItemContent, reserved: readonly string[] = []): { data: WorkspaceData; slug: string } {
   if (kind === 'diagram') assertBetaGrowth('diagrams', data.manifest.diagrams.length, data.manifest.diagrams.length + 1);
   const key = ITEM_LIST[kind];
-  const slug = uniqueSlug(title, new Set(data.manifest[key].map((e) => e.slug)));
+  const slug = uniqueSlug(title, new Set([...data.manifest[key].map((e) => e.slug), ...reserved]));
   const manifest = { ...data.manifest, [key]: [...data.manifest[key], { slug, title }] };
   const next: WorkspaceData = { ...data, manifest };
   if (kind === 'diagram') next.diagrams = { ...data.diagrams, [slug]: (content as DiagramSnapshot | undefined) ?? emptyDiagram() };

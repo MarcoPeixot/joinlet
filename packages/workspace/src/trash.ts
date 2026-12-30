@@ -14,6 +14,10 @@ import type { WorkspaceData } from './workspace';
  * it back from the screen. Versions and comments stay where they are.
  */
 export const TRASH_KEEP = 20;
+export const TRASH_DAYS = 30;
+const expired = (entry: { deletedAt: string }) => Date.parse(entry.deletedAt) < Date.now() - TRASH_DAYS * 86_400_000;
+/** What an agent deleted is the owner's: a guest neither lists nor reads it, by any path. */
+export const isTrashPath = (path: string) => /^trash(\/|$)/i.test(path);
 const filesOf = (kind: ItemKind, slug: string) => [...itemPaths(kind, slug), ...(kind === 'diagram' ? [flowsPath(slug), perspectivesPath(slug)] : [])];
 const META = /^trash\/([a-z0-9-]+)\/item\.json$/;
 
@@ -23,7 +27,7 @@ export interface TrashEntry {
   extra?: { evidence?: unknown; concerns?: unknown[]; views?: unknown; viewRelations?: unknown };
 }
 
-export async function listTrash(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<TrashEntry[]> {
+async function entriesOf(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<TrashEntry[]> {
   const entries: TrashEntry[] = [];
   for (const path of await adapter.list()) {
     const id = META.exec(path)?.[1];
@@ -36,8 +40,20 @@ export async function listTrash(adapter: Pick<StorageAdapter, 'read' | 'list'>):
   return entries.sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
 }
 
+export async function listTrash(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<TrashEntry[]> {
+  return (await entriesOf(adapter)).filter((entry) => !expired(entry));
+}
+
+/** Removes what is past `TRASH_DAYS`, or everything. */
+export async function emptyTrash(adapter: StorageAdapter, which: 'expired' | 'all' = 'all'): Promise<void> {
+  for (const entry of await entriesOf(adapter)) if (which === 'all' || expired(entry)) await removeEntry(adapter, entry.id);
+}
+
 async function removeEntry(adapter: StorageAdapter, id: string): Promise<void> {
-  for (const path of (await adapter.list()).filter((file) => file.startsWith(`trash/${id}/`))) await adapter.remove(path);
+  for (const path of (await adapter.list()).filter((file) => file.startsWith(`trash/${id}/`))) {
+    await adapter.read(path); // a shared host only removes what was read
+    await adapter.remove(path);
+  }
 }
 
 /** Copies an item into the trash (before it is removed) and drops the oldest entries past the limit. */
@@ -55,6 +71,7 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
   const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}) };
   await adapter.write(`trash/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
   for (const old of (await listTrash(adapter)).slice(TRASH_KEEP)) await removeEntry(adapter, old.id);
+  await emptyTrash(adapter, 'expired');
 }
 
 /** Brings an item back; a name taken in the meantime gets another one. Returns the slug, or `null` when it is gone. */

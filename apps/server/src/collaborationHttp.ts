@@ -1,6 +1,6 @@
 import { serializeWorkspaceWrite } from './workspaceWrite';
 import { refreshGeneratedContext } from '@strukt/workspace/context-storage';
-import { SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
+import { isTrashPath, SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
 import { createHash, createHmac, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
@@ -323,6 +323,10 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     try { body = JSON.parse(raw); } catch { return response({ error: 'Corpo inválido.' }, 400); }
     if (!body || typeof body !== 'object' || body.repo !== name || typeof body.path !== 'string' || (body.text !== undefined && typeof body.text !== 'string')) return response({ error: 'Arquivo inválido.' }, 400);
     const path = body.path;
+    if (isTrashPath(path)) {
+      denied(invite, ip, 'path_not_allowed', path);
+      return response({ error: 'Arquivo não permitido nesta sessão.' }, 403);
+    }
     const target = parseCommentsPath(path);
     if (invite.role === 'comment' && (!target || body.remove === true)) {
       denied(invite, ip, 'read_only', path);
@@ -425,7 +429,8 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (url.pathname === '/api/remote/workspace' && request.method === 'GET') {
       if (url.searchParams.get('repo') !== name) return response({ error: 'Sessão inválida.' }, 401);
       const path = url.searchParams.get('path');
-      try { return path ? response({ text: await options.adapter().read(path) }) : response({ files: await options.adapter().list() }); }
+      // Everyone here is a guest: the trash is the owner's.
+      try { return path ? response({ text: isTrashPath(path) ? null : await options.adapter().read(path) }) : response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) }); }
       catch { return response({ error: 'Caminho inválido.' }, 400); }
     }
     if (url.pathname === '/api/remote/workspace' && request.method === 'POST') return write(request, invite, ip);

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { listTrash, listVersions, restoreTrash } from '@strukt/workspace';
 import { mergeText } from '@strukt/core';
+import { MAX_READ_BYTES, baseOf, readBytes, remember, revisionOf } from './reads';
 import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, textOf } from './testing';
 
 afterEach(cleanupDirs);
@@ -25,6 +26,25 @@ describe('mergeText', () => {
     expect(mergeText(PLAN, PLAN.replace('01/05', '15/06'), PLAN.replace('01/05', '20/07'))).toBeNull();
     expect(mergeText('a\n', 'a\nmeu\n', 'a\ndela\n')).toBeNull();
     expect(mergeText('a\nb\n', 'b\n', 'a\nb\nc\n')).toBe('b\nc\n');
+  });
+
+  it('never writes a paragraph twice when both moved it', () => {
+    const base = 'um\n\ndois\n\ntrês\n';
+    for (const [mine, theirs] of [['dois\n\num\n\ntrês\n', 'dois\n\ntrês\n\num\n'], ['um\n\ntrês\n\ndois\n', 'dois\n\num\n\ntrês\n']]) {
+      const merged = mergeText(base, mine!, theirs!);
+      for (const word of ['um', 'dois', 'três']) expect(merged === null || merged.split(word).length === 2, `${word} em ${JSON.stringify(merged)}`).toBe(true);
+    }
+  });
+
+  it('merges a 300 KB document, a table and a renumbered list', () => {
+    const big = Array.from({ length: 6000 }, (_, i) => `Linha ${i} `.padEnd(50, 'x')).join('\n');
+    const a = big.replace('Linha 10 ', 'Linha dez '), b = big.replace('Linha 5990 ', 'Linha final ');
+    expect(mergeText(big, a, b)).toBe(a.replace('Linha 5990 ', 'Linha final '));
+    const table = '| a | b |\n|---|---|\n| 1 | x |\n| 2 | y |\n| 3 | z |\n';
+    expect(mergeText(table, table.replace('x', 'X'), table.replace('z', 'Z'))).toBe(table.replace('x', 'X').replace('z', 'Z'));
+    const list = '1. um\n2. dois\n3. três\n4. quatro\n';
+    expect(mergeText(list, '1. zero\n2. um\n3. dois\n4. três\n5. quatro\n', list.replace('quatro', 'QUATRO'))).toBeNull();
+    expect(mergeText(list, list.replace('um', 'UM'), list.replace('quatro', 'QUATRO'))).toBe(list.replace('um', 'UM').replace('quatro', 'QUATRO'));
   });
 });
 
@@ -57,11 +77,11 @@ describe('writing a document a person also writes', () => {
   });
 
   it('keeps the title the person gave, with or without one in the write', async () => {
-    const { ws, call, file, close } = await open();
-    await call('get_doc', { slug: 'notas' });
-    await call('write_doc', { slug: 'notas', markdown: '# 2\n' });
+    const { ws, call, file, close, revision } = await open();
+    let read = revision(await call('get_doc', { slug: 'notas' }));
+    read = revision(await call('write_doc', { slug: 'notas', markdown: '# 2\n', revision: read }));
     await writeFile(join(ws.archDir, 'strukt.json'), (await file('strukt.json')).replace('"Notas"', '"Ata"'));
-    const stale = await call('write_doc', { slug: 'notas', title: 'Notas', markdown: '# 3\n' });
+    const stale = await call('write_doc', { slug: 'notas', title: 'Notas', markdown: '# 3\n', revision: read });
     expect(textOf(stale)).toContain('O título continua "Ata"');
     expect(await file('strukt.json')).toContain('"Ata"');
     await call('write_doc', { slug: 'notas', title: 'Orçamento', markdown: '# 3\n' });
@@ -78,6 +98,68 @@ describe('writing a document a person also writes', () => {
       expect(isErrorOf(await call('edit_doc', { slug: 'notas', edits: [{ find: 'Ana', replace: 'Bia' }, { find, replace: 'x' }] }))).toBe(true);
     }
     expect(await file('docs/notas.md')).toBe(PLAN.replace('01/05', '15/06'));
+    await close();
+  });
+});
+
+describe('what counts as read', () => {
+  it('sends the merged text, so the revision it hands out stands only for what was received', async () => {
+    const { call, file, person, revision, close } = await open();
+    await person('docs/notas.md', PLAN);
+    const read = revision(await call('get_doc', { slug: 'notas' }));
+    await person('docs/notas.md', PLAN.replace('Ana', 'Ana e Bia'));
+    const merged = await call('write_doc', { slug: 'notas', markdown: PLAN.replace('01/05', '15/06'), revision: read });
+    expect(textOf(merged)).toContain('Ana e Bia');
+    expect(revision(merged)).toBe(revisionOf(await file('docs/notas.md')));
+    await close();
+  });
+
+  it('refuses the same request again after refusing it, and a write with no revision even after a read', async () => {
+    const { call, file, person, revision, close } = await open();
+    await person('docs/notas.md', PLAN);
+    const read = revision(await call('get_doc', { slug: 'notas' }));
+    const theirs = PLAN.replace('01/05', '20/07');
+    await person('docs/notas.md', theirs);
+    for (const args of [{ revision: read }, {}]) for (let attempt = 0; attempt < 2; attempt++) {
+      const refused = await call('write_doc', { slug: 'notas', markdown: PLAN.replace('01/05', '15/06'), ...args });
+      expect(isErrorOf(refused)).toBe(true);
+      expect(textOf(refused)).toContain('revision');
+    }
+    expect(await file('docs/notas.md')).toBe(theirs);
+    await close();
+  });
+
+  it('gives apply_ops no revision for a result that holds a change the agent has not seen', async () => {
+    const { call, file, person, revision, close } = await open();
+    const read = revision(await call('get_diagram', { diagram: 'a' }));
+    const source = JSON.parse(await file('diagrams/a.strukt.json')) as { nodes: { id: string; label?: string }[] };
+    source.nodes.find((node) => node.id === 'API')!.label = 'Nome da pessoa';
+    await person('diagrams/a.strukt.json', `${JSON.stringify(source, null, 2)}\n`);
+    const added = await call('apply_ops', { diagram: 'a', ops: [{ op: 'add_node', id: 'Cache' }], summary: 'Cache.', revision: read });
+    expect(isErrorOf(added), textOf(added)).toBe(false);
+    expect(textOf(added)).not.toContain('revision:');
+    const blind = await call('apply_ops', { diagram: 'a', ops: [{ op: 'update', id: 'API', set: { label: 'Do agente' } }], summary: 'x' });
+    expect(isErrorOf(blind)).toBe(true);
+    expect(await file('diagrams/a.strukt.json')).toContain('Nome da pessoa');
+    await close();
+  });
+
+  it('keeps one memory limit for the whole server, apart by account and workspace', () => {
+    const at = (scope: string) => ({ root: 'r', archDir: 'd', scope }) as never;
+    const first = remember(at('1:a'), 'doc:x', 'um', 'x');
+    expect(baseOf(at('2:a'), 'doc:x', first)).toBeUndefined();
+    for (let i = 0; i < 40; i++) remember(at('1:a'), `doc:${i}`, `${i}`.padEnd(1_000_000, 'x'), 'x');
+    expect(readBytes()).toBeLessThanOrEqual(MAX_READ_BYTES);
+    expect(baseOf(at('1:a'), 'doc:x', first)).toBeUndefined();
+  });
+
+  it('does not give a new item the name of one in the trash', async () => {
+    const { ws, call, close } = await open();
+    await call('delete_item', { kind: 'doc', slug: 'notas' });
+    expect(textOf(await call('write_doc', { title: 'Notas', markdown: 'novo' }))).toContain('"notas-2"');
+    await call('delete_item', { kind: 'diagram', slug: 'a' });
+    expect(textOf(await call('create_diagram', { title: 'A', ops: [{ op: 'add_node', id: 'N' }] }))).toContain('"a-2"');
+    expect((await listTrash(ws.adapter)).map((entry) => entry.slug).sort()).toEqual(['a', 'notas']);
     await close();
   });
 });

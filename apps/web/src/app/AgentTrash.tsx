@@ -1,7 +1,10 @@
+import { TRASH_DAYS } from '@strukt/workspace';
 import type { TrashEntry } from '@strukt/workspace';
 import { useEffect, useState } from 'react';
 import { uiText } from '../i18n';
 import { showToast } from '../ui/uiStore';
+import { Button } from '../ui/Button';
+import { Modal } from '../ui/Modal';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { ITEM_ICONS } from '../workspace/labels';
 
@@ -11,6 +14,11 @@ export default function AgentTrash() {
   const external = useWorkspace((s) => s.external);
   const source = useWorkspace((s) => s.source);
   const [entries, setEntries] = useState<TrashEntry[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const empty = () => {
+    setConfirming(false);
+    void workspace.emptyTrash().then(() => setEntries([]), () => showToast(uiText("Não foi possível esvaziar. Tente de novo.")));
+  };
   useEffect(() => {
     let current = true;
     workspace.trash().then((found) => { if (current) setEntries(found); }, () => {});
@@ -19,7 +27,11 @@ export default function AgentTrash() {
   if (!entries.length) return null;
   return (
     <section aria-label={uiText("Excluídos pelo agente")} className="flex flex-col gap-1">
-      <h2 className="px-2 text-meta font-medium text-muted">{uiText("Excluídos pelo agente")}</h2>
+      <div className="flex items-center justify-between gap-2 px-2">
+        <h2 className="text-meta font-medium text-muted">{uiText("Excluídos pelo agente")}</h2>
+        <button type="button" className="text-meta font-medium text-muted hover:text-ink hover:underline" onClick={() => setConfirming(true)}>{uiText("Esvaziar")}</button>
+      </div>
+      <p className="px-2 text-meta text-muted">{uiText("Somem sozinhos depois de {0} dias.", [TRASH_DAYS])}</p>
       {entries.map((entry) => {
         const Icon = ITEM_ICONS[entry.kind];
         return (
@@ -33,6 +45,15 @@ export default function AgentTrash() {
           </div>
         );
       })}
+      <Modal open={confirming} onClose={() => setConfirming(false)} label={uiText("Esvaziar os excluídos pelo agente")} width={420} placement="top">
+        <div className="flex flex-col gap-4 p-5">
+          <p className="text-body text-ink">{uiText("O que está aqui é apagado de vez e não dá para restaurar.")}</p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setConfirming(false)}>{uiText("Cancelar")}</Button>
+            <Button variant="danger" onClick={empty}>{uiText("Apagar de vez")}</Button>
+          </div>
+        </div>
+      </Modal>
     </section>
   );
 }

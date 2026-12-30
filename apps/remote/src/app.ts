@@ -334,7 +334,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         const loaded = await loadWorkspace(adapter);
         if (!loaded) return res.status(409).json({ error: 'O workspace do Joinlet Cloud está inválido.' });
         const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async (path) => [path, await adapter.read(path)] as const)));
-        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk, agent: (req as { auth?: { clientId?: string } }).auth?.clientId }, { githubTools: false, readOnly });
+        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk, agent: (req as { auth?: { clientId?: string } }).auth?.clientId, scope: `${reached.userId}:${reached.workspace}`, sealItem: (kind, slug) => hosted.seal(reached.workspace, `${kind}:${slug}`) }, { githubTools: false, readOnly });
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);
         res.on('close', () => { void transport.close(); void server.close(); });
@@ -361,6 +361,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const ws: McpWorkspace = {
         root: `https://github.com/${grant.repo}`, archDir: `${grant.repo}/.arch`, adapter,
         data, warnings: loaded?.warnings ?? [], disk,
+        agent: (req as { auth?: { clientId?: string } }).auth?.clientId, scope: `${grant.userId}:${grant.repo}`,
       };
       const server = createStruktServer(ws, { githubTools: false, readOnly });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

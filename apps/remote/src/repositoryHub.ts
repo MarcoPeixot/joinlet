@@ -225,7 +225,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const plan=auth.beta.accountPlan(c.owner);setRequestPlans(plan,plan);
     const adapter=hosted.store.adapter(c.workspace),loaded=await loadWorkspace(adapter);if(!loaded)return res.sendStatus(409);
     const disk=Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async path=>[path,await adapter.read(path)] as const)));
-    const ws:McpWorkspace={root:`repository:${c.id}`,archDir:c.workspace,adapter,data:loaded.data,warnings:loaded.warnings,disk,
+    const ws:McpWorkspace={root:`repository:${c.id}`,archDir:c.workspace,scope:`${c.owner}:${c.workspace}`,agent:tokenHash(token),adapter,data:loaded.data,warnings:loaded.warnings,disk,
       requestRepositorySync:async()=>{if(c.kind==='local')queue.command(c.id,{type:'sync'});else queue.enqueue(c.id);return view(queue.get(c.id)!);},
       onSaved:async paths=>{for(const path of paths)hosted.notify(c.workspace,path);},
     };
