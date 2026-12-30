@@ -383,7 +383,7 @@ describe('depth: concurrent valid moves cannot build a tree the file format refu
     for (let i = 0; i < 32; i++) ops.push({ op: 'add_group', id: `L${i}`, ...(i ? { parentId: `L${i - 1}` } : {}) });
     const built = applyOps(emptyModel(), ops);
     if (!built.ok) throw new Error(built.error.message);
-    const h = await host(files({ model: built.model, layout: { nodes: {}, edges: {} } }));
+    const h = await host(files({ model: built.model, layout: { nodes: { API: { x: 0, y: 0 }, L31: { x: 400, y: 0 } }, edges: {} } }));
     const [a] = await h.join('A', 'B');
     a!.edit([{ op: 'move_to_group', id: 'API', parentId: 'L31' }]);
     // The actor's canvas shows what the host will make of its edit right away, not one round trip later.

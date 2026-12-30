@@ -1,3 +1,4 @@
+import { arrangeMissing } from '@strukt/layout';
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -344,6 +345,20 @@ describe('MCP tools', () => {
     await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'add_node', id: 'Cache' }], summary: 'Cache.' } });
     const updated = await readFile(join(ws.archDir, 'context', 'ARCHITECTURE.md'), 'utf8');
     expect(updated).toContain('"id": "Cache"');
+    await close();
+  });
+
+  it('adding a node to a diagram without positions keeps the others where they are shown', async () => {
+    const ws = await openTestWorkspace();
+    const { client, close } = await connectClient(ws);
+    const path = join(ws.archDir, 'diagrams', 'a.layout.json');
+    await writeFile(path, JSON.stringify({ version: 1, nodes: {} }));
+    const model = parseDiagramJson(await readFile(join(ws.archDir, 'diagrams', 'a.strukt.json'), 'utf8')).model!;
+    const shown = await arrangeMissing(model, { nodes: {}, edges: {} });
+    await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'add_node', id: 'Cache' }], summary: 'Cache.' } });
+    const { Cache, ...rest } = JSON.parse(await readFile(path, 'utf8')).nodes;
+    expect(Cache).toBeDefined();
+    expect(rest).toMatchObject(shown);
     await close();
   });
 

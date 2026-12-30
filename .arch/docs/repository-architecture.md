@@ -97,7 +97,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/layout — `packages/layout`
 
-- **TypeScript** (ícone): `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`, `packages/layout/src/eraserRouter.ts:1`
+- **TypeScript** (ícone): `packages/layout/src/arrange.ts:1`, `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`
 
 ### @strukt/ops — `packages/ops`
 
@@ -178,12 +178,12 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 #### Desenvolvimento
 
-- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:4`
-- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:7`
+- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:5`
+- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:8`
 - @strukt/core — `packages/core` — `apps/mcp/src/perspectives.test.ts:1`
 - @strukt/git — `packages/git` — `apps/mcp/src/github.test.ts:3`
 - @strukt/json — `packages/json` — `apps/mcp/src/perspectives.test.ts:2`
-- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:9`
+- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:1`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:2`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:1`
 - vitest — `apps/mcp/src/comments.test.ts:3`
@@ -504,20 +504,20 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Produção (imports estáticos)
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:1`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:1`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:1`
 - elkjs — `packages/layout/src/elk.ts:26`
 
 #### Tipos
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:2`
 - elkjs — `packages/layout/src/elk.ts:3`
 
 #### Desenvolvimento
 
-- @strukt/core — `packages/core` — `packages/layout/src/composition.test.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.test.ts:1`
-- vitest — `packages/layout/src/canvasFrames.test.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:1`
+- vitest — `packages/layout/src/arrange.test.ts:3`
 
 ### @strukt/ops
 
@@ -550,7 +550,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `packages/workspace/src/board.ts:1`
 - @strukt/dsl — `packages/dsl` — `packages/workspace/src/diagram.ts:3`
 - @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:2`
-- @strukt/layout — `packages/layout` — `packages/workspace/src/repository/importers.ts:1`
+- @strukt/layout — `packages/layout` — `packages/workspace/src/collaboration.ts:3`
 - #parser-assets — `packages/workspace/src/repository/syntax.ts:3`
 - fflate — `packages/workspace/src/zip.ts:2`
 - ignore — `packages/workspace/src/repository/reader.ts:1`

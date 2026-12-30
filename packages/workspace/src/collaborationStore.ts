@@ -1,13 +1,14 @@
 import { writeBatch } from './repository/transaction';
 import { refreshGeneratedContext } from './contextStorage';
 import * as Y from 'yjs';
-import { COLLAB_EXTERNAL, COLLAB_REPAIR, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
+import { COLLAB_EXTERNAL, COLLAB_REPAIR, arrangeCollaborativeDiagram, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
 import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles } from './collaborationFiles';
 import type { CollaborationItem } from './collaborationFiles';
 import type { CollaborationRoomStore } from './collaborationRoom';
 import { CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
-import { MANIFEST_PATH, diagramPath, parseManifest } from './manifest';
+import { MANIFEST_PATH, diagramPath, layoutPath, parseManifest } from './manifest';
+import { deserializeDiagram, serializeDiagram } from './diagram';
 import type { StorageAdapter } from './storage';
 
 export interface PersistedCollaborationRoom {
@@ -43,6 +44,22 @@ async function deletedItem(adapter: StorageAdapter, item: CollaborationItem, bas
     const { manifest } = parseManifest(text);
     return !(item.kind === 'diagram' ? manifest.diagrams : manifest.docs).some((entry) => entry.slug === item.slug);
   } catch { return false; }
+}
+
+/**
+ * The room's files. While the only difference from `disk` is the host's own arrangement, they go without it: opening
+ * writes no position. Any edit writes them whole.
+ */
+function projection(doc: Y.Doc, item: CollaborationItem, disk: Record<string, string | null>, onRepair?: (repairs: CollaborativeRepair[]) => void): Record<string, string> {
+  const read = item.kind === 'diagram' ? inspectCollaborativeDiagram(doc) : null;
+  const files = projectedCollaborationFiles(doc, item, onRepair, read);
+  const arranged = doc.getMap<string>('arranged');
+  if (!read || !arranged.size) return files;
+  const { model, layout } = read.snapshot;
+  const nodes = Object.fromEntries(Object.entries(layout.nodes).filter(([id, box]) => arranged.get(id) !== `${box.x},${box.y}`));
+  const bare = projectedCollaborationFiles(doc, item, undefined, { ...read, snapshot: { model, layout: { ...layout, nodes } } });
+  const held = serializeDiagram(deserializeDiagram(disk[diagramPath(item.slug)] ?? null, disk[layoutPath(item.slug)] ?? null).snapshot);
+  return bare[diagramPath(item.slug)] === held.json && bare[layoutPath(item.slug)] === held.layout ? bare : files;
 }
 
 export function collaborationRoomName(scope: string, item: string): string {
@@ -150,6 +167,8 @@ export function createCollaborationStore(options: {
     const { update, repairs } = repairCollaborativeDiagram(entry.doc, COLLAB_EXTERNAL);
     if (repairs.length) report(name)(repairs);
     if (update) await persist(name, update);
+    const arranged = await arrangeCollaborativeDiagram(entry.doc, COLLAB_EXTERNAL);
+    if (arranged) await persist(name, arranged);
   };
 
   const project = async (name: string): Promise<void> => {
@@ -168,7 +187,7 @@ export function createCollaborationStore(options: {
       entry.gone = false;
       if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
       const vector = Y.encodeStateVector(entry.doc);
-      const files = projectedCollaborationFiles(entry.doc, item, report(name));
+      const files = projection(entry.doc, item, disk, report(name));
       const base = Y.encodeStateAsUpdate(entry.doc);
       const mutations=Object.entries(files).filter(([path,text])=>disk[path]!==text).map(([path,text])=>({path,text,expected:disk[path]??null}));
       await writeBatch(adapter,mutations);
@@ -237,13 +256,17 @@ export function createCollaborationStore(options: {
         baseline = disk;
         await options.persistence.baseline(name, baseline);
       }
+      if (item.kind === 'diagram') {
+        const arranged = await arrangeCollaborativeDiagram(doc);
+        if (arranged && saved) await options.persistence.append(name, arranged);
+      }
       const state = Y.encodeStateAsUpdate(doc);
       const stored = (saved?.updates ?? []).reduce((sum, update) => sum + update.length, 0);
       const entry: Entry = { doc, baseline, stored, live: state.length };
       active.set(name, entry);
       if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
       if (broken !== null) return doc;
-      if (JSON.stringify(projectedCollaborationFiles(doc, item, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
+      if (JSON.stringify(projection(doc, item, disk, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
       else entry.base = Y.encodeStateAsUpdate(doc);
       return doc;
     },

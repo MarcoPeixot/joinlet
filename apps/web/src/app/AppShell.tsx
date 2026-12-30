@@ -25,7 +25,7 @@ import { Toast } from '../ui/Toast';
 import { requestFit, setSidebarWidth, showToast, toggleSidebar, useUi } from '../ui/uiStore';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
-import { useWorkspace } from '../workspace/appWorkspace';
+import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { catalogStore, useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
@@ -197,7 +197,7 @@ export function AppShell() {
     [],
   );
   useEffect(() => startAnnouncements(), []);
-  useEffect(() => seedPositions(diagramStore, requestFit), []);
+  useEffect(() => seedPositions(diagramStore, requestFit, () => `${workspace.store.getState().source?.label}/${workspace.store.getState().diagram}`), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;

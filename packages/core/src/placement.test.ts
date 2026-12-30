@@ -18,4 +18,11 @@ describe('nearestFreeSpot', () => {
       taken.push({ ...spot, ...size });
     }
   });
+
+  it('gives up searching after a while and goes below everything, quickly', () => {
+    const wall = { x: -1e6, y: -1e6, w: 2e6, h: 2e6 };
+    const started = performance.now();
+    expect(nearestFreeSpot({ x: 0, y: 0 }, { w: 160, h: 64 }, [wall])).toEqual({ x: 0, y: 1e6 + 24 });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

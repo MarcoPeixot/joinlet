@@ -496,8 +496,8 @@
       {
         "contains": "'@strukt/core'",
         "line": 2,
-        "path": "packages/layout/src/canvasFrames.ts",
-        "snippet": "a79b5e36"
+        "path": "packages/layout/src/arrange.test.ts",
+        "snippet": "5717164d"
       }
     ],
     "edge:repo_484fb1e9cea553→repo_41ba823706ed42": [
@@ -558,10 +558,10 @@
     ],
     "edge:repo_4c5a34d0f0b789→repo_41ba823706ed42": [
       {
-        "contains": "'../../../packages/layout/src/groupComposition.fixture.json'",
-        "line": 9,
+        "contains": "'@strukt/layout'",
+        "line": 1,
         "path": "apps/mcp/src/tools.test.ts",
-        "snippet": "14b5bf0d"
+        "snippet": "71beb7fb"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_484fb1e9cea553": [
@@ -593,13 +593,13 @@
         "contains": "'@strukt/ops'",
         "line": 9,
         "path": "apps/mcp/src/tools.ts",
-        "snippet": "c6153ecb"
+        "snippet": "d7c0bcff"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db": [
       {
         "contains": "'@strukt/core'",
-        "line": 7,
+        "line": 8,
         "path": "apps/mcp/src/tools.test.ts",
         "snippet": "d97a1604"
       }
@@ -759,9 +759,9 @@
     "edge:repo_d4ff4b28356bed→repo_41ba823706ed42": [
       {
         "contains": "'@strukt/layout'",
-        "line": 1,
-        "path": "packages/workspace/src/repository/importers.ts",
-        "snippet": "9d2b13a1"
+        "line": 3,
+        "path": "packages/workspace/src/collaboration.ts",
+        "snippet": "01d47bdc"
       }
     ],
     "edge:repo_d4ff4b28356bed→repo_5c1ab4b7e80ad1": [
@@ -1034,6 +1034,12 @@
         "snippet": "ae0c120d"
       },
       {
+        "contains": "import { GROUP_PADDING, defaultSize, nearestFreeSpot, own, unionRect, visualBox } from '@strukt/core';",
+        "line": 1,
+        "path": "packages/layout/src/arrange.ts",
+        "snippet": "8a124511"
+      },
+      {
         "contains": "import { canvasFrameModel, canvasFrames, computeRects, copyElements, unionRect, visualBox } from '@strukt/core';",
         "line": 1,
         "path": "packages/layout/src/canvasFrames.ts",
@@ -1140,12 +1146,6 @@
         "line": 1,
         "path": "packages/layout/src/sequence.ts",
         "snippet": "5e401be1"
-      },
-      {
-        "contains": "import type { SketchShape } from '@strukt/core';",
-        "line": 1,
-        "path": "packages/layout/src/sketch.ts",
-        "snippet": "af41f095"
       }
     ],
     "repo_484fb1e9cea553": [

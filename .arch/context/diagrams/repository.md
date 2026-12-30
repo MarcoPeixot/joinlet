@@ -363,7 +363,7 @@
 - `edge:repo_3b4e3efd29cd13→repo_d4ff4b28356bed`: `apps/web/e2e/overview-persistence.spec.ts#L3` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_3b4e3efd29cd13→repo_e27f3faa9152db`: `apps/web/e2e/group-composition.spec.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_3b4e3efd29cd13→repo_e86a0d465b5caa`: `apps/web/src/code/sync.test.ts#L5` — trecho esperado: `'@strukt/json'`
-- `edge:repo_41ba823706ed42→repo_e27f3faa9152db`: `packages/layout/src/canvasFrames.ts#L2` — trecho esperado: `'@strukt/core'`
+- `edge:repo_41ba823706ed42→repo_e27f3faa9152db`: `packages/layout/src/arrange.test.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_484fb1e9cea553→repo_41ba823706ed42`: `apps/server/src/repoDiscovery.ts#L4` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_484fb1e9cea553→repo_4c5a34d0f0b789`: `apps/server/src/projectInit.ts#L4` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_484fb1e9cea553→repo_71391bfad4e6b4`: `apps/server/src/app.ts#L24` — trecho esperado: `'@strukt/git'`
@@ -371,12 +371,12 @@
 - `edge:repo_484fb1e9cea553→repo_d5a16586640c40`: `apps/server/src/prompt.ts#L5` — trecho esperado: `'@strukt/ops'`
 - `edge:repo_484fb1e9cea553→repo_e27f3faa9152db`: `apps/server/src/chatEdit.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_484fb1e9cea553→repo_e86a0d465b5caa`: `apps/server/src/chatEdit.ts#L5` — trecho esperado: `'@strukt/json'`
-- `edge:repo_4c5a34d0f0b789→repo_41ba823706ed42`: `apps/mcp/src/tools.test.ts#L9` — trecho esperado: `'../../../packages/layout/src/groupComposition.fixture.json'`
+- `edge:repo_4c5a34d0f0b789→repo_41ba823706ed42`: `apps/mcp/src/tools.test.ts#L1` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_4c5a34d0f0b789→repo_484fb1e9cea553`: `apps/mcp/src/main.ts#L20` — trecho esperado: `import('../../server/src/localRepositoryAi')`
 - `edge:repo_4c5a34d0f0b789→repo_71391bfad4e6b4`: `apps/mcp/src/github.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_4c5a34d0f0b789→repo_d4ff4b28356bed`: `apps/mcp/src/comments.test.ts#L2` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_4c5a34d0f0b789→repo_d5a16586640c40`: `apps/mcp/src/tools.ts#L9` — trecho esperado: `'@strukt/ops'`
-- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/tools.test.ts#L7` — trecho esperado: `'@strukt/core'`
+- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/tools.test.ts#L8` — trecho esperado: `'@strukt/core'`
 - `edge:repo_4c5a34d0f0b789→repo_e86a0d465b5caa`: `apps/mcp/src/perspectives.test.ts#L2` — trecho esperado: `'@strukt/json'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e27f3faa9152db`: `packages/dsl/src/diagramTree.test.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e86a0d465b5caa`: `packages/dsl/src/import/cloud/graph.test.ts#L2` — trecho esperado: `'@strukt/json'`
@@ -396,7 +396,7 @@
 - `edge:repo_bde7b76204809a→repo_d5a16586640c40`: `apps/cli/src/commands/sync.ts#L3` — trecho esperado: `'@strukt/ops'`
 - `edge:repo_bde7b76204809a→repo_e27f3faa9152db`: `apps/cli/src/cloudDrift.ts#L1` — trecho esperado: `'@strukt/core'`
 - `edge:repo_bde7b76204809a→repo_e86a0d465b5caa`: `apps/cli/src/commands/check.ts#L6` — trecho esperado: `'@strukt/json'`
-- `edge:repo_d4ff4b28356bed→repo_41ba823706ed42`: `packages/workspace/src/repository/importers.ts#L1` — trecho esperado: `'@strukt/layout'`
+- `edge:repo_d4ff4b28356bed→repo_41ba823706ed42`: `packages/workspace/src/collaboration.ts#L3` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_d4ff4b28356bed→repo_5c1ab4b7e80ad1`: `packages/workspace/src/diagram.ts#L4` — trecho esperado: `'@strukt/dsl/lite'`
 - `edge:repo_d4ff4b28356bed→repo_e27f3faa9152db`: `packages/workspace/src/collaboration.test.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_d4ff4b28356bed→repo_e86a0d465b5caa`: `packages/workspace/src/diagram.ts#L6` — trecho esperado: `'@strukt/json'`
@@ -439,6 +439,7 @@
 - `repo_3b4e3efd29cd13`: `apps/web/src/analytics/AnalyticsConsent.tsx#L1` — trecho esperado: `import {lazy,Suspense} from 'react';`
 - `repo_3b4e3efd29cd13`: `apps/web/src/comments/CommentsHost.tsx#L6` — trecho esperado: `'react-dom'`
 - `repo_41ba823706ed42`: `packages/layout/package.json#L2` — trecho esperado: `"name": "@strukt/layout",`
+- `repo_41ba823706ed42`: `packages/layout/src/arrange.ts#L1` — trecho esperado: `import { GROUP_PADDING, defaultSize, nearestFreeSpot, own, unionRect, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/canvasFrames.ts#L1` — trecho esperado: `import { canvasFrameModel, canvasFrames, computeRects, copyElements, unionRect, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/composition.ts#L1` — trecho esperado: `import { cardSize, defaultSize, own } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/compositionRoutes.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
@@ -457,7 +458,6 @@
 - `repo_41ba823706ed42`: `packages/layout/src/route.ts#L1` — trecho esperado: `import type { Rect } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/router.ts#L1` — trecho esperado: `import type { DiagramModel, EdgeEl, EdgeRoute, ID, Rect } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/sequence.ts#L1` — trecho esperado: `import { SEQUENCE_MESSAGE_GAP, participantSize } from '@strukt/core';`
-- `repo_41ba823706ed42`: `packages/layout/src/sketch.ts#L1` — trecho esperado: `import type { SketchShape } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L2` — trecho esperado: `"name": "@strukt/server",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L14` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.26"`
