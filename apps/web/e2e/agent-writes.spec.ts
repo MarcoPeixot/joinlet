@@ -242,7 +242,7 @@ async function fullWorkspace(page: Page) {
   await editor.getByText('inicio').click();
   await page.keyboard.press('End');
   await page.keyboard.insertText(`${'nao cabe '.repeat(600)}FIM`);
-  await expect(page.getByRole('status', { name: 'Falha ao gravar as mudanças no host.' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('status').filter({ hasText: 'O workspace está cheio' })).toBeVisible({ timeout: 20_000 });
   expect(await cloud.read('docs/cheia.md')).not.toContain('FIM');
   const free = async () => {
     const response = await page.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': cloud.csrf, origin }, data: { repo: cloud.repo, path: 'docs/peso-0.md', remove: true, expected: 'x'.repeat(999_000) } });
