@@ -3,7 +3,7 @@ import { analyticsEdit, analyticsSave, analyticsWorkspaceChanged, analyticsEnabl
 import { isWorkspaceLogo, normalizeFolder, uniqueSlug } from '@strukt/workspace';
 import {
   SCHEMA_PATH, organizeWorkspace, BOARD_PATH, CONCERNS_PATH, parseManifest, reconcileBoard, EVIDENCE_PATH, ITEM_KINDS, ITEM_LIST, MANIFEST_PATH, SHARED_PATH, addItem, applyEntity, applyRelation, createFolder, createSaver, deleteFolder, diagramPath, docPath, emptyDiagram, emptyShared, followRelationIds, flowsPath, layoutPath, loadWorkspace, moveItem,
-  printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary,
+  deserializeDiagram, snapshotItem, printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary,
 } from '@strukt/workspace';
 import type { ItemSnapshot, Board, Concern, DiagramSnapshot, Evidence, FileContent, Flow, ItemKind, SaveStatus, Saver, StorageAdapter, WorkspaceData, WorkspaceLibrary } from '@strukt/workspace';
 import { ASSISTANTS_PATH, checkAssistants, printAssistants } from '@strukt/workspace';
@@ -101,7 +101,8 @@ export interface Workspace {
   createFolder(kind: ItemKind, path: string): void;
   renameFolder(kind: ItemKind, from: string, to: string): void;
   deleteFolder(kind: ItemKind, path: string): void;
-  remove(kind: ItemKind, slug: string): Promise<void>;
+  /** Resolves to what "Desfazer" writes back: the item as it was stored when it was removed. */
+  remove(kind: ItemKind, slug: string): Promise<ItemSnapshot | null>;
   /** Puts a deleted item (snapshot from `snapshotItem`) back where it was and opens it; rejects when its slug is taken again. */
   restore(snapshot: ItemSnapshot): Promise<void>;
   setName(name: string): void;
@@ -786,11 +787,23 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
       }
       const s = session;
+      let snapshot = snapshotItem(data(), kind, slug);
       if (s && isCollaborativeSource(s.adapter.label) && (kind === 'diagram' || kind === 'doc')) {
         // A room writes these files, never this saver (and the copy read at load is stale): remove what is on disk
         // now. The host then sees the item deleted and tells its peers; the open one leaves its room below.
-        for (const path of kind === 'diagram' ? [diagramPath(slug), layoutPath(slug), perspectivesPath(slug)] : [docPath(slug)]) {
-          if (await s.adapter.read(path) !== null) await s.adapter.remove(path);
+        const stored: Record<string, string | null> = {};
+        for (const path of kind === 'diagram' ? [diagramPath(slug), layoutPath(slug), perspectivesPath(slug)] : [docPath(slug)]) stored[path] = await s.adapter.read(path);
+        // An item this tab has not open may have been written by someone else since the load: undo gives back that text.
+        const live = kind === 'diagram' ? collaborativeDiagram === slug : collaborativeDoc === slug || collaborativeDocs.has(slug);
+        if (!live) {
+          const text = stored[kind === 'diagram' ? diagramPath(slug) : docPath(slug)];
+          if (typeof text === 'string') setData(kind === 'doc' ? { ...data(), docs: { ...data().docs, [slug]: text } }
+            : { ...data(), diagrams: { ...data().diagrams, [slug]: deserializeDiagram(text, stored[layoutPath(slug)] ?? null).snapshot } });
+        }
+        snapshot = snapshotItem(data(), kind, slug);
+        for (const [path, text] of Object.entries(stored)) {
+          if (text !== null) await s.adapter.remove(path);
+          saver?.forget(path); // gone behind the saver's back: undo must write it again
         }
         if (kind === 'diagram' && collaborativeDiagram === slug) collaborativeDiagram = null;
         if (kind === 'doc' && collaborativeDoc === slug) collaborativeDoc = null;
@@ -811,6 +824,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         if (view.kind === 'diagram') store.setState({ view: fallback ? { kind: 'diagram' } : { kind: 'board' } });
       }
       if (view.kind === kind && 'slug' in view && view.slug === slug) store.setState({ view: { kind: 'board' } });
+      return snapshot;
     },
 
     async restore(snapshot) {
@@ -827,6 +841,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       }
       scheduleManifest();
       scheduleBoard();
+      // A room is opened from what the host has: the files have to be there first.
+      if (session && isCollaborativeSource(session.adapter.label)) await saver?.flush();
       if (snapshot.kind === 'diagram') await openDiagram(snapshot.slug);
       else await show({ kind: snapshot.kind, slug: snapshot.slug });
     },

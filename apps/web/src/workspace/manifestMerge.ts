@@ -61,3 +61,33 @@ export function mergeManifestTexts(base: string | null, mine: string, theirs: st
   if (!own || !other) return mine;
   return printManifest(mergeManifests(parsed(base), own, other));
 }
+
+type Json = unknown;
+const isRecord = (value: Json): value is Record<string, Json> => !!value && typeof value === 'object' && !Array.isArray(value);
+const withIds = (value: Json): value is { id: string }[] => Array.isArray(value) && value.every((item) => isRecord(item) && typeof item.id === 'string');
+
+/** Three ways over any JSON: objects by key, lists of `{id}` by id, anything else from whoever changed it (mine when both). */
+function mergeJson(base: Json, mine: Json, theirs: Json): Json {
+  if (JSON.stringify(mine) === JSON.stringify(base)) return theirs;
+  if (withIds(mine) && withIds(theirs)) {
+    const byId = (list: Json) => Object.fromEntries((withIds(list) ? list : []).map((item) => [item.id, item]));
+    return Object.values(mergeJson(byId(base), byId(mine), byId(theirs)) as Record<string, Json>);
+  }
+  if (!isRecord(mine) || !isRecord(theirs)) return mine;
+  const before = isRecord(base) ? base : {};
+  const merged = [...new Set([...Object.keys(theirs), ...Object.keys(mine)])].flatMap((key): [string, Json][] => {
+    const [b, m, t] = [before, mine, theirs].map((side) => Object.hasOwn(side, key) ? side[key] : undefined);
+    // Absent on one side: removed there if it existed before, added by the other if not.
+    const value = m === undefined ? (b === undefined ? t : undefined) : t === undefined ? (b === undefined ? m : undefined) : mergeJson(b, m, t);
+    return value === undefined ? [] : [[key, value]];
+  });
+  return Object.fromEntries(merged);
+}
+
+/** `mergeJson` over file texts; `null` when they are not JSON and both sides changed (nothing safe to write). */
+export function mergeJsonTexts(base: string | null, mine: string, theirs: string): string | null {
+  if (mine === base || mine === theirs) return theirs;
+  try {
+    return JSON.stringify(mergeJson(base === null ? {} : JSON.parse(base), JSON.parse(mine), JSON.parse(theirs)), null, 2) + '\n';
+  } catch { return null; }
+}

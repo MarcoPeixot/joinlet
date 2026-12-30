@@ -1,7 +1,7 @@
 import { printManifest } from '@strukt/workspace';
 import type { Manifest } from '@strukt/workspace';
 import { describe, expect, it } from 'vitest';
-import { mergeManifests, mergeManifestTexts } from './manifestMerge';
+import { mergeManifests, mergeManifestTexts, mergeJsonTexts } from './manifestMerge';
 
 const manifest = (diagrams: Manifest['diagrams'], extra: Partial<Manifest> = {}): Manifest =>
   ({ version: 1, name: 'Loja', diagrams, docs: [], sketches: [], ...extra });
@@ -72,4 +72,19 @@ it('merges workspace identity independently and preserves explicit logo removal'
   expect(mergeManifests(base, mine, theirs)).toMatchObject({ description: 'After', logo: theirs.logo });
   delete mine.logo;
   expect(mergeManifests(base, mine, theirs).logo).toBeUndefined();
+});
+
+describe('mergeJsonTexts', () => {
+  const text = (value: unknown) => JSON.stringify(value);
+  const merge = (base: unknown, mine: unknown, theirs: unknown) => JSON.parse(mergeJsonTexts(text(base), text(mine), text(theirs))!);
+  it('keeps what each side added, removed or changed, mine winning on the same field', () => {
+    const base = { cards: [{ id: 'a', x: 1 }, { id: 'b', x: 1 }], note: 'n' };
+    const mine = { cards: [{ id: 'a', x: 2 }], note: 'n' };
+    const theirs = { cards: [{ id: 'a', x: 3, y: 4 }, { id: 'b', x: 1 }, { id: 'c', x: 1 }], note: 'theirs' };
+    expect(merge(base, mine, theirs)).toEqual({ cards: [{ id: 'a', x: 2, y: 4 }, { id: 'c', x: 1 }], note: 'theirs' });
+  });
+  it('refuses to guess between two texts that are not JSON', () => {
+    expect(mergeJsonTexts('a', 'b', 'c')).toBeNull();
+    expect(mergeJsonTexts('a', 'a', 'c')).toBe('c');
+  });
 });
