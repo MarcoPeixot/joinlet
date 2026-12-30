@@ -54,7 +54,7 @@ try{
  let state=remote.repositories.queue.get(connected.id)!;assert.ok(JSON.parse(state.status).persistedRevision, state.status);assert.equal(commitCount,1);assert.equal(pullCount,1);
  const published=flatTrees.get(commits.get(JSON.parse(state.status).persistedRevision)!.tree.sha)!;
  for(const path of ['AGENTS.md','CLAUDE.md'])assert.match(blobs.get(published.get(path)!)!,/\.arch\/context\/ARCHITECTURE\.md/);
- const manifest=JSON.parse((await remote.hosted.store.adapter(workspace).read('strukt.json'))!);assert.equal(manifest.diagrams.find((d:{slug:string})=>d.slug==='repository').title,'Visão geral — repo');
+ const manifest=JSON.parse((await remote.hosted.store.adapter(workspace).read('strukt.json'))!);assert.equal(manifest.diagrams.find((d:{slug:string})=>d.slug==='repository').title,'Visão geral — GitHub project');
  sourceFiles.set('src/api.ts',blob('import redis from "redis";\nexport const api=redis;\n'));refs.set('main',commit(sourceFiles,[refs.get('main')!]));remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();
  state=remote.repositories.queue.get(connected.id)!;assert.equal(JSON.parse(state.status).analyzedRevision,refs.get('main'));assert.equal(pullCount,1);assert.equal(commitCount,2);assert.match((await remote.hosted.store.adapter(workspace).read('diagrams/repository.strukt.json'))! ,/redis/);
  remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();assert.equal(commitCount,2);assert.equal(pullCount,1);
