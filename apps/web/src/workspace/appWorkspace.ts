@@ -7,7 +7,9 @@ import { showToast } from '../ui/uiStore';
 import { isCollaborativeSource } from './collaborativeSource';
 import { createExternalWatcher } from './external';
 import { createStore } from 'zustand/vanilla';
+import { MANIFEST_PATH } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
+import { mergeManifestTexts } from './manifestMerge';
 import { folderNotices, retellKept } from './folder';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
@@ -69,9 +71,11 @@ export async function useKeptVersion({ adapter, path, copy, listed }: KeptCopy):
   await workspace.flush();
   const other = await adapter.read(copy), current = workspace.files()[path];
   if (other === null || current === undefined || !await listed() || workspace.storage() !== adapter) throw new Error(uiText("O arquivo mudou depois da escolha, então ela não foi desfeita."));
+  // The list is joined, not swapped: with no base nothing counts as removed, so what was created since the clash stays.
+  const next = path === MANIFEST_PATH ? mergeManifestTexts(null, other, current) : other;
   await adapter.write(copy, current);
-  await adapter.write(path, other);
-  await workspace.adoptDisk(adapter, path, current, other);
+  await adapter.write(path, next);
+  await workspace.adoptDisk(adapter, path, current, next);
 }
 
 // Answered or kept in another tab of this folder: the list here follows.

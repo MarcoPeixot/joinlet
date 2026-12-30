@@ -462,3 +462,25 @@ describe('saveMarkdownAsDoc', () => {
     expect(f.appWorkspace.workspace.store.getState().view).toEqual({ kind: 'doc', slug: entry!.slug });
   });
 });
+
+describe('useKeptVersion on the list', () => {
+  it('goes to the other version and back without losing an item created after the clash', async () => {
+    const f = await bootedWorkspace(await freshActions());
+    const { workspace, useKeptVersion } = f.appWorkspace;
+    const slug = await workspace.create('doc', 'Minha');
+    await workspace.flush();
+    const adapter = workspace.storage()!;
+    const copy = '.joinlet-disco/strukt.json.1.bak';
+    await adapter.write(copy, (await adapter.read('strukt.json'))!.replace('"Minha"', '"Do agente"'));
+    await workspace.create('doc', 'Novo');
+    await workspace.flush();
+    const titles = () => workspace.store.getState().data!.manifest.docs.map((doc) => doc.title);
+    const kept = { adapter, path: 'strukt.json', copy, listed: async () => true, dismiss: () => {} };
+
+    await useKeptVersion(kept);
+    expect(titles()).toEqual(['Do agente', 'Novo']);
+    await useKeptVersion(kept);
+    expect(titles()).toEqual(['Minha', 'Novo']);
+    expect(workspace.store.getState().data!.manifest.docs[0]!.slug).toBe(slug);
+  });
+});
