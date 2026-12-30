@@ -59,6 +59,8 @@ test('a document created beside another, from a menu, takes the cursor', async (
   await expect(editor(page, 'Primeiro')).toBeFocused();
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Criar documento ao lado' }).press('Enter');
+  // The closing menu holds the keys for a few milliseconds: faster than a person, not than the test.
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await page.keyboard.type('ao lado');
   await expect(editor(page, 'Sem título')).toBeFocused();
   await expect.poll(() => lines(page, 'Sem título')).toContain('ao lado');
