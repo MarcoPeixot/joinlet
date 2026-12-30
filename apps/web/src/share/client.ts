@@ -1,5 +1,5 @@
 import { requestAuthHeaders } from '../workspace/requestAuth';
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 export interface SharePerson { name: string; color: string }
 export type InviteRole = 'edit' | 'comment' | 'view';
 export type InviteTtl = '1h' | '24h' | '7d' | 'never';
@@ -91,6 +91,8 @@ export function createShareClient(fetchFn: Fetch = (input, init) => globalThis.f
     const json = (res.headers.get('content-type') ?? '').includes('application/json') ? await res.json().catch(() => null) : null;
     // The dev proxy answers non-JSON when our server is down.
     if (!json || typeof json !== 'object') return { kind: 'offline', reason: UNREACHABLE };
+    const said = json as { error?: unknown };
+    if (!res.ok && typeof said.error === 'string') said.error = await fromServer(said.error);
     if (res.status === 503) return { kind: 'offline', reason: typeof (json as { error?: unknown }).error === 'string' ? (json as { error: string }).error : UNREACHABLE };
     if (res.status >= 400) {
       const error = (json as { error?: unknown }).error;

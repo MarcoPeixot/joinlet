@@ -10,6 +10,8 @@ import { useCollaborationView } from '../workspace/collaborationView';
 import { leaveShare, signInAgain, signOut } from '../workspace/remoteAccount';
 import { unsentStore, useSyncState } from '../workspace/unsent';
 import { SavedTexts } from './SavedTexts';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 /** Longer than a normal connection takes, short enough that nobody stares at a blank screen. */
 const PATIENCE_MS = 2500;
@@ -33,10 +35,10 @@ export function LiveNotices() {
   const session = collaborationSession();
   if (!session) return null;
   if (ended) {
-    const leave = () => void signOut(session.csrf).then(() => location.assign(appUrl()), (error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
+    const leave = () => void signOut(session.csrf).then(() => location.assign(appUrl()), (error: unknown) => showToast(errorText(error)));
     return (
       <div role="alertdialog" aria-label={uiText("Acesso encerrado")} className={`${card} top-20 max-h-[70vh] overflow-y-auto`}>
-        <p>{ended.message}</p>
+        <p><ErrorText text={errorText(ended.message)} /></p>
         <SavedTexts apiBase={session.apiBase} />
         <div className="flex flex-wrap justify-end gap-2">
           {ended.kind === 'signed-out'

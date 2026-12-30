@@ -1,8 +1,10 @@
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { CheckCircle2, ExternalLink, GitBranch, LoaderCircle, LogOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useGithub } from '../github/session';
 import { Button } from '../ui/Button';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const card = 'flex flex-col gap-3 rounded-panel border border-line bg-panel p-3';
 
@@ -30,9 +32,9 @@ export function GithubConnection({ onAuthChange, localGhReady = false }: { onAut
     let active = true;
     void fetch('/api/git/auth')
       .then(async (response) => ({ response, data: (await response.json().catch(() => ({}))) as AuthView & { error?: string } }))
-      .then(({ response, data }) => {
+      .then(async ({ response, data }) => {
         if (!active) return;
-        if (!response.ok) setError(data.error ?? uiText("Não foi possível consultar a conta GitHub."));
+        if (!response.ok) setError(data.error ? await fromServer(data.error) : uiText("Não foi possível consultar a conta GitHub."));
         else {
           setAuth({ configured: data.configured === true, connected: data.connected === true, login: data.login ?? null });
           onAuthChange(data.connected === true, data.configured === true);
@@ -53,7 +55,7 @@ export function GithubConnection({ onAuthChange, localGhReady = false }: { onAut
         const result = (await response.json().catch(() => ({}))) as { state?: string; retryAfter?: number; login?: string; error?: string };
         if (stopped) return;
         if (!response.ok || result.state === 'error') {
-          setError(result.error ?? uiText("Não foi possível concluir o login com GitHub."));
+          setError(result.error ? await fromServer(result.error) : uiText("Não foi possível concluir o login com GitHub."));
           setFlow(null);
         } else if (result.state === 'connected' && result.login) {
           setAuth({ configured: true, connected: true, login: result.login });
@@ -81,7 +83,7 @@ export function GithubConnection({ onAuthChange, localGhReady = false }: { onAut
       const response = await fetch('/api/git/auth/device', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const data = (await response.json().catch(() => ({}))) as DeviceFlow & { error?: string };
       if (!response.ok || !data.id || !data.userCode || !data.verificationUri) {
-        setError(data.error ?? uiText("Não foi possível iniciar o login com GitHub."));
+        setError(data.error ? await fromServer(data.error) : uiText("Não foi possível iniciar o login com GitHub."));
         return;
       }
       setFlow({ id: data.id, userCode: data.userCode, verificationUri: data.verificationUri, intervalSeconds: data.intervalSeconds ?? 5 });
@@ -98,7 +100,7 @@ export function GithubConnection({ onAuthChange, localGhReady = false }: { onAut
     try {
       const response = await fetch('/api/git/auth/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
       const data = (await response.json().catch(() => ({}))) as AuthView & { error?: string };
-      if (!response.ok) setError(data.error ?? uiText("Não foi possível desconectar a conta."));
+      if (!response.ok) setError(data.error ? await fromServer(data.error) : uiText("Não foi possível desconectar a conta."));
       else {
         setAuth({ configured: data.configured === true, connected: data.connected === true, login: data.login ?? null });
         onAuthChange(data.connected === true, data.configured === true);
@@ -151,7 +153,7 @@ export function GithubConnection({ onAuthChange, localGhReady = false }: { onAut
           </a>
         </div>
       )}
-      {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
       {auth.connected && (
         <p className="text-caption leading-relaxed text-muted">{uiText("Sair remove o token deste computador. Para revogar a autorização da conta, use as")} <a className="text-accent hover:underline" href="https://github.com/settings/connections/applications" target="_blank" rel="noopener noreferrer">{uiText("configurações do GitHub")}</a>.
         </p>

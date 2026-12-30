@@ -108,7 +108,7 @@ describe('the remote adapter', () => {
       for (const part of ['{"te', 'xt":', '"a', '"}']) { await vi.advanceTimersByTimeAsync(25_000); send.enqueue(bytes.encode(part)); }
       send.close();
       expect(await slow).toBe('a');
-      const silent = expect(adapter.read('docs/a.md')).rejects.toThrow('No answer');
+      const silent = expect(adapter.read('docs/a.md')).rejects.toMatchObject({ name: 'TimeoutError' });
       await vi.advanceTimersByTimeAsync(31_000);
       await silent;
     } finally { vi.useRealTimers(); }

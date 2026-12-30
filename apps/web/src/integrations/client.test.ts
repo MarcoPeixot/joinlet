@@ -15,8 +15,8 @@ describe('integrationsApi', () => {
   });
 
   it('carries the server error in pt-BR', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => reply({ error: 'Configure o token do Notion.' }, 400)));
-    expect(await integrationsApi.publish({ target: 'notion', title: 'T', markdown: 'x' })).toEqual({ ok: false, error: 'Configure o token do Notion.', status: 400 });
+    vi.stubGlobal('fetch', vi.fn(async () => reply({ error: 'Este link é somente leitura.' }, 400)));
+    expect(await integrationsApi.publish({ target: 'notion', title: 'T', markdown: 'x' })).toEqual({ ok: false, error: 'Este link é somente leitura.', status: 400 });
   });
 
   it('sends the Jira concern with the diagram title', async () => {

@@ -98,7 +98,7 @@ test('an empty project can configure its repository from the workspace menu', as
 });
 
 test('migrates an unavailable remembered repository without targeting it from the browser project', async ({ page }) => {
-  await page.route('**/api/git/connect', (route) => route.fulfill({ status: 400, json: { error: 'Repositório indisponível.' } }));
+  await page.route('**/api/git/connect', (route) => route.fulfill({ status: 400, json: { error: 'O caminho informado não é uma pasta.' } }));
   // Away from the app, so a late save of its own cannot put the catalog back after it is deleted.
   await page.goto('/favicon.svg');
   await page.evaluate(async () => {
@@ -120,7 +120,7 @@ test('migrates an unavailable remembered repository without targeting it from th
   await projects(page);
   await expect(page.getByRole('button', { name: 'Abrir workspace indisponivel', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Abrir workspace indisponivel', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Repositório indisponível');
+  await expect(page.getByRole('alert')).toContainText('não é uma pasta');
   await expect(page.getByRole('button', { name: 'Abrir workspace Meu workspace', exact: true })).toContainText('Atual');
 });
 

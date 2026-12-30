@@ -12,6 +12,7 @@ import { createChatStore } from './store';
 import { chatBinding, isRemoteLabel } from './workspaceKey';
 import type { ChatState } from './store';
 import {repositoryAnalysisContext,repositoryAnalysisText,verifyRepositoryAnalysisContext,followRepositoryAnalysisConversation} from '../workspace/repositoryAnalysis';
+import { errorText } from '../i18n/errors';
 
 export interface ChatContextOptions {
   /** `diagram`: only the diagram of the workspace (an assistant scoped to it). */
@@ -59,12 +60,12 @@ export const chatStore = createChatStore({
   request: async (turns, context, signal, onText, sessionId, selection, onSearch, onActivity) => {
     const captured = captureChatEdit();
     const repositoryContext=repositoryAnalysisContext();
-    if(repositoryContext)try{await verifyRepositoryAnalysisContext(repositoryContext);}catch(error){return {kind:'error',message:error instanceof Error?error.message:String(error)};}
+    if(repositoryContext)try{await verifyRepositoryAnalysisContext(repositoryContext);}catch(error){return {kind:'error',message:errorText(error)};}
     const reply = await requestChat(turns, context, undefined, signal, onText, captured.target?.kind === 'sketch' ? { ...captured.target, content: sketchContext(captured.target.content) } : captured.target, sessionId, selection, onSearch);
     if (reply.kind !== 'ok' || !reply.edit || signal.aborted) return reply;
     onActivity?.('applying');
     try { await verifyRepositoryAnalysisContext(repositoryContext);return { ...reply, change: await captured.apply(reply.edit, signal) }; }
-    catch (err) { return { kind: 'error', message: err instanceof Error ? err.message : String(err) }; }
+    catch (err) { return { kind: 'error', message: errorText(err) }; }
   },
   getContext: async (options) => { await flushChatEdits(); return currentChatContext(options); },
   storage,

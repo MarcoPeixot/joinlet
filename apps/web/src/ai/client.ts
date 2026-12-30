@@ -1,6 +1,6 @@
 import { requestAuthHeaders } from '../workspace/requestAuth';
-import { getLocale } from '../i18n';
-import { systemMessage, uiText } from '../i18n';
+import { fromServer, getLocale } from '../i18n';
+import { uiText } from '../i18n';
 import { readChatEdit, readRichDoc } from '@strukt/core';
 import type { RichDoc, ChatEdit, ChatTarget, ChatModelChoice, ChatSearchActivity } from '@strukt/core';
 import type { DiagramOp } from '@strukt/core';
@@ -38,12 +38,13 @@ async function post(path: string, body: unknown, fetchFn: Fetch, signal?: AbortS
   // Our server always answers JSON; anything else is the dev proxy answering for a server that is not running.
   if (!data || typeof data !== 'object') return { kind: 'offline', reason: UNREACHABLE };
   const record = data as Record<string, unknown>;
-  if (res.status === 503) return { kind: 'offline', reason: typeof record.error === 'string' ? systemMessage(record.error) : UNREACHABLE };
+  if (typeof record.error === 'string') record.error = await fromServer(record.error);
+  if (res.status === 503) return { kind: 'offline', reason: typeof record.error === 'string' ? record.error : UNREACHABLE };
   return { kind: 'json', status: res.status, data: record };
 }
 
 function failure(status: number, data: Record<string, unknown>): { kind: 'error'; message: string } {
-  return { kind: 'error', message: typeof data.error === 'string' ? systemMessage(data.error) : uiText("O servidor de IA respondeu {0}.", [status]) };
+  return { kind: 'error', message: typeof data.error === 'string' ? data.error : uiText("O servidor de IA respondeu {0}.", [status]) };
 }
 
 /** POST /api/ai/diagram (apps/server): instruction + current diagram JSON → validated ops. */
@@ -98,7 +99,8 @@ export async function requestChat(messages: ChatTurn[], context: string, fetchFn
     const data: unknown = type.includes('application/json') ? await res.json().catch(() => null) : null;
     if (!data || typeof data !== 'object') return { kind: 'offline', reason: UNREACHABLE };
     const record = data as Record<string, unknown>;
-    if (res.status === 503) return { kind: 'offline', reason: typeof record.error === 'string' ? systemMessage(record.error) : UNREACHABLE };
+    if (typeof record.error === 'string') record.error = await fromServer(record.error);
+    if (res.status === 503) return { kind: 'offline', reason: typeof record.error === 'string' ? record.error : UNREACHABLE };
     if (res.status >= 400) return failure(res.status, record);
     if (typeof record.reply !== 'string') return { kind: 'error', message: uiText("Resposta inválida do servidor de IA.") };
     const edit = record.edit === undefined ? undefined : readChatEdit(record.edit);
@@ -112,7 +114,7 @@ export async function requestChat(messages: ChatTurn[], context: string, fetchFn
   let buffer = '';
   let reply = '';
   let edit: ChatEdit | undefined;
-  const handle = (line: string): ChatReply | null => {
+  const handle = async (line: string): Promise<ChatReply | null> => {
     if (!line.trim()) return null;
     let event: { t?: unknown; done?: unknown; error?: unknown; edit?: unknown; search?: unknown };
     try { event = JSON.parse(line); } catch { return { kind: 'error', message: uiText("Resposta inválida do servidor de IA.") }; }
@@ -129,7 +131,7 @@ export async function requestChat(messages: ChatTurn[], context: string, fetchFn
       if (!checked || edit) return { kind: 'error', message: uiText("A IA devolveu uma alteração inválida.") };
       edit = checked;
     }
-    if (typeof event.error === 'string') return { kind: 'error', message: systemMessage(event.error) };
+    if (typeof event.error === 'string') return { kind: 'error', message: await fromServer(event.error) };
     return event.done === true ? { kind: 'ok', reply, ...(edit ? { edit } : {}) } : null;
   };
   try {
@@ -137,9 +139,9 @@ export async function requestChat(messages: ChatTurn[], context: string, fetchFn
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      let newline: number;
+            let newline: number;
       while ((newline = buffer.indexOf("\n")) >= 0) {
-        const outcome = handle(buffer.slice(0, newline));
+        const outcome = await handle(buffer.slice(0, newline));
         buffer = buffer.slice(newline + 1);
         if (outcome) {
           void reader.cancel().catch(() => {});
@@ -147,7 +149,7 @@ export async function requestChat(messages: ChatTurn[], context: string, fetchFn
         }
       }
     }
-    const last = handle(buffer);
+    const last = await handle(buffer);
     if (last) return last;
   } catch {
     // An abort (the caller already knows it cancelled and discards this) or a connection that dropped mid-answer.

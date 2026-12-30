@@ -47,7 +47,7 @@ describe('share client', () => {
   it('says the server is offline when it cannot be reached or answers something that is not JSON', async () => {
     expect((await setup(new Error('x')).client.status()).kind).toBe('offline');
     expect((await setup(new Response('<html>', { status: 502 })).client.status()).kind).toBe('offline');
-    expect(await setup(json({ error: 'caiu' }, 503)).client.status()).toEqual({ kind: 'offline', reason: 'caiu' });
+    expect(await setup(json({ error: 'Este link é somente leitura.' }, 503)).client.status()).toEqual({ kind: 'offline', reason: 'Este link é somente leitura.' });
   });
 
   it('keeps the server\'s own message for a refusal', async () => {
@@ -66,6 +66,6 @@ describe('share client', () => {
     expect(await client.activity()).toEqual({ kind: 'ok', entries: [{ t: '2026-10-03T12:00:00.000Z', type: 'join', invite: 'Ana' }] });
     expect(fetchFn).toHaveBeenCalledWith('/api/share/audit', { method: 'GET',headers:{} });
     expect(await setup(json({ entries: 5 })).client.activity()).toEqual({ kind: 'error', message: 'Resposta inválida do servidor.' });
-    expect(await setup(json({ error: 'Conecte' }, 409)).client.activity()).toEqual({ kind: 'error', message: 'Conecte' });
+    expect(await setup(json({ error: 'Este link é somente leitura.' }, 409)).client.activity()).toEqual({ kind: 'error', message: 'Este link é somente leitura.' });
   });
 });

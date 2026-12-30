@@ -1,4 +1,4 @@
-import { systemMessage, uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { appUrl } from '../ui/urls';
 import { hasAccessEnded } from './accessEnded';
 import { writePlace } from './place';
@@ -12,7 +12,7 @@ async function post(path: string, csrf: string, body: object, fallback: string):
   });
   if (response.ok) return;
   const data = await response.json().catch(() => null) as { error?: unknown } | null;
-  throw new Error(typeof data?.error === 'string' ? systemMessage(data.error) : fallback);
+  throw new Error(typeof data?.error === 'string' ? await fromServer(data.error) : fallback);
 }
 
 /** Stops editing the GitHub repository `current` and opens the account's Joinlet Cloud workspaces again. */

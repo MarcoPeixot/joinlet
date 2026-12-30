@@ -1,5 +1,5 @@
 import { BETA_PLAN } from '@strukt/workspace';
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { printDiagramJson } from '@strukt/json';
 import * as Y from 'yjs';
 import { COLLAB_ACK, COLLAB_CLOSE_BUSY, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, COLLAB_WORKSPACE_FULL, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
@@ -11,6 +11,7 @@ import { nudgeManifestSync } from './manifestSync';
 import { deletedHere } from './navigation';
 import type { RemoteSession } from './remote';
 import { authorOf, keepText, keptStore, quarantined, readUnsent, removeUnsent, titleOf, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+
 
 /** The host refuses updates above ~1 MB; stay under it so a big paste is never sent (and never loops). */
 export const MAX_UPDATE_BYTES = 900_000;
@@ -435,6 +436,11 @@ export class CollaborationClient {
         const said = new TextDecoder().decode(data);
         this.full = said === COLLAB_WORKSPACE_FULL;
         this.error = said || uiText("O servidor recusou a alteração.");
+        if (said) void fromServer(said).then((sentence) => {
+          if (this.error !== said) return;
+          this.error = sentence;
+          this.emit();
+        });
       } else if (packet[0] === COLLAB_GONE) {
         // Deleted by someone (or `git rm`): the host no longer writes it; never keep editing or reconnecting.
         this.retire();

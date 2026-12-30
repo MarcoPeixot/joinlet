@@ -7,6 +7,8 @@ import { Field, FieldGroup, Segmented, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
 import { showToast } from '../ui/uiStore';
 import { useVersions, versionStore } from '../versions/session';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const close = () => versionStore.getState().setPlanDialogOpen(false);
 
@@ -67,7 +69,7 @@ function PlanFutureForm() {
       </Field>
       {error && (
         <p role="alert" className="text-caption text-danger">
-          {error}
+          <ErrorText text={errorText(error)} />
         </p>
       )}
       <p className="text-caption text-muted">{uiText("Guarda o diagrama aberto como um estado futuro em .arch/versions/. O diagrama continua como está: para voltar a um estado atual, aplique uma versão na linha do tempo.")}</p>

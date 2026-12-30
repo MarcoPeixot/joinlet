@@ -1,4 +1,4 @@
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 /** The slice of `fetch` the GitHub client uses; tests inject a fake. */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -47,6 +47,7 @@ async function call(path: string, init: RequestInit, fetchFn: Fetch, signal?: Ab
   // Our server always answers JSON; anything else is the dev proxy answering for a server that is not running.
   if (!data || typeof data !== 'object') return { kind: 'offline', reason: UNREACHABLE };
   const record = data as Record<string, unknown>;
+  if (typeof record.error === 'string') record.error = await fromServer(record.error);
   if (res.status === 503) return { kind: 'offline', reason: typeof record.error === 'string' ? record.error : UNREACHABLE };
   return { kind: 'json', status: res.status, data: record };
 }

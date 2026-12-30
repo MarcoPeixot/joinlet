@@ -39,9 +39,9 @@ describe('github client', () => {
       reason: 'O servidor local (bun run dev) precisa estar rodando para falar com o git e o gh.',
     });
     expect(await requestGitStatus('/repo', answer(new Response('', { status: 502, headers: { 'content-type': 'text/plain' } })))).toMatchObject({ kind: 'offline' });
-    expect(await requestGitPublish({ dir: '/repo', title: 'x' }, answer(json(400, { error: 'Nada para publicar: .arch/ não tem mudanças.' })))).toEqual({
+    expect(await requestGitPublish({ dir: '/repo', title: 'x' }, answer(json(400, { error: 'Este link é somente leitura.' })))).toEqual({
       kind: 'error',
-      message: 'Nada para publicar: .arch/ não tem mudanças.',
+      message: 'Este link é somente leitura.',
     });
     expect(await requestGitStatus('/repo', answer(json(200, { ok: true })))).toEqual({ kind: 'error', message: 'Resposta inválida do servidor.' });
   });

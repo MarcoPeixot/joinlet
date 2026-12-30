@@ -1,4 +1,4 @@
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { showToast } from '../ui/uiStore';
 import { openGithub } from '../github/session';
 import { catalogStore } from './catalog';
@@ -17,7 +17,7 @@ export async function openRepositoryFolder(): Promise<boolean> {
   if(session && !session.owner)throw Error(uiText('Entre no seu workspace para conectar uma pasta.'));
   const request=async(path:string,body?:unknown)=>{
     const response=await fetch(path,{...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)}),headers:{'content-type':'application/json',...requestAuthHeaders()}});
-    const data=await response.json();if(!response.ok)throw Error(data.error??uiText('Não foi possível abrir a pasta.'));return data;
+    const data=await response.json();if(!response.ok)throw Error(data.error ? await fromServer(data.error) : uiText('Não foi possível abrir a pasta.'));return data;
   };
   let connections:{id:string;kind?:string;phase:string}[];
   try { connections=(await request('/api/repositories')).connections; }
@@ -40,7 +40,7 @@ export async function openRepositoryFolder(): Promise<boolean> {
     for(let attempt=0;attempt<240;attempt++) {
       const status=await request(`/api/repositories/${job.id}`);
       if(status.persistedRevision&&status.root){const opened=await request(`/api/repositories/${job.id}/open`,{});await openConnectedRepository(opened.root);return true;}
-      if(status.phase==='error'||status.phase==='conflict')throw Error(status.error??uiText('Não foi possível preparar a arquitetura da pasta.'));
+      if(status.phase==='error'||status.phase==='conflict')throw Error(status.error ? await fromServer(status.error) : uiText('Não foi possível preparar a arquitetura da pasta.'));
       await new Promise(done=>setTimeout(done,500));
     }
     throw Error(uiText('A pasta ainda está sendo preparada. Acompanhe o progresso no painel.'));

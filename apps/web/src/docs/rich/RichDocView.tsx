@@ -17,6 +17,7 @@ import { lexMarkdown, renderMarkdown, useMarkdownReady } from '../markdown';
 import { presentDocument } from '../presentation';
 import { loadRichDoc, richKey, saveRichDoc } from './cache';
 import { richDocFromTokens } from './fromMarkdown';
+import { ErrorText } from '../../ui/ErrorText';
 import './rich.css';
 
 const Resolve = createContext<CitationResolver>(() => null);
@@ -205,7 +206,7 @@ export default function RichDocView({ title, markdown, readOnly }: { title: stri
               </Button>
             )}
           </div>
-          {notice && <p className="sk-rich-notice" role="status">{notice}</p>}
+          {notice && <p className="sk-rich-notice" role="status"><ErrorText text={notice} /></p>}
           {!shown ? <p className="sk-rich-empty">{uiText("Preparando a visão…")}</p> : shown.blocks.length === 0 ? <p className="sk-rich-empty">{uiText("Documento vazio. Escreva no modo Editar.")}</p> : shown.blocks.map((block, i) => <Block key={i} block={block} />)}
         </div>
       </div>

@@ -5,7 +5,7 @@ import { zipFiles } from '@strukt/workspace/zip';
 import { downloadBlob } from '../export/png';
 import { Check, FolderOpen, GitBranch, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { RepositoryStatus } from '@strukt/workspace/repository-contracts';
-import { getLocale, uiText } from '../i18n';
+import { fromServer, getLocale, uiText, loadServerMessages } from '../i18n';
 import { agentMcpUrl } from '../chat/ConnectAgent';
 import { Button } from '../ui/Button';
 import { CopyCode } from '../ui/CopyCode';
@@ -19,6 +19,11 @@ import { catalogStore } from '../workspace/catalog';
 import { requestAuthHeaders } from '../workspace/requestAuth';
 import { openConnectedRepository, openFolderPicker } from '../workspace/boot';
 import { canPickFolder, pickFolder } from '../workspace/folder';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
+
+// Its messages may come from the server or a shared package: have both languages at hand.
+void loadServerMessages();
 
 const PHASE: Record<string,string> = { queued:'Aguardando análise',folder:'Escolha a pasta no computador',git:'Verificando Git',files:'Lendo arquivos',architecture:'Analisando arquitetura',sync:'Gravando arquitetura',ready:'Arquitetura atualizada',review:'Revisão necessária',paused:'Análise pendente',conflict:'Conflito encontrado',disconnected:'Conector desconectado',error:'Não foi possível sincronizar' };
 type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch?:string;updated?:number;pendingWrites?:number;pullRequest?:{url:string;state:string}};
@@ -41,9 +46,9 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const pendingOpen=useRef<string|null>(null);
   const opening=useRef<string|null>(null);
   const autoListed=useRef(false);
-  const request=async(path:string,body?:unknown)=>{const response=await fetch(path,body===undefined?{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)}:{method:'POST',headers:{'content-type':'application/json',...requestAuthHeaders()},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error??uiText('Não foi possível conectar o repositório.')),{status:response.status,code:data.code});return data;};
+  const request=async(path:string,body?:unknown)=>{const response=await fetch(path,body===undefined?{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)}:{method:'POST',headers:{'content-type':'application/json',...requestAuthHeaders()},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error ? await fromServer(data.error) : uiText('Não foi possível conectar o repositório.')),{status:response.status,code:data.code});return data;};
   useEffect(()=>{let active=true;const poll=async()=>{try{const data=await request('/api/repositories');const shown=cloud?await syncCloudRepository<Connection>(data.connections):data.connections;if(active){setAvailable(true);setConnections(shown);setGithubConfigured(data.githubConfigured===true);setGithubInstallUrl(data.githubInstallUrl??null);setGithubConnected(data.githubConnected===true);}}catch{if(active)setAvailable(false);}};void poll();const timer=setInterval(()=>void poll(),1500);return()=>{active=false;clearInterval(timer);};},[]);
-  const run=async(work:()=>Promise<void>)=>{setBusy(true);setError(null);try{await work();}catch(error){setError(String(error instanceof Error?error.message:error));}finally{setBusy(false);}};
+  const run=async(work:()=>Promise<void>)=>{setBusy(true);setError(null);try{await work();}catch(error){setError(errorText(error));}finally{setBusy(false);}};
   const connect=async(dir:string)=>{const job=await request('/api/repositories',{dir,locale:getLocale()});pendingOpen.current=job.id;setConnections([job]);};
   useEffect(()=>{
     const job=connections.find(c=>c.id===pendingOpen.current&&c.persistedRevision&&['ready','paused','review'].includes(c.phase));
@@ -68,7 +73,7 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   useEffect(()=>{
     if(!cloud||!githubConfigured||!githubConnected||reposLoaded||connections.length>0||autoListed.current)return;
     autoListed.current=true;
-    void listRepos().catch(error=>{setGithubConnected(false);setError(String(error instanceof Error?error.message:error));});
+    void listRepos().catch(error=>{setGithubConnected(false);setError(errorText(error));});
   },[cloud,githubConfigured,githubConnected,reposLoaded,connections.length]);
   const pick=()=>run(async()=>{if(!available){setInstructions(true);return;}const result=await request('/api/repositories/pick',{});if(result.path){setPath(result.path);await connect(result.path);}});
   // The picker needs the click's user gesture: it is the first thing the handler does.
@@ -135,6 +140,6 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
       </div>
     </div>)}
     {mcp&&<div className="text-caption"><p>{uiText('Para agentes sem login: use esta URL e o token. Guarde o token fora do repositório.')}</p><CopyCode text={mcp.url} label={uiText('Copiar URL MCP')}/>{mcp.token&&<CopyCode text={`Authorization: Bearer ${mcp.token}`} label={uiText('Copiar autorização MCP')}/>}</div>}
-    {error&&<p role="alert" className="text-caption text-danger">{repositoryMessage(error)}</p>}
+    {error&&<p role="alert" className="text-caption text-danger"><ErrorText text={repositoryMessage(errorText(error))} /></p>}
   </section>;
 }

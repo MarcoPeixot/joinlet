@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { readFiles, slugify } from '@strukt/workspace';
 import { authText as uiText } from './messages';
 import { Button } from '../ui/Button';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 /** Switching the hosted app from preview to accounts must leave existing browser drafts recoverable. */
 export function BrowserDraftBackup() {
@@ -31,6 +33,6 @@ export function BrowserDraftBackup() {
   return <aside className="w-full rounded-panel border border-line bg-panel p-4 text-left">
     <p className="text-caption text-muted">{uiText('O que você fez sem conta continua neste navegador. Depois de entrar, você pode copiar para a conta com um clique, ou exportar um ZIP agora.')}</p>
     {drafts.map(draft => <Button key={draft.namespace ?? 'legacy'} className="mt-3 max-w-full" disabled={busy} onClick={() => void backup(draft)}>{uiText('Exportar rascunho: {0}', [draft.name])}</Button>)}
-    {error && <p role="alert" className="mt-2 text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
   </aside>;
 }

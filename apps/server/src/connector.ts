@@ -111,7 +111,7 @@ const parses=(text:string)=>{try{JSON.parse(text);return true;}catch{return fals
 /** Keeps `directory` and one Cloud workspace in sync while the process runs (`joinlet connect`). */
 export async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
   const origin=new URL(cloud);
-  if(origin.origin!==cloud.replace(/\/$/,'')|| (origin.protocol!=='https:' && !(process.env.NODE_ENV!=='production'&&origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))throw Error('Choose an HTTPS Joinlet origin.');
+  if(origin.origin!==cloud.replace(/\/$/,'')|| (origin.protocol!=='https:' && !(process.env.NODE_ENV!=='production'&&origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))throw Error(say('Use um endereço HTTPS do Joinlet, por exemplo https://joinlet.co.','Choose an HTTPS Joinlet origin, for example https://joinlet.co.'));
   const claim=async(body:{code:string;verifier?:string}):Promise<ConnectorCredentials>=>{
     const response=await fetch(`${origin.origin}/api/repository-connector/claim`,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok)throw Error(say('Código de pareamento recusado ou vencido. No Joinlet, gere outro em "Computador sem navegador: gerar código" e rode o comando com o código novo.','Pairing code refused or expired. In Joinlet, generate another one with "Computer without a browser: generate a code" and run the command with it.')); return await response.json() as ConnectorCredentials;
@@ -124,13 +124,13 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   let credentials:ConnectorCredentials;
   if(pair)credentials=await claim({code:pair});
   else {
-    const saved=await loadConnectorCredentials(origin.origin,directory).catch(error=>{if(String(error).includes('several workspaces'))throw error;return null;});
+    const saved=await loadConnectorCredentials(origin.origin,directory).catch(error=>{if(String(error).match(/several workspaces|vários workspaces/))throw error;return null;});
     if(saved&&!await revoked(saved))credentials=saved;
     else {
-      if(!directory)throw Error('Rode joinlet connect na pasta do projeto, ou informe --dir <pasta>.');
+      if(!directory)throw Error(say('Rode joinlet connect na pasta do projeto, ou informe --dir <pasta>.','Run joinlet connect in the project folder, or pass --dir <folder>.'));
       // A server without the page answers anything but 400 to a request with no parameters: say so instead of waiting.
       const page=await fetch(`${origin.origin}/connect`,{redirect:'manual',signal:AbortSignal.timeout(15_000)});
-      if(page.status!==400)throw Error(`${origin.origin} ainda não autoriza pelo navegador. Gere um código no painel do workspace e use --cloud-url ${origin.origin} --pair <código>.`);
+      if(page.status!==400)throw Error(say(`${origin.origin} ainda não autoriza pelo navegador. Gere um código no painel do workspace e use --cloud-url ${origin.origin} --pair <código>.`,`${origin.origin} does not authorize through the browser yet. Generate a code in the workspace panel and use --cloud-url ${origin.origin} --pair <code>.`));
       const locale=repositoryLocale(Intl.DateTimeFormat().resolvedOptions().locale);
       // Lets the page preselect the workspace drawn from this same repository, and never one that only shares a name.
       const remote=await remoteIdentity((await command('git',['config','--get','remote.origin.url'],directory)).stdout);
@@ -148,17 +148,17 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const post=async(path:string,body:unknown)=>{
     const text=JSON.stringify(body);
     const response=await retryWhileBusy(()=>fetch(origin.origin+path,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:`Bearer ${credentials.token}`},body:text,signal:AbortSignal.timeout(240_000)}),stopping.signal,seconds=>{
-      const message=`O Joinlet está ocupado; o envio será repetido em ${seconds} s. / Joinlet is busy; sending again in ${seconds} s.`;
+      const message=say(`O Joinlet está ocupado; o envio será repetido em ${seconds} s.`,`Joinlet is busy; sending again in ${seconds} s.`);
       io.err(message);void report({error:message});
     });
     if(response.status===401||response.status===403){stopped=true;throw Error(say('Este computador foi desconectado do Joinlet (por "Desconectar" ou troca de senha). Os arquivos continuam na pasta. Para reconectar, rode "joinlet connect" de novo nela.','This computer was disconnected from Joinlet ("Disconnect" or a password change). Your files stay in the folder. To reconnect, run "joinlet connect" in it again.'));}
     if(response.status===409 && path==='/api/repository-connector/analyze')throw new RepositoryProviderNotConfigured();
     if(BUSY_STATUSES.includes(response.status)&&!stopped)throw new GaveUp(response.status===408
-      ?'O envio não terminou a tempo depois de várias tentativas: confira a conexão. Nada foi perdido; o conector tenta de novo sozinho. / The upload did not finish in time after several tries: check the connection. Nothing was lost; the connector tries again by itself.'
+      ?say('O envio não terminou a tempo depois de várias tentativas: confira a conexão. Nada foi perdido; o conector tenta de novo sozinho.','The upload did not finish in time after several tries: check the connection. Nothing was lost; the connector tries again by itself.')
       :response.status===503
-      ?'O Joinlet está reiniciando ou fora do ar. Nada foi perdido; o conector tenta de novo sozinho. / Joinlet is restarting or unavailable. Nothing was lost; the connector tries again by itself.'
-      :'O Joinlet recusou o pedido várias vezes (429): confira a cota do provedor de IA. Nada foi perdido; o conector tenta de novo sozinho. / Joinlet refused the request several times (429): check the AI provider quota. Nothing was lost; the connector tries again by itself.');
-    if(!response.ok)throw Error(`Joinlet connector request failed (${response.status}).`);
+      ?say('O Joinlet está reiniciando ou fora do ar. Nada foi perdido; o conector tenta de novo sozinho.','Joinlet is restarting or unavailable. Nothing was lost; the connector tries again by itself.')
+      :say('O Joinlet recusou o pedido várias vezes (429): confira a cota do provedor de IA. Nada foi perdido; o conector tenta de novo sozinho.','Joinlet refused the request several times (429): check the AI provider quota. Nothing was lost; the connector tries again by itself.'));
+    if(!response.ok)throw Error(say(`O Joinlet recusou o pedido do conector (${response.status}). Atualize o conector e rode o comando de novo.`,`Joinlet refused the connector request (${response.status}). Update the connector and run the command again.`));
     return response.json();
   };
   const analyzer:RepositoryAnalyzer={overview:true,analyze:input=>post('/api/repository-connector/analyze',input)};
@@ -283,7 +283,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           try{
           if(['source_context','source_revision','source_list','source_page'].includes(command.type)){
             const job=service.list()[0];let result:unknown;
-            try{if(!job)throw Error('Choose a folder first.');result=command.type==='source_context'?await service.sourceContext(job.id):command.type==='source_revision'?await service.sourceRevision(job.id):command.type==='source_list'?await service.sourceList(job.id,command.options??{}):await service.sourcePage(job.id,command.path??'',command.start,command.count,command.revision);}catch(error){result={error:String(error)};}
+            try{if(!job)throw Error(say('Escolha uma pasta primeiro.','Choose a folder first.'));result=command.type==='source_context'?await service.sourceContext(job.id):command.type==='source_revision'?await service.sourceRevision(job.id):command.type==='source_list'?await service.sourceList(job.id,command.options??{}):await service.sourcePage(job.id,command.path??'',command.start,command.count,command.revision);}catch(error){result={error:String(error)};}
             await post('/api/repository-connector/reply',{id:command.id,result});continue;
           }
           if(command.type==='source_read'){const job=service.list()[0];await post('/api/repository-connector/reply',{id:command.id,result:job&&command.path?await service.readSource(job.id,command.path):null});continue;}

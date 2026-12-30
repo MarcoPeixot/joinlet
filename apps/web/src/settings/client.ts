@@ -1,5 +1,5 @@
 import { requestAuthHeaders } from '../workspace/requestAuth';
-import { systemMessage, uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import type { AiProviderId, CompatibleProviderId } from '@strukt/core';
 /** Mirrors the server's SettingsView (apps/server/src/settings.ts): status and "…abcd" hints, never a key. */
 export type ProviderId = AiProviderId;
@@ -52,7 +52,10 @@ export async function call<T>(path: string, init?: RequestInit): Promise<Result<
   const json = (res.headers.get('content-type') ?? '').includes('application/json');
   const data = json ? ((await res.json().catch(() => null)) as Record<string, unknown> | null) : null;
   if (!data) return { ok: false, error: OFFLINE };
-  if (!res.ok) return { ok: false, error: typeof data.error === 'string' ? systemMessage(data.error) : uiText("O servidor respondeu {0}.", [res.status]), status: res.status };
+  for (const key of ['error', 'detail']) if ((!res.ok || data.ok === false) && typeof data[key] === 'string') data[key] = await fromServer(data[key]);
+  // What was published but left something out (integrations).
+  if (Array.isArray(data.warnings)) data.warnings = await Promise.all(data.warnings.map((warning) => fromServer(String(warning))));
+  if (!res.ok) return { ok: false, error: typeof data.error === 'string' ? data.error : uiText("O servidor respondeu {0}.", [res.status]), status: res.status };
   return { ok: true, value: data as T };
 }
 

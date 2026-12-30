@@ -4,6 +4,7 @@ import { uiText, getLocale } from '../i18n';
 import { Button } from '../ui/Button';
 import { closeSettings, refreshSettings } from './store';
 import { isBrowserPreview } from './publicAccess';
+import { ErrorText } from '../ui/ErrorText';
 
 /** An unavailable API must explain how to get started, not leave users at a retry button. */
 export function AiSetupGuide({ error }: { error: string | null }) {
@@ -26,7 +27,7 @@ export function AiSetupGuide({ error }: { error: string | null }) {
       </ol>
     </>}
     <div className="flex flex-wrap gap-2">{!preview && <Button icon={<RefreshCw size={14} />} onClick={() => void refreshSettings()}>{uiText('Tentar de novo')}</Button>}<Button variant="ghost" onClick={closeSettings}>{uiText('Continuar no editor')}</Button></div>
-    {error && <details className="sk-setup-diagnostic"><summary>{uiText('Detalhes da conexão')}</summary><p>{error}</p></details>}
+    {error && <details className="sk-setup-diagnostic"><summary>{uiText('Detalhes da conexão')}</summary><p><ErrorText text={error} /></p></details>}
     <span className="sr-only" role="status">{copied ? uiText('Copiado') : ''}</span>
   </section>;
 }

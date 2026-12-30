@@ -246,6 +246,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
     const tools = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' }).getByRole('button');
     expect(await tools.count()).toBeGreaterThan(5);
     // All of them before any tap: the first one dismisses the note.
+    // The start-up toast sits over it while it is being read (about 5 s).
     await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], select, input:not([type="file"])')]
       .filter((e) => {
         const r = e.getBoundingClientRect();
@@ -253,7 +254,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
         // Centre and corners, inset past rounded borders: a note over an edge of a button counts too.
         return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([x, y]) => !e.contains(document.elementFromPoint(r.x + r.width * x!, r.y + r.height * y!)));
       })
-      .map((e) => e.getAttribute('aria-label') || e.textContent?.trim()))).toEqual([]);
+      .map((e) => e.getAttribute('aria-label') || e.textContent?.trim())), { timeout: 10_000 }).toEqual([]);
   });
 
   test('in the account, the sidebar button covers no tab and the offer covers no control', async ({ page }) => {
@@ -352,7 +353,7 @@ test('a ZIP exported without an account is imported in the Cloud, whole or not a
   // The connection fails on the write: the open workspace stays as it was.
   await page.route('**/api/remote/workspace', (route) => (route.request().method() === 'POST' && route.request().postData()?.includes('"changes"') ? route.abort() : route.continue()));
   await page.locator('input[type="file"][accept*="zip"]').setInputFiles(zip);
-  await expect(page.getByText(/Failed to fetch|Não foi possível|fetch/i).first()).toBeVisible();
+  await expect(page.getByText(/Sem conexão com o servidor/).first()).toBeVisible();
   expect((await files()).files).toEqual(before.files);
   await expect(nav(page).getByRole('button', { name: 'Da conta', exact: true })).toBeVisible();
   await page.unroute('**/api/remote/workspace');

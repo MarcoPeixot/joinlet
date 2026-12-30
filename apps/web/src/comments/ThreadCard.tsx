@@ -11,6 +11,7 @@ import { Composer } from './Composer';
 import { anchorLabel, relativeTime, splitMentions } from './format';
 import type { AnchorLabel } from './format';
 import { comments, useWho } from './session';
+import './translations';
 
 const ICONS = { node: Square, edge: Spline, point: Crosshair, text: TextQuote } as const;
 

@@ -1,3 +1,4 @@
+import { DETAIL } from '../i18n/errors';
 import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 import { uiText } from '../i18n';
@@ -10,7 +11,7 @@ import { dismissToast, pauseToast, resumeToast, runToastAction, staysOpen, uiSto
 export function ToastBody({ message, action, actionRef }: { message: string; action: ToastAction | null; actionRef?: React.Ref<HTMLButtonElement> }) {
   return (
     <>
-      <span className="min-w-0 break-words"><ErrorText text={message} /></span>
+      <span className="max-h-[calc(60vh-1rem)] min-w-0 overflow-y-auto break-words"><ErrorText text={message} /></span>
       {action && (
         <button ref={actionRef} type="button" className="-my-1 rounded-full px-2 py-1 font-semibold underline underline-offset-2 hover:opacity-80" onClick={runToastAction}>
           {action.label}
@@ -71,7 +72,7 @@ export function Toast() {
               focusInside.current = false;
               sync();
             }}
-            className="pointer-events-auto relative flex max-h-[60vh] max-w-[520px] overflow-y-auto items-center gap-3 overflow-hidden rounded-[22px] bg-(--sk-tooltip-bg) px-4 py-2 text-body font-medium text-(--sk-tooltip-ink) shadow-pop"
+            className={`pointer-events-auto relative flex max-h-[60vh] max-w-[520px] ${message.includes(DETAIL) ? 'items-start' : 'items-center'} gap-3 overflow-hidden rounded-[22px] bg-(--sk-tooltip-bg) px-4 py-2 text-body font-medium text-(--sk-tooltip-ink) shadow-pop`}
             initial={{ opacity: 0, y: 14, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING }}
             exit={{ opacity: 0, y: 6, scale: 0.98, transition: { duration: 0.14 } }}

@@ -1,4 +1,4 @@
-import { uiText } from '../i18n';
+import { uiText, loadServerMessages } from '../i18n';
 import { errorText } from '../i18n/errors';
 import { ErrorText } from '../ui/ErrorText';
 import { BASIC_SHAPES } from '@strukt/core';
@@ -13,6 +13,9 @@ import { Modal } from '../ui/Modal';
 import { showToast, useUi } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 import { IconField } from './IconPicker';
+
+// Its messages may come from the server or a shared package: have both languages at hand.
+void loadServerMessages();
 
 const close = () => useLibraryEditor.setState({ request: null, owner: null });
 
