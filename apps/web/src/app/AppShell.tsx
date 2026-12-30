@@ -45,6 +45,7 @@ const SketchView = lazyWithRetry(() => import('../sketch/SketchView').then((m) =
 const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({ default: m.DocModal })));
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
+const RepositoryWatch = lazyWithRetry(() => import('../panels/repositoryWatch').then(m=>({default:m.RepositoryWatch})));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
@@ -108,6 +109,12 @@ function ChatDock() {
       <ChunkBoundary key="chat" panel="chat"><Suspense fallback={<PanelSkeleton label={"Chat"} />}><ChatPanel /></Suspense></ChunkBoundary>
     </AnimatePresence>
   );
+}
+
+/** Publication problems and the repository's changes reach a cloud workspace with the panel closed. */
+function CloudRepositoryWatch() {
+  if(!useCatalog(state=>state.cloud))return null;
+  return <ChunkBoundary panel="github"><Suspense fallback={null}><RepositoryWatch/></Suspense></ChunkBoundary>;
 }
 
 /** Repository setup must be reachable from an empty workspace, documents and Overview. */
@@ -230,6 +237,7 @@ export function AppShell() {
           {!presenting && <ChatDock />}
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
+          {!presenting && <CloudRepositoryWatch />}
         </div>
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}

@@ -17,7 +17,8 @@ import type { RemoteAuth, RemoteAuthOptions } from './auth';
 import type { HostedBackend } from './hosted';
 import { heldCookie } from './cookies';
 import { hostedRepositoryAnalyzer } from './hostedAi';
-import { githubApi, GithubHttpError, openGithubWorkspace } from './githubWorkspace';
+import { githubApi, GithubHttpError, githubProblem, openGithubWorkspace, problemError } from './githubWorkspace';
+import type { GithubProblem } from './githubWorkspace';
 import { githubSnapshot } from './repositorySnapshot';
 import type { RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { repositoryLocale } from '@strukt/workspace/repository-contracts';
@@ -30,14 +31,55 @@ const repositoryErrors = {
   github_authorization_expired: { status: 409, error: 'GitHub authorization expired. Authorize GitHub again.' },
 } as const;
 const repositoryError = (code: keyof typeof repositoryErrors) => Object.assign(Error(repositoryErrors[code].error), { code, status: repositoryErrors[code].status });
-const publicConnection = (c: RepositoryConnection) => ({ ...JSON.parse(c.status), ...(c.kind==='local' && Date.now()-c.updated>15_000?{phase:'disconnected'}:{}), id: c.id, kind: c.kind, updated: c.updated, repo: c.kind === 'github' ? JSON.parse(c.data).repo : undefined, branch: c.kind === 'github' ? JSON.parse(c.data).branch : undefined });
+const publicConnection = (c: RepositoryConnection) => { const data = c.kind === 'github' ? JSON.parse(c.data) : undefined; return { ...JSON.parse(c.status), ...(c.kind==='local' && Date.now()-c.updated>15_000?{phase:'disconnected'}:{}), id: c.id, kind: c.kind, updated: c.updated, repo: data?.repo, branch: data?.branch, pullRequest: data && pullOf(data) || undefined }; };
+
+interface PullLink { url: string; state: 'open' | 'merged' | 'closed'; branch: string }
+/** Older rows only kept the PR's address. */
+const pullOf = (data: { pr?: PullLink; pullRequest?: string | null; workBranch: string }): PullLink | null =>
+  data.pr ?? (data.pullRequest ? { url: data.pullRequest, state: 'open', branch: data.workBranch } : null);
+/** A failed publication is tried again by itself: after 1, 2, 4, then every 5 minutes. */
+const retryDelay = (failures: number) => Math.min(60_000 * 2 ** (failures - 1), 300_000);
+const DEFAULT_WORKSPACE_NAME = 'My workspace';
+const PROBLEMS: Record<Exclude<GithubProblem, 'other' | 'conflict'>, string> = {
+  authorization: 'GitHub authorization was lost. Authorize GitHub again.',
+  permission: 'Joinlet no longer has write access to this repository.',
+  archived: 'This repository is archived on GitHub.',
+  disabled: 'This repository is disabled on GitHub.',
+  not_found: 'This repository was not found: it was removed, renamed or access was withdrawn.',
+  branch_missing: 'The connected branch no longer exists on GitHub.',
+  protected: 'A branch protection rule refused the Joinlet publication.',
+  unavailable: 'GitHub is not responding.',
+};
 
 /** Authenticated control plane. Connector tokens and GitHub credentials never enter workspace files. */
 export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {
   const router=express.Router(), db=auth.database, queue=repositoryQueue(db), values=privateValues(options.encryptionKey), fetcher=options.fetch ?? fetch;
   const now=options.now ?? Date.now;
   const githubConfigured=!!options.githubClientId&&!!options.githubClientSecret;
-  const view=(c:RepositoryConnection)=>({...publicConnection(c),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)});
+  const view=(c:RepositoryConnection)=>{const shown=publicConnection(c);return {...shown,pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)||(shown.problem?1:0)};};
+  const patch=(id:string,change:Record<string,unknown>)=>{const c=queue.get(id);if(c)db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),...change}),id);};
+  /** Records why a publication failed; the edits stay in the cloud and the reconcile loop tries again. */
+  const failed=(id:string,error:unknown)=>{
+    const c=queue.get(id);if(!c)return;
+    const failures=(JSON.parse(c.data).failures??0)+1;patch(id,{failures,failedAt:now()});
+    // Someone edited or pushed while this run worked: nothing is wrong, run again against the new state.
+    // Still so after three tries: it stops being passing and is said like any other failure.
+    if((error as {transient?:boolean}|null)?.transient&&failures<3){queue.update(id,{phase:'queued',error:undefined,problem:undefined});queue.enqueue(id);return;}
+    const problem=githubProblem(error),message=problem==='other'||problem==='conflict'?(error instanceof GithubHttpError?'GitHub refused the publication.':error instanceof Error?error.message:'Repository analysis failed.'):PROBLEMS[problem];
+    queue.update(id,{phase:problem==='conflict'?'conflict':'error',error:message,problem});
+  };
+  const transient=(message:string)=>Object.assign(Error(message),{transient:true});
+  /** The PR as GitHub has it now; an unanswered check keeps the last known state. */
+  const refreshPull=async(api:ReturnType<typeof githubApi>,c:RepositoryConnection)=>{
+    const data=JSON.parse(c.data),pull=pullOf(data);
+    if(!pull)return null;
+    try{
+      const found=await api<{state?:string;merged?:boolean}>(`/repos/${data.repo}/pulls/${pull.url.split('/').at(-1)}`);
+      if(found.state)pull.state=found.merged?'merged':found.state==='closed'?'closed':'open';
+      patch(c.id,{pr:pull});
+    }catch{/* The publication itself reports what is wrong. */}
+    return pull;
+  };
   db.exec(`CREATE TABLE IF NOT EXISTS repository_credentials(owner INTEGER PRIMARY KEY,value TEXT NOT NULL,version INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_oauth(state TEXT PRIMARY KEY,owner INTEGER NOT NULL,session TEXT NOT NULL,expires INTEGER NOT NULL,workspace TEXT);
     CREATE TABLE IF NOT EXISTS repository_baseline(connection TEXT NOT NULL,path TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(connection,path));
@@ -121,15 +163,18 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const state=authToken(); db.query('INSERT INTO repository_oauth(state,owner,session,expires,workspace) VALUES (?,?,?,?,?)').run(tokenHash(state),session.userId,tokenHash(heldCookie(req.headers.cookie,'joinlet_session')!),now()+600_000,session.workspace);
     const url=new URL('https://github.com/login/oauth/authorize');url.searchParams.set('client_id',options.githubClientId);url.searchParams.set('redirect_uri',`${auth.publicUrl}/github/callback`);url.searchParams.set('state',state);res.json({url:url.href});
   }));
+  const back=(res:express.Response,workspace:string,github:'connected'|'denied'|'failed')=>res.redirect((options.siteUrl?'/':'/app/')+'?workspace='+encodeURIComponent(workspace)+'&github='+github);
   router.get('/github/callback',protect(async(req,res,next)=>{
     const state=typeof req.query.state==='string'?req.query.state:'';
     const flow=db.query('SELECT * FROM repository_oauth WHERE state=?').get(tokenHash(state)) as {owner:number;session:string;expires:number;workspace:string|null}|null;
     if(!flow)return next();
     const session=user(req);if(flow.owner!==session.userId || flow.expires<now() || flow.session!==tokenHash(heldCookie(req.headers.cookie,'joinlet_session')!))throw Error('Authorization expired.');
     db.query('DELETE FROM repository_oauth WHERE state=?').run(tokenHash(state));
+    // Cancelled on GitHub: go back and say so instead of showing an error page.
+    if(typeof req.query.code!=='string')return back(res,flow.workspace??session.workspace,req.query.error==='access_denied'?'denied':'failed');
     const response=await fetcher('https://github.com/login/oauth/access_token',{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify({client_id:options.githubClientId,client_secret:options.githubClientSecret,code:req.query.code,redirect_uri:`${auth.publicUrl}/github/callback`})});
     const body=await response.json() as {access_token?:string;refresh_token?:string;expires_in?:number};
-    if(!response.ok || !body.access_token) throw Error('GitHub refused authorization.');
+    if(!response.ok || !body.access_token) return back(res,flow.workspace??session.workspace,'failed');
     // This authorizes a repository provider; it never creates or merges Joinlet accounts. A GitHub identity
     // no other account holds is linked to this one, so "Sign in with GitHub" later opens the same account.
     try {
@@ -138,7 +183,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       if(user&&typeof user.id==='number'&&typeof user.login==='string')auth.accounts.linkGithub(session.userId,user.id,user.login);
     } catch { /* Linking is a convenience; the repository authorization below still stands. */ }
     db.query('INSERT OR REPLACE INTO repository_credentials(owner,value,version) VALUES (?,?,?)').run(session.userId,values.seal(JSON.stringify({token:body.access_token,refreshToken:body.refresh_token,expires:body.expires_in?now()+body.expires_in*1000:null}),`repository-github:${session.userId}`),auth.accounts.get(session.userId)!.session_version);
-    res.redirect((options.siteUrl?'/':'/app/')+'?workspace='+encodeURIComponent(flow.workspace??session.workspace));
+    for(const c of queue.list())if(c.owner===session.userId&&c.kind==='github'&&JSON.parse(c.status).problem)queue.enqueue(c.id);
+    back(res,flow.workspace??session.workspace,'connected');
   }));
   router.get('/api/repositories/github/repos',protect(async(req,res)=>{
     const session=user(req),api=githubApi(await tokenFor(session.userId),fetcher), repos:unknown[]=[];
@@ -280,37 +326,87 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     try{
       if(auth.accounts.get(c.owner)?.session_version!==c.version)throw Error('Repository authorization was revoked.');
       const data=JSON.parse(c.data),token=await tokenFor(c.owner),api=githubApi(token,fetcher);
-      const source=await githubSnapshot(token,data.repo,data.branch,fetcher);
-      const refPath=`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.workBranch)}`;
-      try{await api(refPath);const response=await fetcher(`https://api.github.com/repos/${data.repo}/merges`,{method:'POST',headers:{authorization:`Bearer ${token}`,accept:'application/vnd.github+json','content-type':'application/json'},body:JSON.stringify({base:data.workBranch,head:source.sha,commit_message:'chore(arch): follows source revision'})});if(!response.ok&&response.status!==204)throw Error('Source and architecture branches conflict.');}catch(error){if(!(error instanceof GithubHttpError&&error.status===404))throw error;}
-      const target=await openGithubWorkspace({token,repo:data.repo,userId:0,baseBranch:data.branch,workBranch:data.workBranch,fetch:fetcher,beforeCommit:async()=>{if(!queue.get(c.id))throw Error('Repository disconnected before publication.');const current=await api<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);if(current.object.sha!==source.sha)throw Error('Source revision changed during analysis.');if(auth.accounts.get(c.owner)?.session_version!==c.version)throw Error('Authorization revoked.');}});
+      const info=await api<{id?:number;full_name?:string;permissions?:{push?:boolean};archived?:boolean;disabled?:boolean}>(`/repos/${data.repo}`);
+      if(data.repoId&&info.id&&info.id!==data.repoId)throw problemError('not_found',PROBLEMS.not_found);
+      // GitHub redirects a renamed repository: keep publishing to the same one under its new name.
+      const renamedFrom=info.full_name&&info.full_name.toLowerCase()!==data.repo.toLowerCase()?data.repo:null;
+      if(renamedFrom){data.repo=info.full_name;data.renamedFrom=renamedFrom;patch(c.id,{repo:data.repo,renamedFrom});}
+      for(const problem of ['archived','disabled'] as const)if(info[problem])throw problemError(problem,PROBLEMS[problem]);
+      if(info.permissions&&!info.permissions.push)throw problemError('permission',PROBLEMS.permission);
+      const source=await githubSnapshot(token,data.repo,data.branch,fetcher).catch(error=>{throw error instanceof GithubHttpError&&error.status===404?problemError('branch_missing',PROBLEMS.branch_missing):error;});
+      const pull=await refreshPull(api,queue.get(c.id)!);
+      // A finished PR's branch is not merged into again: a new one starts from the base.
+      const finished=pull&&pull.branch===data.workBranch&&pull.state!=='open'?pull.state:null;
+      if(!finished)try{
+        await api(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.workBranch)}`);
+        await api(`/repos/${data.repo}/merges`,{method:'POST',body:JSON.stringify({base:data.workBranch,head:source.sha,commit_message:'chore(arch): follows source revision'})});
+      }catch(error){
+        if(error instanceof GithubHttpError&&error.status===409&&githubProblem(error)!=='protected')throw problemError('conflict','Source and architecture branches conflict.');
+        if(!(error instanceof GithubHttpError&&error.status===404))throw error;
+      }
+      const target=await openGithubWorkspace({token,repo:data.repo,userId:0,baseBranch:data.branch,workBranch:data.workBranch,fetch:fetcher,describeUpdates:true,beforeCommit:async()=>{if(!queue.get(c.id))throw Error('Repository disconnected before publication.');const current=await api<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);if(current.object.sha!==source.sha)throw transient('Source revision changed during analysis.');if(auth.accounts.get(c.owner)?.session_version!==c.version)throw Error('Authorization revoked.');}});
       const remoteFiles=Object.fromEntries(await Promise.all((await target.list()).map(async path=>[path,await target.read(path)] as const))) as Record<string,string>;
+      let chosenName:string|undefined;
       const storage=hosted.store.adapter(c.workspace), cloud=await snapshot(c.workspace), baseline=Object.fromEntries((db.query('SELECT path,text FROM repository_baseline WHERE connection=?').all(c.id) as {path:string;text:string}[]).map(r=>[r.path,r.text]));
-      if(Object.keys(baseline).length)for(const path of new Set([...Object.keys(cloud),...Object.keys(baseline)]))if(cloud[path]!==baseline[path]){
-        if(remoteFiles[path]!==baseline[path]&&remoteFiles[path]!==cloud[path])throw Error('Concurrent GitHub and editor changes require review.');
+      // What earlier attempts sent but never confirmed: finding it on GitHub is not someone else's change.
+      const sent=(data.sent??{}) as Record<string,string[]>,mark=(text:string|undefined)=>text===undefined?'':digest(text);
+      // A PR closed without merging leaves the base behind: what the person has in the cloud is published again.
+      if(pull?.state==='closed')Object.assign(remoteFiles,cloud);
+      else if(Object.keys(baseline).length)for(const path of new Set([...Object.keys(cloud),...Object.keys(baseline),...Object.keys(sent)])){
+        const ours=Object.hasOwn(sent,path)&&sent[path]!.includes(mark(remoteFiles[path]));
+        if(cloud[path]===baseline[path]&&!ours)continue;
+        if(!ours&&remoteFiles[path]!==baseline[path]&&remoteFiles[path]!==cloud[path])throw problemError('conflict',`GitHub and the editor changed the same file: .arch/${path}`);
         if(cloud[path]===undefined)delete remoteFiles[path];else remoteFiles[path]=cloud[path]!;
       }
+      else {
+        // Connecting brings the repository's architecture in, but the name the person gave the workspace stays.
+        const named=cloud['strukt.json']&&JSON.parse(cloud['strukt.json']).name;
+        if(named&&named!==DEFAULT_WORKSPACE_NAME){
+          if(remoteFiles['strukt.json'])remoteFiles['strukt.json']=JSON.stringify({...JSON.parse(remoteFiles['strukt.json']),name:named},null,2)+'\n';
+          else chosenName=named;
+        }
+      }
       const adapter=createMemoryAdapter(remoteFiles), analyzer=await analyzerFor(c.owner);
-      const result=await withAccessPlan(auth.beta.accountPlan(c.owner),()=>new RepositoryEngine(source,adapter,analyzer).run({name:data.repo.split('/')[1],locale:repositoryLocale(data.locale),progress:s=>queue.update(c.id,s)}));
+      const result=await withAccessPlan(auth.beta.accountPlan(c.owner),()=>new RepositoryEngine(source,adapter,analyzer).run({name:chosenName??data.repo.split('/')[1],locale:repositoryLocale(data.locale),
+        // "Ready" is only said once the architecture is in the workspace, after the writes below.
+        progress:({persistedRevision:_,...s})=>{if(!['ready','paused','review'].includes(s.phase))queue.update(c.id,s);}}));
+      if(data.renamedFrom)result.status.pending.push(`The repository was renamed on GitHub to ${data.repo}. Publication continues there.`);
       const instructions=target.syncAgentInstructions();
       if(instructions.conflicts.length){result.status.pending.push('Agent instructions need review: '+instructions.conflicts.join(', '));result.status.phase='review';}
-      const latest=await snapshot(c.workspace);if(JSON.stringify(latest)!==JSON.stringify(cloud))throw Error('Editor changed during analysis. Retry against the new revision.');
+      const latest=await snapshot(c.workspace);if(JSON.stringify(latest)!==JSON.stringify(cloud))throw transient('Editor changed during analysis. Retry against the new revision.');
       const files=Object.fromEntries([...adapter.files]);
       for(const [path,text] of Object.entries(files))await target.write(path,text);
       for(const path of await target.list())if(!Object.hasOwn(files,path))await target.remove(path);
+      // Remembered before writing: a lost answer or a failed PR must find its own commit and branch next time.
+      for(const path of new Set([...Object.keys(files),...Object.keys(baseline)]))if(files[path]!==baseline[path])sent[path]=[...new Set([...(sent[path]??[]),mark(files[path])])].slice(-5);
+      patch(c.id,{sent,workBranch:target.branch});
       const pullRequest=await target.flush();
       if(!queue.get(c.id))throw Error('Repository was disconnected during synchronization.');
       const mutations=[...new Set([...Object.keys(files),...Object.keys(cloud)])].filter(path=>files[path]!==cloud[path]).map(path=>({path,text:files[path]??null,expected:cloud[path]??null}));
       await withAccessPlan(auth.beta.accountPlan(c.owner),()=>writeBatch(storage,mutations));
       db.transaction(()=>{db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);for(const [path,text]of Object.entries(files))db.query('INSERT INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(c.id,path,text);})();
-      queue.update(c.id,{...result.status,id:c.id,persistedRevision:target.commit});
-      db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(queue.get(c.id)!.data),workBranch:target.branch,pullRequest,failures:0}),c.id);
+      patch(c.id,{workBranch:target.branch,failures:0,sent:undefined,...(pullRequest?{pullRequest,pr:{url:pullRequest,state:'open',branch:target.branch}}:{})});
+      // `updatedWorkspace` tells open tabs to read the workspace again.
+      queue.update(c.id,{...result.status,id:c.id,persistedRevision:target.commit,error:undefined,problem:undefined,...(mutations.some(change=>!change.path.startsWith('context/'))?{updatedWorkspace:job.id}:{})} as Partial<RepositoryStatus>);
       notify(c.workspace,mutations.map(change=>change.path));queue.finish(job.id,'done');
-    }catch(error){const current=queue.get(c.id);if(current){const data=JSON.parse(current.data);db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...data,failures:(data.failures??0)+1}),c.id);}queue.update(c.id,{phase:/conflict|changed/i.test(String(error))?'conflict':'paused',error:error instanceof Error?error.message:'Repository analysis failed.'});queue.finish(job.id,'failed');}
+    }catch(error){queue.finish(job.id,'failed');failed(c.id,/^Repository changed during analysis/.test((error as Error)?.message)?transient((error as Error).message):error);}
     finally{clearInterval(renew);activeJobs--;}return true;
   }
   let lastReconcile=0;
-  const tick=async()=>{if(now()-lastReconcile>60_000){lastReconcile=now();for(const c of queue.list())if(c.kind==='github'&&JSON.parse(c.status).phase!=='conflict'&&(JSON.parse(c.data).failures??0)<3){ try {const data=JSON.parse(c.data),token=await tokenFor(c.owner),ref=await githubApi(token,fetcher)<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);if(ref.object.sha!==JSON.parse(c.status).analyzedRevision)queue.enqueue(c.id);} catch {queue.update(c.id,{phase:'paused',error:'Repository authorization or network is unavailable.'});} }}await runNext();};
+  const reconcile=async()=>{
+    for(const c of queue.list()){
+      if(c.kind!=='github'||queue.pending(c.id))continue;
+      const data=JSON.parse(c.data),status=JSON.parse(c.status);
+      if(data.failures){if(now()-(data.failedAt??0)>=retryDelay(data.failures))queue.enqueue(c.id);continue;}
+      try{
+        const token=await tokenFor(c.owner),api=githubApi(token,fetcher);
+        const ref=await api<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);
+        await refreshPull(api,c);
+        if(ref.object.sha!==status.analyzedRevision)queue.enqueue(c.id);
+      }catch{queue.enqueue(c.id);} // The job finds out what is wrong and says it.
+    }
+  };
+  const tick=async()=>{if(now()-lastReconcile>60_000){lastReconcile=now();await reconcile();}await runNext();};
   const timer=options.repositoryWorker?setInterval(()=>void tick().catch(()=>{}),1000):undefined;timer?.unref();
-  return {router,queue,runNext,issuePairing,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  return {router,queue,runNext,reconcile,issuePairing,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }
