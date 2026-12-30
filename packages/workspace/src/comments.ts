@@ -388,7 +388,8 @@ export type CommentOp =
   | { op: 'edit'; thread: string; message: string; text: string; mentions: string[]; at: number }
   | { op: 'remove'; thread: string; message: string; at: number }
   | { op: 'status'; thread: string; status: 'open' | 'resolved'; by: CommentAuthor; at: number }
-  | { op: 'delete'; thread: string; at: number };
+  /** `seen`: the messages there when it was asked for, so that a late resend does not take a newer answer with it. */
+  | { op: 'delete'; thread: string; at: number; seen?: string[] };
 
 function checkText(text: string): void {
   if (!text.trim()) throw new CommentError('Escreva o comentário antes de enviar.');

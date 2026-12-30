@@ -406,17 +406,16 @@ describe('a reload before the comment was written', () => {
     expect(await texts(files)).toEqual(['Da Ana']);
   });
 
-  it.each([['lost on the way', false], ['written but not answered', true]])('never writes twice what is sent again from the box, %s', async (_, landed) => {
+  it('never writes twice what is sent again from the box, or after a reload', async () => {
     const files = createMemoryAdapter();
     const storage = memory();
     let down = true;
-    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { if (!down || landed) await files.write(path, text); if (down) throw new TypeError('Failed to fetch'); } }, 'w1');
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { if (down) throw new TypeError('Failed to fetch'); await files.write(path, text); } }, 'w1');
     const session = open(adapter, storage);
     await settled();
     expect(await session.comments.createThread(node(), 'Primeira versão')).toBe(false);
-    // Sent again with no answer: if the first one got there, this finds it and there is nothing left to write.
-    expect(await session.comments.createThread(node(), 'Primeira versão')).toBe(landed);
-    if (landed) return void expect(await texts(files)).toEqual(['Primeira versão']);
+    expect(await session.comments.createThread(node(), 'Primeira versão')).toBe(false);
+    expect(kept(adapter, storage)).toHaveLength(1);
     down = false;
     expect(await session.comments.createThread(node(), 'Com um acerto')).toBe(true);
     expect(await texts(files)).toEqual(['Com um acerto']);
@@ -436,16 +435,74 @@ describe('a reload before the comment was written', () => {
     expect(await texts(files)).toEqual(['Com um acerto', 'Resposta']);
   });
 
-  it('writes once what is reworded in the box after it got there unanswered', async () => {
+  /** Writes reach the file, but no answer comes back while `down`. */
+  const unanswered = (files: StorageAdapter) => {
+    const down = { is: true };
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { await files.write(path, text); if (down.is) throw new TypeError('Failed to fetch'); } }, 'w1');
+    return { adapter, down };
+  };
+
+  it('never turns what may be published into an edit of something else', async () => {
     const files = createMemoryAdapter();
-    let down = true;
-    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { await files.write(path, text); if (down) throw new TypeError('Failed to fetch'); } }, 'w1');
+    const { adapter, down } = unanswered(files);
     const session = open(adapter, memory());
     await settled();
-    await session.comments.createThread(node(), 'Primeira versão');
-    down = false;
-    expect(await session.comments.createThread(node(), 'Com um acerto')).toBe(true);
-    expect(await texts(files)).toEqual(['Com um acerto']);
+    await session.comments.createThread(node(), 'Primeiro assunto', 'box');
+    down.is = false;
+    expect(await session.comments.createThread(node(), 'Outro assunto', 'box')).toBe(true);
+    expect(await texts(files)).toEqual(['Primeiro assunto', 'Outro assunto']);
+  });
+
+  it('tells the box when what it sent is found in the file, and then keeps nothing', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter } = unanswered(files);
+    const session = open(adapter, storage);
+    await settled();
+    expect(await session.comments.createThread(node(), 'Chegou', 'box')).toBe(false);
+    await settled();
+    expect(session.state().arrived).toEqual({ box: 'Chegou' });
+    expect(kept(adapter, storage)).toEqual([]);
+  });
+
+  it('gives up what a box could not send when the box is emptied, and only that', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const session = open(adapter, storage);
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.createThread(node('a'), 'fica', 'one');
+    await session.comments.createThread(node('b'), 'desisti', 'two');
+    session.comments.discard('two');
+    down.error = null;
+    open(adapter, storage);
+    await settled();
+    expect(await texts(files)).toEqual(['fica']);
+  });
+
+  it.each([['drops', true], ['sends', false]])('%s a kept removal of a conversation, depending on whether someone else answered since', async (_, answer) => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const session = open(adapter, storage);
+    await settled();
+    await session.comments.createThread(node(), 'Conversa');
+    const id = session.state().file.threads[0]!.id;
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.deleteThread(id);
+    if (answer) {
+      const bia = setup(files, BIA);
+      bia.comments.attach(MAPA);
+      await settled();
+      await bia.comments.reply(id, 'Espera');
+    }
+    down.error = null;
+    const again = open(adapter, storage);
+    await settled();
+    expect(parseComments(await files.read(PATH), 'diagram').file.threads[0]!.deleted !== undefined).toBe(!answer);
+    expect(again.notes.some((note) => note.includes('não foi excluída'))).toBe(answer);
+    expect(kept(adapter, storage)).toEqual([]);
   });
 
   it('keeps a reply to a conversation that has not been written yet', async () => {

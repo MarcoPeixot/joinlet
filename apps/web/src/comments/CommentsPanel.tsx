@@ -163,7 +163,7 @@ export function CommentsPanel() {
             {draft && !onDiagram && (
               <div data-draft className="flex flex-col gap-2 rounded-control border border-accent p-2.5">
                 <p className="text-caption font-medium">{uiText("Novo comentário sobre")} {anchorLabel(draft.anchor, null).text}</p>
-                <Composer label={uiText("Novo comentário")} placeholder={uiText("Escreva o comentário…")} submitLabel={uiText("Comentar")} autoFocus onCancel={() => comments.cancelDraft()} onSubmit={(text) => comments.createThread(draft.anchor, text)} />
+                <Composer label={uiText("Novo comentário")} placeholder={uiText("Escreva o comentário…")} submitLabel={uiText("Comentar")} autoFocus onCancel={() => comments.cancelDraft()} onSubmit={(text, box) => comments.createThread(draft.anchor, text, box)} />
               </div>
             )}
             {draft && onDiagram && (
