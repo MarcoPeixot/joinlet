@@ -10,7 +10,7 @@ import {
   workspaceFiles,
   type StorageAdapter,
 } from "@strukt/workspace";
-import { guestWriteRule } from "../../server/src/collaborationHttp";
+import { guestWriteRule, isArchPath } from "../../server/src/collaborationHttp";
 import { privateValues } from "./secrets";
 import type { RemoteAuth } from "./auth";
 import { contextFiles } from '@strukt/workspace/context';
@@ -45,9 +45,7 @@ const validPath = (path: string) =>
   !path.startsWith("/") &&
   !path.includes("\\") &&
   !/[\x00-\x1f]/.test(path) &&
-  (["repository.json", "repository-state.json", "sources.json", "sync.json"].includes(path) || !!guestWriteRule(path) ||
-    /^diagrams\/[a-z0-9][a-z0-9-]*\.strukt(?:\.bak)?$/.test(path) ||
-    /^context\/[A-Za-z0-9_./-]+\.(md|txt|json)$/.test(path));
+  isArchPath(path);
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export function createHostedStore(

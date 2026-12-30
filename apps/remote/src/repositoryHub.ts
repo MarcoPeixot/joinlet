@@ -1,4 +1,5 @@
 import { withAccessPlan, setRequestPlans } from '@strukt/workspace/access-context';
+import { isSyncedPath } from '../../server/src/collaborationHttp';
 import { createStruktServer } from '@strukt/mcp';
 import type { McpWorkspace } from '@strukt/mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -257,6 +258,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const changes:FileMutation[]=[],settled:[string,string|null][]=[],later:(()=>void)[]=[];
     for(const [path,text] of Object.entries(files)){
       if(!validEvidencePath(path)||(text!==null&&typeof text!=='string'))throw Error('Invalid workspace file.');
+      // Installed connectors send whatever is in the folder: refusing one name would refuse the whole upload.
+      if(!isSyncedPath(path))continue;
       const cloud=Object.hasOwn(previous,path)?previous[path]!:null,base=Object.hasOwn(baseline,path)?baseline[path]!:null;
       const clear=()=>db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
       const take=()=>{settled.push([path,text]);later.push(()=>{dropApplies(c.id,path);clear();});if(cloud!==text)changes.push({path,text,expected:cloud});};

@@ -541,11 +541,14 @@ workspace.store.subscribe((state, previous) => {
 });
 
 /** The files of a folder's `.arch` that a cloud workspace can hold, or `null` when it has none. */
+/** Names the Joinlet keeps in `.arch`: anything else (hidden files, editor leftovers) would get the whole save refused. */
+export const isFolderArchPath = (path: string): boolean => !/(^|\/)\./.test(path) &&
+  /^((strukt|strukt\.schema|board|evidence|model|concerns|assistants|library|repository|repository-state|sources|sync)\.json|diagrams\/[A-Za-z0-9][\w-]*\.(strukt|layout|flows|perspectives)\.json|docs\/[A-Za-z0-9][\w-]*\.md|sketches\/[A-Za-z0-9][\w-]*\.excalidraw|context\/[\w./-]+\.(md|txt|json))$/.test(path);
 async function readFolderArch(arch: StorageAdapter): Promise<Record<string, string> | null> {
   if ((await arch.read('strukt.json')) === null) return null;
   const files: Record<string, string> = {};
   for (const path of await arch.list()) {
-    if (!/^((strukt|strukt\.schema|board|evidence|model|concerns|assistants|library|repository|repository-state|sources|sync)\.json|diagrams\/[^/]+\.json|docs\/[^/]+\.md|sketches\/[^/]+\.excalidraw|context\/.+)$/.test(path)) continue;
+    if (!isFolderArchPath(path)) continue;
     const text = await arch.read(path);
     if (text !== null) files[path] = text;
   }
