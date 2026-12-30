@@ -42,6 +42,13 @@ describe('mergeTexts', () => {
   it('does not bring the old block back when the file sums it up', () => {
     expect(mergeTexts(block, typed, '# Plano\nresumo\nfim\n')).toBe('# Plano\nvelho 3 oi\nresumo\nfim\n');
   });
+  it.each([
+    ['O deploy não é automático.', 'O deploy é automático.', 'O deploy ainda não é automático.', 'O deploy ainda é automático.'],
+    ['A fila usa Redis com TTL curto.', 'Hoje A usa Redis com TTL curto.', 'Nota.\nA fila usa Redis com curto.', 'Nota.\nHoje A usa Redis com curto.'],
+  ])('does not bring back what one side removed where the other inserts: %s', (base, one, other, expected) => {
+    expect(mergeTexts(base, one, other)).toBe(expected);
+    expect(mergeTexts(base, other, one)).toBe(expected);
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
@@ -64,7 +71,8 @@ describe('mergeTexts', () => {
     const base = numbered(16_000, line), typed = `${numbered(16_000, (i) => `${line(i)} novo`)}mais\n`;
     const started = performance.now();
     mergeTexts(base, typed, base.replace(line(0), 'agente'), true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Quadratic took 40 s here. Loose, because a loaded machine runs the whole suite ten times slower.
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
   it.each([
     ['a word changed in 1,600 lines', 1_600, (i: number) => `linha ${i} texto novo fim.`],
