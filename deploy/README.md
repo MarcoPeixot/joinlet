@@ -26,7 +26,7 @@ Confirme a landing em `https://joinlet.co/`, os guias em `https://joinlet.co/doc
 
 ## Logs do servidor
 
-O serviço remoto escreve uma linha JSON por resposta 5xx, por conflito 409 ao salvar, por pedido acima de 1 s e por conexão ao vivo encerrada com erro (`docker logs`). A linha traz a rota-modelo, o status, a duração e o identificador do pedido (o mesmo do cabeçalho `X-Request-Id`) e, nas falhas, o tipo e o arquivo:linha do erro. Não traz conteúdo, nomes, e-mails, IPs, cookies nem tokens. Há um teto de linhas por minuto; `log_dropped` informa quantas ficaram de fora.
+O serviço remoto escreve uma linha JSON por resposta 5xx, por conflito 409 ao salvar, por pedido acima de 1 s e por conexão ao vivo encerrada com erro (`docker logs`). A linha traz a rota-modelo, o status, a duração e o identificador do pedido (o mesmo do cabeçalho `X-Request-Id`) e, nas falhas, o tipo e o arquivo:linha do erro. Não traz conteúdo, nomes, e-mails, IPs, cookies nem tokens. Há um teto de linhas por minuto, separado e maior para falhas do servidor (5xx e salvamento), para que erros provocados por clientes não as escondam; `log_dropped` informa quantas ficaram de fora.
 
 ## Contas com senha
 

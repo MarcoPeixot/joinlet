@@ -28,20 +28,24 @@ export function errorInfo(error: unknown) {
   };
 }
 
-/** A repeating failure must not fill the disk: a few lines per kind and a ceiling per minute, then only a count. */
+/**
+ * A repeating line must not fill the disk: a few per kind and a ceiling per minute, then only a count. Failures of the
+ * server (`failure`) have their own, much higher ceiling, so nothing a client can provoke at will hides them.
+ */
 export function createLog(write: (line: string) => void = (line) => console.log(line), now = Date.now) {
-  let since = now(), total = 0, dropped = 0;
-  const kinds = new Map<string, number>();
-  return (kind: string, entry: Record<string, unknown>) => {
+  let since = now();
+  const budget = (ceiling: number) => ({ ceiling, total: 0, dropped: 0, kinds: new Map<string, number>() });
+  let ordinary = budget(120), failures = budget(600);
+  return (kind: string, entry: Record<string, unknown>, failure = false) => {
     const time = now();
     if (time - since >= 60_000) {
       // shortcut: the count of dropped lines is written with the next event, add a timer if silence must report it.
-      if (dropped) write(JSON.stringify({ time: new Date(time).toISOString(), event: 'log_dropped', lines: dropped }));
-      since = time; total = 0; dropped = 0; kinds.clear();
+      if (ordinary.dropped || failures.dropped) write(JSON.stringify({ time: new Date(time).toISOString(), event: 'log_dropped', lines: ordinary.dropped + failures.dropped, failures: failures.dropped }));
+      since = time; ordinary = budget(120); failures = budget(600);
     }
-    const seen = kinds.get(kind) ?? 0;
-    if (seen >= 10 || total >= 120) { dropped++; return; }
-    kinds.set(kind, seen + 1); total++;
+    const use = failure ? failures : ordinary, seen = use.kinds.get(kind) ?? 0;
+    if (seen >= 10 || use.total >= use.ceiling) { use.dropped++; return; }
+    use.kinds.set(kind, seen + 1); use.total++;
     write(JSON.stringify({ time: new Date(time).toISOString(), ...entry }));
   };
 }
@@ -58,11 +62,10 @@ export const requestLog: RequestHandler = (req, res, next) => {
     const conflict = status === 409 && req.method !== 'GET';
     const slow = durationMs > 1000 && !String(res.getHeader('content-type') ?? '').startsWith('text/event-stream');
     if (status < 500 && !conflict && !slow) return;
-    logEvent(`${req.method} ${route} ${status}`, {
-      event: 'request', method: req.method, route, status, durationMs, requestId,
-      ...(res.writableFinished ? {} : { aborted: true }),
-      ...(status >= 500 && res.locals.failure !== undefined ? errorInfo(res.locals.failure) : {}),
-    });
+    const info = status >= 500 && res.locals.failure !== undefined ? errorInfo(res.locals.failure) : {};
+    // A failure is told apart by where it happened, not by the route: one bug reached through many is one kind.
+    const kind = status >= 500 ? `${status} ${Object.values(info).join(' ')}` : `${req.method} ${route} ${status}`;
+    logEvent(kind, { event: 'request', method: req.method, route, status, durationMs, requestId, ...(res.writableFinished ? {} : { aborted: true }), ...info }, status >= 500);
   });
   next();
 };

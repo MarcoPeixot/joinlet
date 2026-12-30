@@ -468,8 +468,9 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     noteError(res, error);
     // Express's own handler would print the message, which may quote what was sent: just cut the response.
     if (res.headersSent) return void res.destroy();
-    const status = error?.type === 'entity.too.large' ? 413 : error instanceof SyntaxError ? 400 : 500;
-    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : status === 400 ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
+    // A body the parser refuses (charset, encoding, upload cut short) is the request's fault and says so.
+    const status = error?.status >= 400 && error.status < 500 ? error.status : error instanceof SyntaxError ? 400 : 500;
+    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : error instanceof SyntaxError ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
   };
   app.use(errors);
   return { app, auth, hosted, repositories, onGithubChanged, drain: () => { draining = true; repositories.close(); } };
