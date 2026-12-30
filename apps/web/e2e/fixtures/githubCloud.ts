@@ -40,9 +40,25 @@ const control = createServer((request, response) => {
     github.push('main', { [`src/${added.toLowerCase()}.ts`]: 'export const added = true;\n' });
     offset += 6 * 60_000;
   }
+  // The colleague deletes or rewrites a document on the work branch only: the next edit in Joinlet finds it.
+  const [, what, name] = /^(drop|rewrite)\/(\w+)$/.exec(action ?? '') ?? [];
+  if (name) {
+    const work = github.pulls.at(-1)!.head.ref, slug = name.toLowerCase(), manifest = JSON.parse(github.text(work, '.arch/strukt.json')!);
+    if (what === 'drop') manifest.docs = manifest.docs.filter((doc: { slug: string }) => doc.slug !== slug);
+    github.push(work, { '.arch/strukt.json': JSON.stringify(manifest, null, 2) + '\n', [`.arch/docs/${slug}.md`]: what === 'drop' ? null : `# ${name}\n\nRewritten on GitHub.\n` });
+  }
   // Some minutes go by: the worker looks at the repository again.
   if (action === 'later') { offset += 6 * 60_000; }
   const branch = github.pulls.at(-1)?.head.ref;
+  // One document as GitHub (the pull request) and as the cloud have it.
+  const doc = /^doc\/(\w+)$/.exec(action ?? '')?.[1];
+  if (doc) {
+    const slug = doc.toLowerCase(), cloud = remote.hosted.store.adapter(remote.repositories.queue.list()[0]!.workspace);
+    const side = (text: string | null | undefined, manifest: string | null | undefined) => ({ text: text ?? null, listed: !!manifest && JSON.parse(manifest).docs.some((entry: { slug: string }) => entry.slug === slug) });
+    void Promise.all([cloud.read(`docs/${slug}.md`), cloud.read('strukt.json')]).then(([text, manifest]) =>
+      response.end(JSON.stringify({ github: side(github.text(branch!, `.arch/docs/${slug}.md`), github.text(branch!, '.arch/strukt.json')), cloud: side(text, manifest) })));
+    return;
+  }
   response.end(JSON.stringify({ published: branch ? github.text(branch, '.arch/strukt.json') : '', pulls: github.pulls.map((pull) => ({ number: pull.number, title: pull.title, state: pull.state })) }));
 }).listen(0, '127.0.0.1', () => console.log(`${origin} http://127.0.0.1:${(control.address() as { port: number }).port}`));
 process.once('SIGTERM', async () => {
