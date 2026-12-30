@@ -106,7 +106,8 @@ test('doc: and diagram: links open in the visual view, by click and by keyboard,
 test('a node added from the search is born where the person is looking, as with the N key', async ({ page }) => {
   await create(page, 'diagrama', 'Mapa');
   const pane = page.locator('.react-flow__pane');
-  await expect(pane).toBeVisible();
+  // Keys typed while the new diagram is opening are dropped on purpose: the board takes the focus once it is there.
+  await expect(page.locator('.react-flow')).toBeFocused();
   await page.keyboard.press('n');
   await page.keyboard.press('Escape');
   await expect(page.locator('.react-flow__node')).toHaveCount(1);
