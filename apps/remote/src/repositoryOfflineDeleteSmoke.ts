@@ -204,7 +204,13 @@ async function scenario(withGit: boolean) {
     await wait('too large', async () => (await listed()).some((line) => line.endsWith('docs/growing.md')));
     await rename(join(arch, 'docs/growing.md'), join(arch, 'docs/grown.md'));
     await kept('growing');
-    await stop(); start();
+    // Saved as vim, JetBrains or an agent do, over the new name: another file, another text, still not a deletion.
+    const resave = async (name: string, text: string) => { await writeFile(join(arch, 'docs', 'save.tmp'), text); await rename(join(arch, 'docs', 'save.tmp'), join(arch, 'docs', name)); };
+    await resave('Anotação.md', '# rewritten\n'); await resave('grown.md', 'y'.repeat(1_500_000));
+    await new Promise((done) => setTimeout(done, 3000));
+    await kept('minutes'); await kept('growing');
+    await stop(); await resave('Anotação.md', '# rewritten while off\n'); await resave('grown.md', 'z'.repeat(1_500_000)); start();
+    await new Promise((done) => setTimeout(done, 3000));
     await kept('minutes'); await kept('growing');
     assert.equal(await disk('docs/minutes.md'), null);
     await rm(join(arch, 'docs/Anotação.md')); await rm(join(arch, 'docs/grown.md'));
@@ -220,6 +226,7 @@ async function scenario(withGit: boolean) {
     assert.ok(await storage.read('board.json'));
     await chmod(join(arch, 'board.json'), 0o644);
     await wait('recovered', settled);
+    await wait('the error leaves the screen', async () => !(await state())!.error);
 
     // The whole .arch without permission: said once, in words.
     const sofar = output.length;
