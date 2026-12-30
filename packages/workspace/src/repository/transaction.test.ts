@@ -14,4 +14,10 @@ describe('architecture batch coordination',()=>{
   await expect(writeBatch(adapter,[{path:'a',expected:'old',text:'new'},{path:'b',expected:'old',text:'new'}])).rejects.toThrow('write failed');
   expect(await adapter.read('a')).toBe('human');expect(await adapter.read('b')).toBe('old');
  });
+ it('takes removing an already removed file as done, and never writes it back on rollback',async()=>{
+  const adapter=createMemoryAdapter({a:'old'}),write=adapter.write;
+  adapter.write=async(path,text)=>{if(path==='a')throw Error('write failed');await write(path,text);};
+  await expect(writeBatch(adapter,[{path:'gone',expected:'old text',text:null},{path:'a',expected:'old',text:'new'}])).rejects.toThrow('write failed');
+  expect(await adapter.read('gone')).toBeNull();
+ });
 });

@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -14,6 +14,21 @@ import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, tempDir, text
 afterEach(cleanupDirs);
 
 describe('MCP tools', () => {
+  it('writes to a workspace with a listed item and no file without answering an error, and a repeat adds nothing', async () => {
+    const ws = await openTestWorkspace(), { client, close } = await connectClient(ws);
+    try {
+      const write = (args: Record<string, unknown>) => client.callTool({ name: 'write_doc', arguments: args });
+      await write({ title: 'Lost', markdown: '# Lost' });
+      await client.callTool({ name: 'generate_context', arguments: {} });
+      await rm(join(ws.archDir, 'docs/lost.md'));
+      const first = await write({ title: 'Plan', markdown: '# Plan' });
+      expect(isErrorOf(first), textOf(first)).toBe(false);
+      expect(isErrorOf(await write({ title: 'Plan', markdown: '# Plan' }))).toBe(false);
+      const manifest = JSON.parse(await readFile(join(ws.archDir, 'strukt.json'), 'utf8')) as { docs: { slug: string }[] };
+      expect(manifest.docs.map(doc => doc.slug)).toEqual(['notas', 'lost', 'plan']);
+    } finally { await close(); }
+  });
+
   it('repairs stale group roles when composing or creating the real nested example', async () => {
     const ws = await openTestWorkspace(), { client, close } = await connectClient(ws);
     try {
