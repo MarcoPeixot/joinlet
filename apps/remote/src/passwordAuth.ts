@@ -3,6 +3,7 @@ import { isPasswordInput } from '@strukt/workspace/password-policy';
 import { AccountError, authToken, normalizeEmail, tokenHash, validatePassword } from './accounts';
 import type { RemoteAuth, RemoteAuthOptions } from './auth';
 import { publicProfile, validateProfile } from './profile';
+import { noteError } from './requestLog';
 
 /** Password-only accounts deliberately do not claim verified ownership of an email address. */
 export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth, onRevoked: (guest?: string) => void, deleteAccount: (id: number) => boolean): RequestHandler {
@@ -122,6 +123,7 @@ export function createPasswordAuth(options: RemoteAuthOptions, auth: RemoteAuth,
         if (error.status === 429) res.set('Retry-After', '60');
         return res.status(error.status).json({ error: error.code });
       }
+      noteError(res, error);
       return res.status(500).json({ error: 'auth_unavailable' });
     }
   };
