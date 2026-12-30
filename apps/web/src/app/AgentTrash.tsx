@@ -39,7 +39,7 @@ export default function AgentTrash() {
             <Icon size={15} />
             <span className="min-w-0 flex-1 truncate">{entry.title}</span>
             <button type="button" aria-label={uiText("Restaurar {0}", [entry.title])} className="shrink-0 text-meta font-medium text-accent hover:underline"
-              onClick={() => void workspace.restoreDeleted(entry.id).catch(() => showToast(uiText("Não foi possível restaurar. Tente de novo.")))}>
+              onClick={() => void workspace.restoreDeleted(entry.id).then((back) => { if (!back) showToast(uiText("Este item já voltou.")); }).catch(() => showToast(uiText("Não foi possível restaurar. Tente de novo.")))}>
               {uiText("Restaurar")}
             </button>
           </div>

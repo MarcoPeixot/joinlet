@@ -324,7 +324,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       const listed = new Set(knownFiles);
       const contents = (data.contents ?? {}) as Record<string, string>;
       // Listed but not sent (history, comments, a host without this answer): ask for it. Not listed: it is not there.
-      return async (path: string) => Object.hasOwn(contents, path) ? remember(path, contents[path]!) : listed.has(path) ? read(path) : remember(path, null);
+      // The trash is never listed, so it is always asked for.
+      return async (path: string) => Object.hasOwn(contents, path) ? remember(path, contents[path]!) : listed.has(path) || isTrashPath(path) ? read(path) : remember(path, null);
     },
     async write(path, text) {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
@@ -395,6 +396,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             for(const change of sent) {
               const theirs=(await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string|null;
               if(theirs===change.expected){next.push(change);continue;}
+              // Restored or thrown away by someone else: nothing of this batch is merged over that.
+              if(isTrashPath(change.path))throw error;
               moved=true;
               let text=change.text;
               const pin=text===null&&theirs!==null?pinned.get(change.path):undefined;
