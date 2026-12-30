@@ -1,6 +1,13 @@
+import express from 'express';
 import type { RequestHandler } from 'express';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
+
+/** The built site. Files in `assets/` carry a content hash in their name, so a browser never has to ask for one again. */
+export function buildFiles(dist: string) {
+  const assets = resolve(dist, 'assets') + sep;
+  return express.static(dist, { index: false, setHeaders: (res, path) => { if (path.startsWith(assets)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } });
+}
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
