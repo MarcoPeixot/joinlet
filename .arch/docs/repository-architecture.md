@@ -310,7 +310,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/layout — `packages/layout` — `apps/web/src/actions/canvasDiagrams.ts:4`
 - @strukt/workspace — `packages/workspace` — `apps/web/src/actions/library.ts:3`
 - @xyflow/react — `apps/web/src/app/AppShell.tsx:5`
-- dompurify — `apps/web/src/docs/markdown.ts:46`
+- dompurify — `apps/web/src/docs/markdown.ts:47`
 - ignore — `apps/web/src/workspace/folderReader.ts:1`
 - lucide — `apps/web/scripts/build-lucide-categories.ts:12`
 - lucide-react — `apps/web/src/app/BootScreen.tsx:6`

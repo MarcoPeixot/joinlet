@@ -185,6 +185,15 @@ export function renameItem(kind: ItemKind, slug: string, title: string): void {
 }
 
 /** Follows a `link: "doc:<slug>"` from a diagram element. */
+/** `#open/…` is a Markdown link drawn by the app; `#open=…` also arrives in an address. */
+export const ITEM_HASH = /^#open[/=](doc|diagram)\/(.+)$/;
+export async function openHash(hash: string): Promise<void> {
+  const link = ITEM_HASH.exec(hash);
+  if (!link) return;
+  const target = `${link[1]}:${link[2]!.replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))}`;
+  await (link[1] === 'doc' ? openDocLink(target) : openDiagramLink(target));
+}
+
 export async function openDocLink(link: string | undefined): Promise<void> {
   const slug = docSlugOf(link);
   if (!slug) return;

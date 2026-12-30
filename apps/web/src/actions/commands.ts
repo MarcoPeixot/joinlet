@@ -25,8 +25,11 @@ export type CommandSection = (typeof COMMAND_SECTIONS)[number];
 export interface Command {
   id: string;
   title: string;
-  section: CommandSection;
+  /** One of `COMMAND_SECTIONS`; search results bring their own. */
+  section: CommandSection | (string & {});
   hint?: string;
+  /** A second line: the passage found in a document. */
+  detail?: string;
   run: () => void;
 }
 
