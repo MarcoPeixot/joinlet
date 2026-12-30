@@ -1986,28 +1986,28 @@
         "snippet": "2942bd32"
       },
       {
-        "contains": "'node:fs/promises'",
+        "contains": "'node:fs'",
         "line": 3,
         "path": "packages/workspace/src/fs.ts",
-        "snippet": "ee45d521"
+        "snippet": "4659888a"
+      },
+      {
+        "contains": "'node:fs/promises'",
+        "line": 4,
+        "path": "packages/workspace/src/fs.ts",
+        "snippet": "782b5bcd"
       },
       {
         "contains": "'node:path'",
-        "line": 4,
+        "line": 5,
         "path": "packages/workspace/src/fs.ts",
-        "snippet": "92934ec9"
+        "snippet": "0eee2967"
       },
       {
         "contains": "import { open, readFile, realpath, stat } from 'node:fs/promises';",
         "line": 1,
         "path": "packages/workspace/src/health.ts",
         "snippet": "59f35e8f"
-      },
-      {
-        "contains": "'node:path'",
-        "line": 2,
-        "path": "packages/workspace/src/health.ts",
-        "snippet": "4030ff0e"
       }
     ],
     "repo_d5a16586640c40": [
@@ -2595,7 +2595,7 @@
         "contains": "export function createRepositoryService",
         "line": 24,
         "path": "apps/server/src/repositories.ts",
-        "snippet": "ba608cf3"
+        "snippet": "f57b20e5"
       },
       {
         "contains": "export async function syncAgentInstructions",
@@ -2689,9 +2689,9 @@
     "edge:Connector→Hub": [
       {
         "contains": "post('/api/repository-connector/update'",
-        "line": 182,
+        "line": 197,
         "path": "apps/server/src/connector.ts",
-        "snippet": "bffd202e"
+        "snippet": "58a75c7e"
       }
     ],
     "edge:Connector→Local": [
@@ -2699,7 +2699,7 @@
         "contains": "service=createRepositoryService",
         "line": 153,
         "path": "apps/server/src/connector.ts",
-        "snippet": "8c732c24"
+        "snippet": "0380b788"
       }
     ],
     "edge:Editor→Hub": [
