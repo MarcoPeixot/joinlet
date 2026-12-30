@@ -204,11 +204,59 @@ async function scenario(withGit: boolean) {
     await wait('too large', async () => (await listed()).some((line) => line.endsWith('docs/growing.md')));
     await rename(join(arch, 'docs/growing.md'), join(arch, 'docs/grown.md'));
     await kept('growing');
-    await stop(); start();
+    // Saved as vim, JetBrains or an agent do, over the new name: another file, another text, still not a deletion.
+    const resave = async (name: string, text: string) => { await writeFile(join(arch, 'docs', 'save.tmp'), text); await rename(join(arch, 'docs', 'save.tmp'), join(arch, 'docs', name)); };
+    await resave('Anotação.md', '# rewritten\n'); await resave('grown.md', 'y'.repeat(1_500_000));
+    await new Promise((done) => setTimeout(done, 3000));
+    await kept('minutes'); await kept('growing');
+    await stop(); await resave('Anotação.md', '# rewritten while off\n'); await resave('grown.md', 'z'.repeat(1_500_000)); start();
+    await new Promise((done) => setTimeout(done, 3000));
     await kept('minutes'); await kept('growing');
     assert.equal(await disk('docs/minutes.md'), null);
     await rm(join(arch, 'docs/Anotação.md')); await rm(join(arch, 'docs/grown.md'));
     await wait('settled by deleting', async () => (await storage.read('docs/minutes.md')) === null && (await storage.read('docs/growing.md')) === null);
+
+    // Renamed to an accepted name, as in the Finder: the document stays, with its text, until the file is deleted.
+    await add('ata');
+    const renamed = async (text = '# ata\n') => {
+      await wait('ata kept', async () => (await state())!.pending.includes('Kept in Joinlet, the file seems to have been renamed: docs/ata.md'));
+      await new Promise((done) => setTimeout(done, 3000));
+      assert.equal(await storage.read('docs/ata.md'), text);
+      assert.equal((await state())!.pendingWrites, 0, 'nothing queued for the old name');
+      assert.ok(slugs(await storage.read('strukt.json')).includes('ata'));
+    };
+    await rename(join(arch, 'docs/ata.md'), join(arch, 'docs/ata-2.md'));
+    await renamed();
+    await resave('ata-2.md', '# saved over\n');
+    await renamed();
+    await stop(); start();
+    await renamed();
+    await rm(join(arch, 'docs/ata-2.md'));
+    await wait('deleted by deleting the new file', async () => (await storage.read('docs/ata.md')) === null && !slugs(await storage.read('strukt.json')).includes('ata'));
+    // A sketch too, and the analysis that runs meanwhile does not write an empty one under the old name.
+    const listing = JSON.parse((await disk('strukt.json'))!);
+    listing.sketches.push({ slug: 'draw', title: 'Draw' });
+    await mkdir(join(arch, 'sketches'), { recursive: true });
+    await writeFile(join(arch, 'sketches/draw.excalidraw'), '{"type":"excalidraw","version":2,"elements":[{"id":"MARK"}],"appState":{},"files":{}}\n');
+    await writeFile(join(arch, 'strukt.json'), JSON.stringify(listing, null, 2) + '\n');
+    await wait('sketch in cloud', async () => !!(await storage.read('sketches/draw.excalidraw'))?.includes('MARK') && (await settled()));
+    await new Promise((done) => setTimeout(done, 3000));
+    await rename(join(arch, 'sketches/draw.excalidraw'), join(arch, 'sketches/draw-2.excalidraw'));
+    await wait('sketch kept', async () => (await state())!.pending.includes('Kept in Joinlet, the file seems to have been renamed: sketches/draw.excalidraw'));
+    await writeFile(join(root, 'src', 'later.ts'), 'export const later=true;\n');
+    await new Promise((done) => setTimeout(done, 8000));
+    assert.equal(await disk('sketches/draw.excalidraw'), null);
+    assert.ok((await storage.read('sketches/draw.excalidraw'))?.includes('MARK'));
+    await rm(join(arch, 'sketches/draw-2.excalidraw'));
+    await wait('sketch settled', async () => (await storage.read('sketches/draw.excalidraw')) === null);
+    // Renamed and saved over, both while off.
+    await add('notes');
+    await stop(); await rename(join(arch, 'docs/notes.md'), join(arch, 'docs/notes-2.md')); await resave('notes-2.md', '# other\n'); start();
+    await wait('notes kept', async () => (await state())!.pending.includes('Kept in Joinlet, the file seems to have been renamed: docs/notes.md'));
+    await new Promise((done) => setTimeout(done, 3000));
+    assert.equal(await storage.read('docs/notes.md'), '# notes\n');
+    await rm(join(arch, 'docs/notes-2.md'));
+    await wait('notes settled', async () => (await storage.read('docs/notes.md')) === null);
 
     // A main file the analysis cannot read stops the analysis, never the other files, also right after reconnecting.
     await chmod(join(arch, 'board.json'), 0);
@@ -220,6 +268,7 @@ async function scenario(withGit: boolean) {
     assert.ok(await storage.read('board.json'));
     await chmod(join(arch, 'board.json'), 0o644);
     await wait('recovered', settled);
+    await wait('the error leaves the screen', async () => !(await state())!.error);
 
     // The whole .arch without permission: said once, in words.
     const sofar = output.length;
