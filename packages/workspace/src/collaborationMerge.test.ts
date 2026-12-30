@@ -79,6 +79,14 @@ describe('mergeTexts', () => {
       expect(merged.split('QP')).toHaveLength(2);
     }
   });
+  it('is quick on many long lines rewritten by both', () => {
+    const text = (side: string) => Array.from({ length: 200 }, (_, i) => `${Array.from({ length: 1_000 }, (_, j) => `${side}${(i * 7 + j * 13) % 97}`).join(' ')}\n`).join('');
+    const [base, ours, theirs] = ['a', 'b', 'c'].map(text);
+    const started = performance.now();
+    const merged = mergeTexts(base!, ours!, theirs!, true);
+    expect(performance.now() - started).toBeLessThan(4_000);
+    expect(merged.length).toBeLessThanOrEqual(ours!.length + theirs!.length + 200);
+  });
   it.each([['different', (i: number) => `linha ${i}`], ['all the same', () => 'x']])('is quick on 16,000 rewritten lines that are %s', (_name, line) => {
     const base = numbered(16_000, line), typed = `${numbered(16_000, (i) => `${line(i)} novo`)}mais\n`;
     const started = performance.now();
