@@ -88,6 +88,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       db.query('INSERT OR REPLACE INTO repository_analysis_cache(key,value,created) VALUES (?,?,?)').run(key,values.seal(JSON.stringify(result),`repository-analysis:${owner}`),now());return result;
     } };
   };
+  /** Whose connector sent this, before its body is read; null for anyone else. */
+  const connectorAccount=(req: express.Request) => { try { return `account:${connector(req).owner}`; } catch { return null; } };
   const tokenFor=async(owner:number) => {
     if(!githubConfigured)throw repositoryError('github_not_configured');
     const row=db.query('SELECT value,version FROM repository_credentials WHERE owner=?').get(owner) as {value:string;version:number}|null;
@@ -323,5 +325,5 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const c=tokenConnections(owner).find(c=>`repository:${c.id}`===id);if(!c)return false;
     db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),mcp:undefined,mcpAt:undefined,mcpUsedAt:undefined}),c.id);return true;
   };
-  return {router,queue,runNext,issuePairing,agentTokens,revokeAgentToken,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  return {router,queue,runNext,issuePairing,agentTokens,revokeAgentToken,connectorAccount,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }
