@@ -214,6 +214,7 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
       }
     }
     const { snapshot, diagnostics } = deserializeDiagram(json, layoutText);
+    const missing = json === null;
     const error = diagnostics.find((d) => d.severity === 'error');
     const ignored = diagnostics.filter((d) => d.severity === 'warning');
     if (json !== null && error) {
@@ -231,10 +232,13 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
         `${diagramPath(slug)}: o Joinlet ignorou ${ignored.length} trecho(s) (linha ${w.line}: ${w.message}); eles saem do arquivo na próxima mudança do diagrama.`,
       );
     }
-    return { slug, flows, perspectives, notes, snapshot };
+    return { slug, flows, perspectives, notes, snapshot, missing };
   });
   // Merged in manifest order, so results and warnings are the same as a serial read.
-  for (const { slug, flows, perspectives, notes, snapshot } of loadedDiagrams) {
+  /** Listed in the manifest, content gone. */
+  const lost: string[] = [];
+  for (const { slug, flows, perspectives, notes, snapshot, missing } of loadedDiagrams) {
+    if (missing) lost.push(`“${manifest.diagrams.find((entry) => entry.slug === slug)!.title}” (${diagramPath(slug)})`);
     if (flows) {
       data.flows ??= {};
       data.flows[slug] = flows;
@@ -267,9 +271,11 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
     data.diagrams[slug] = { ...snapshot, model };
   }
   const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => read(docPath(slug)));
-  manifest.docs.forEach(({ slug }, index) => { data.docs[slug] = docTexts[index] ?? ''; });
+  manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) lost.push(`“${title}” (${docPath(slug)})`); });
   const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => read(sketchPath(slug)));
   manifest.sketches.forEach(({ slug }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); });
   data.board = reconcileBoard(parseBoard(await read(BOARD_PATH)), manifest);
+  // These items are listed but their content is gone: say which, instead of showing them empty in silence.
+  if (lost.length) warnings.push(`Conteúdo não encontrado, o item aparece vazio: ${lost.join(', ')}.`);
   return { data, warnings };
 }
