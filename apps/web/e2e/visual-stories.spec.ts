@@ -68,20 +68,22 @@ test('Overview minimap shows real contents and neither canvas shows attribution'
   await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
   await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
   await page.getByRole('button', { name: 'Overview', exact: true }).click();
-  const minimap = page.locator('.sk-board-minimap');
-  await expect(minimap.locator('image[data-card-thumbnail]').first()).toBeVisible();
-  const source = await minimap.locator('image[data-card-thumbnail]').first().getAttribute('href');
-  expect(decodeURIComponent(source!)).toContain('Kafka');
-  expect(decodeURIComponent(source!)).toContain('<path');
+  // The Overview is the diagram canvas, so it has the same minimap: shown once the board no longer fits the screen.
+  await page.setViewportSize({ width: 1000, height: 600 });
+  const minimap = page.locator('.sk-minimap');
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  await expect(async () => {
+    await zoomIn.click();
+    await expect(minimap.locator('image[data-diagram-preview]')).toBeVisible({ timeout: 500 });
+  }).toPass();
+  const source = await minimap.locator('image[data-diagram-preview]').getAttribute('href');
+  expect(decodeURIComponent(source!)).toContain('Example'); // the card, by its title
   await expect(page.locator('.react-flow__attribution')).toHaveCount(0);
-  const content = minimap.locator('[data-overview-content]');
-  const framing = await content.getAttribute('transform');
   const viewport = minimap.locator('.sk-minimap-viewport');
   const before = await viewport.getAttribute('x');
   await minimap.getByRole('img', { name: 'Minimap', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(viewport).not.toHaveAttribute('x', before!);
-  expect(await content.getAttribute('transform')).toBe(framing);
   await minimap.screenshot({ path: info.outputPath('overview-minimap.png') });
   await page.screenshot({ path: info.outputPath('overview-dots.png') });
 });
