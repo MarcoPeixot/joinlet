@@ -33,6 +33,39 @@ describe('opening a shared session', () => {
 describe('the remote adapter', () => {
   const session = { repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' as const };
 
+  it('repeating a write the host saved without answering is no conflict', async () => {
+    const stored = new Map<string, string>(), answers = { lost: true };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json({ text: stored.get(new URL(url, 'http://x').searchParams.get('path')!) ?? null });
+      const { path, text, expected } = JSON.parse(String(init.body)) as { path: string; text: string; expected: string | null };
+      if ((stored.get(path) ?? null) !== expected) return json({ error: 'This file changed.' }, 409);
+      stored.set(path, text);
+      if (answers.lost) throw new DOMException('deadline', 'TimeoutError');
+      return json({ ok: true });
+    });
+    const adapter = createRemoteAdapter(session);
+    await expect(adapter.write('sketches/a.excalidraw', 'um')).rejects.toThrow('deadline');
+    answers.lost = false;
+    await adapter.write('sketches/a.excalidraw', 'um dois');
+    expect(stored.get('sketches/a.excalidraw')).toBe('um dois');
+  });
+
+  it('cuts silence, not a slow download', async () => {
+    vi.useFakeTimers();
+    try {
+      let send!: ReadableStreamDefaultController<Uint8Array>;
+      vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => new Response(new ReadableStream<Uint8Array>({ start(c) { send = c; init!.signal!.addEventListener('abort', () => c.error(init!.signal!.reason)); } })));
+      const bytes = new TextEncoder(), adapter = createRemoteAdapter(session);
+      const slow = adapter.read('docs/a.md');
+      for (const part of ['{"te', 'xt":', '"a', '"}']) { await vi.advanceTimersByTimeAsync(25_000); send.enqueue(bytes.encode(part)); }
+      send.close();
+      expect(await slow).toBe('a');
+      const silent = expect(adapter.read('docs/a.md')).rejects.toThrow('No answer');
+      await vi.advanceTimersByTimeAsync(31_000);
+      await silent;
+    } finally { vi.useRealTimers(); }
+  });
+
   it('gives every request a deadline, so a dead connection does not hold the save', async () => {
     const signals: unknown[] = [];
     vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => { signals.push(init?.signal); return json({ files: [], contents: {} }); });

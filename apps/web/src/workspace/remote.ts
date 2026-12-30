@@ -79,9 +79,17 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const mergedListeners = new Set<(update: ManifestUpdate) => void>();
   async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
     // A dead connection (after sleep, a changed network) would otherwise hold the save and the re-read for minutes.
-    const signal = AbortSignal.timeout(init?.method === 'POST' || url.endsWith('&all=1') ? 90_000 : 30_000);
-    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {signal,...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
-    const data = await response.json() as Record<string, unknown>;
+    // The deadline is for silence, not for the whole exchange: a slow download renews it, a big upload gets more (10 KB/s).
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => abort.abort(new DOMException('No answer from the server.', 'TimeoutError')), ms); };
+    arm(init?.method === 'POST' ? 90_000 + String(init.body).length / 10 : url.endsWith('&all=1') ? 90_000 : 30_000);
+    let response: Response, data: Record<string, unknown>;
+    try {
+      response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {signal:abort.signal,...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
+      const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, out) { arm(30_000); out.enqueue(chunk); } }));
+      data = await new Response(body).json() as Record<string, unknown>;
+    } finally { clearTimeout(timer!); }
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
       const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
@@ -91,11 +99,26 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   }
   /** A read-only link sends no write; a `comment` link still writes comments (the host holds it to its own rule). */
   const blocked = (path: string) => session.readOnly === true && !(session.role === 'comment' && path.startsWith('comments/'));
+  /** Sent with no answer (deadline, dropped connection): the host may hold it, and then it is no one else's change. */
+  const unanswered = new Map<string, string | null>();
   const post = async (path: string, body: Record<string, unknown>) => {
-    const data = await request(path, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
-      body: JSON.stringify({ repo: session.repo, ...body }),
-    });
+    const changes = (Array.isArray(body.changes) ? body.changes : typeof body.path === 'string' ? [body] : []) as { path: string; text?: string | null; expected?: unknown }[];
+    for (const change of changes) {
+      if (!unanswered.has(change.path) || change.expected === undefined) continue;
+      const stored = (await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string | null;
+      if (stored === unanswered.get(change.path)) change.expected = stored;
+      unanswered.delete(change.path);
+    }
+    let data: Record<string, unknown>;
+    try {
+      data = await request(path, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
+        body: JSON.stringify({ repo: session.repo, ...body }),
+      });
+    } catch (error) {
+      if (!(error instanceof StorageConflict)) for (const change of changes) unanswered.set(change.path, change.text ?? null);
+      throw error;
+    }
     if (typeof data.revision === 'number') {
       revision = data.revision;
       revisionCheckedAt = Date.now();
