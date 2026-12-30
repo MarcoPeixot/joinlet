@@ -4,7 +4,7 @@ let accented: Map<string, string> | undefined;
 function variants(): Map<string, string> {
   if (accented) return accented;
   accented = new Map();
-  for (const [first, last] of [[0xc0, 0x24f], [0x1e00, 0x1eff]] as const) {
+  for (const [first, last] of [[0xc0, 0x24f], [0x370, 0x4ff], [0x1e00, 0x1fff]] as const) {
     for (let code = first; code <= last; code++) {
       const char = String.fromCharCode(code), base = char.normalize('NFD')[0]!.toLowerCase();
       if (base !== char) accented.set(base, (accented.get(base) ?? '') + char);
@@ -15,13 +15,16 @@ function variants(): Map<string, string> {
 
 const MAX_QUERY = 120;
 export function passagePattern(query: string): RegExp | null {
-  const plain = query.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().slice(0, MAX_QUERY);
+  // Kana voicing marks and Hangul jamo are part of the letter, so only these scripts lose their marks.
+  const plain = [...query.normalize('NFC').toLowerCase().trim().slice(0, MAX_QUERY)]
+    .map((char) => (/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}+$/u.test(char.normalize('NFD')) ? char.normalize('NFD')[0]! : char)).join('');
   if (plain.length < 2) return null;
   const source = plain.split(/\s+/).map((word) => [...word].map((char) => {
     const more = variants().get(char);
     const escaped = char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // A text may also carry the accent as a separate combining mark.
-    return `${more ? `[${char}${more}]` : escaped}\\p{M}*`;
+    const split = char.normalize('NFD');
+    return `${more ? `[${char}${more}]` : split === char ? escaped : `(?:${char}|${split})`}\\p{M}*`;
   }).join('')).join('\\s+');
   return new RegExp(source, 'iu');
 }
