@@ -311,13 +311,13 @@ describe('a cloud batch that meets another writer', () => {
   });
 
   it('keeps the stored text when both changed it, says so, and still saves the other files', async () => {
-    const host = cloud({ 'board.json': board(['a', 'start']) });
-    await host.adapter.read('board.json');
-    host.files['board.json'] = board(['a', 'theirs']);
-    const save = () => host.adapter.batch!([{ path: 'board.json', text: board(['a', 'mine']), expected: board(['a', 'start']) }, { path: 'sketches/s.excalidraw', text: '{}', expected: null }]);
+    const host = cloud({ 'diagrams/a.strukt.json': board(['a', 'start']) });
+    await host.adapter.read('diagrams/a.strukt.json');
+    host.files['diagrams/a.strukt.json'] = board(['a', 'theirs']);
+    const save = () => host.adapter.batch!([{ path: 'diagrams/a.strukt.json', text: board(['a', 'mine']), expected: board(['a', 'start']) }, { path: 'sketches/s.excalidraw', text: '{}', expected: null }]);
     await expect(save()).rejects.toBeInstanceOf(StorageConflict);
     await expect(save()).rejects.toBeInstanceOf(StorageConflict);
-    expect(notes(host.files['board.json']!)).toEqual({ a: 'theirs' });
+    expect(notes(host.files['diagrams/a.strukt.json']!)).toEqual({ a: 'theirs' });
     expect(host.files['sketches/s.excalidraw']).toBe('{}');
   });
 

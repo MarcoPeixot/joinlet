@@ -1185,6 +1185,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         board: reconcileBoard(next.board, final),
       };
       if (!removed.length && printManifest(final) === printManifest(s.data.manifest) && !loaded) return unchanged;
+      // Someone else wrote these: the next save must not be skipped for reading like the last one from here.
+      saver?.forget(MANIFEST_PATH);
+      added.forEach((list, index) => { for (const item of list) for (const path of itemPaths(ITEM_KINDS[index]!, item.slug)) saver?.forget(path); });
       setData(next);
       // A list write scheduled before this still names what was removed; write the merged one instead.
       if (removed.length) scheduleManifest();
