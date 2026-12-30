@@ -191,6 +191,47 @@ async function scenario(withGit: boolean) {
     await wait('all put right', async () => (await listed()).length === 0 && (await storage.read('docs/large.md'))?.includes('Small again') === true
       && (await storage.read('docs/linked.md'))?.includes('A copy') === true && (await storage.read('docs/minha-nota.md')) !== null);
 
+    // Renamed to a name that stays out, or too large and renamed: not a deletion, before and after reconnecting.
+    await add('minutes', 'growing');
+    const kept = async (slug: string) => {
+      await wait(`${slug} kept`, async () => (await state())!.pending.includes(`Kept in Joinlet, renamed to a file left out: docs/${slug}.md`));
+      await new Promise((done) => setTimeout(done, 3000));
+      assert.equal(await storage.read(`docs/${slug}.md`), `# ${slug}\n`);
+    };
+    await rename(join(arch, 'docs/minutes.md'), join(arch, 'docs/Anotação.md'));
+    await kept('minutes');
+    await writeFile(join(arch, 'docs/growing.md'), 'x'.repeat(1_500_000));
+    await wait('too large', async () => (await listed()).some((line) => line.endsWith('docs/growing.md')));
+    await rename(join(arch, 'docs/growing.md'), join(arch, 'docs/grown.md'));
+    await kept('growing');
+    await stop(); start();
+    await kept('minutes'); await kept('growing');
+    assert.equal(await disk('docs/minutes.md'), null);
+    await rm(join(arch, 'docs/Anotação.md')); await rm(join(arch, 'docs/grown.md'));
+    await wait('settled by deleting', async () => (await storage.read('docs/minutes.md')) === null && (await storage.read('docs/growing.md')) === null);
+
+    // A main file the analysis cannot read stops the analysis, never the other files, also right after reconnecting.
+    await chmod(join(arch, 'board.json'), 0);
+    await writeFile(join(arch, 'docs/past-board.md'), '# past\n');
+    await wait('arrives past board.json', async () => (await storage.read('docs/past-board.md')) !== null);
+    await stop(); await writeFile(join(arch, 'docs/past-restart.md'), '# past\n'); start();
+    await wait('arrives after reconnecting', async () => (await storage.read('docs/past-restart.md')) !== null);
+    await wait('said in words', async () => (await state())!.error === 'A file left out of .arch stopped the diagram update.');
+    assert.ok(await storage.read('board.json'));
+    await chmod(join(arch, 'board.json'), 0o644);
+    await wait('recovered', settled);
+
+    // The whole .arch without permission: said once, in words.
+    const sofar = output.length;
+    await chmod(arch, 0);
+    await wait('the folder is named', async () => (await state())!.pending.includes('Left out, no permission to read it: .arch'));
+    await new Promise((done) => setTimeout(done, 5000));
+    await chmod(arch, 0o755);
+    assert.equal(output.slice(sofar).split('Ficou de fora: .arch/ (').length - 1, 1, output.slice(sofar));
+    assert.doesNotMatch(output.slice(sofar), /EACCES/);
+    assert.ok(await storage.read('docs/past-board.md'));
+    await wait('recovered again', async () => (await settled()) && (await listed()).length === 0);
+
     // Thousands of them still fit in the status the Joinlet stores.
     await Promise.all(Array.from({ length: 3000 }, (_, index) => writeFile(join(arch, 'docs', `nota número ${index} ${'x'.repeat(150)}.md`), '# n\n')));
     await wait('the list is bounded', async () => (await listed()).includes('Left out, more files not listed here: 2900'));
@@ -198,7 +239,8 @@ async function scenario(withGit: boolean) {
     await chmod(join(arch, 'docs', '.hidden'), 0o755);
   } finally {
     await stop(); remote.drain(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done())); remote.auth.close();
-    await rm(root, { recursive: true, force: true }); await rm(config, { recursive: true, force: true });
+    // A failed step may leave a folder without permission: that must not hide the failure.
+    await rm(root, { recursive: true, force: true }).catch(() => {}); await rm(config, { recursive: true, force: true });
   }
 }
 
