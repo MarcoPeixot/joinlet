@@ -55,7 +55,8 @@ test('two guests coedit Markdown and see diagram changes', async ({ browser }) =
   ]);
   await expect(editorA).toContainText('A ');
   await expect(editorB).toContainText(' B');
-  await expect.poll(() => editorA.textContent()).toBe(await editorB.textContent());
+  // Both read on every try: one of them may still be receiving the other's keys.
+  await expect.poll(async () => (await editorA.textContent()) === (await editorB.textContent())).toBe(true);
 
   await Promise.all([
     sidebarA.getByRole('button', { name: 'Mapa', exact: true }).click(),

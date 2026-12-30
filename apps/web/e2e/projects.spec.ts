@@ -99,6 +99,8 @@ test('an empty project can configure its repository from the workspace menu', as
 
 test('migrates an unavailable remembered repository without targeting it from the browser project', async ({ page }) => {
   await page.route('**/api/git/connect', (route) => route.fulfill({ status: 400, json: { error: 'Repositório indisponível.' } }));
+  // Away from the app, so a late save of its own cannot put the catalog back after it is deleted.
+  await page.goto('/favicon.svg');
   await page.evaluate(async () => {
     localStorage.setItem('strukt:repo', '/projetos/indisponivel');
     const db = await new Promise<IDBDatabase>((resolve) => {
@@ -113,7 +115,7 @@ test('migrates an unavailable remembered repository without targeting it from th
     });
     db.close();
   });
-  await page.reload();
+  await page.goto('/app/');
   await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
   await projects(page);
   await expect(page.getByRole('button', { name: 'Abrir workspace indisponivel', exact: true })).toBeVisible();
