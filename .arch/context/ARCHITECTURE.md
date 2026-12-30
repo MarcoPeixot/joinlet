@@ -217,7 +217,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 
 ### Evidências no código
 
-- `Agents`: `apps/mcp/src/server.ts#L53` — trecho esperado: `export function createStruktServer`
+- `Agents`: `apps/mcp/src/server.ts#L51` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
@@ -242,19 +242,19 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Remote`: `apps/remote/src/accountDirectory.ts#L7` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts#L57` — trecho esperado: `Joinlet profile smoke passed:`
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
-- `Remote`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
+- `Remote`: `apps/remote/src/hostedStore.ts#L192` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
 - `Remote`: `apps/remote/src/passwordAuth.ts#L96` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
-- `Remote`: `apps/web/src/auth/AuthForm.tsx#L25` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
+- `Remote`: `apps/web/src/auth/AuthForm.tsx#L27` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
 - `Remote`: `apps/remote/src/repositoryRoutes.ts` — trecho esperado: `export function repositoryRoutes`
 - `Remote`: `apps/remote/src/auth.ts` — trecho esperado: `selectWebRepo(token:`
-- `SQLite`: `apps/remote/src/hostedStore.ts#L53` — trecho esperado: `export function createHostedStore`
+- `SQLite`: `apps/remote/src/hostedStore.ts#L56` — trecho esperado: `export function createHostedStore`
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
-- `Web`: `apps/web/src/workspace/workspace.ts#L30` — trecho esperado: `export interface WorkspaceState {`
+- `Web`: `apps/web/src/workspace/workspace.ts#L29` — trecho esperado: `export interface WorkspaceState {`
 - `Web`: `apps/web/src/settings/publicAccess.ts#L2` — trecho esperado: `export function isBrowserPreview`
 - `Web`: `apps/web/src/analytics/client.ts` — trecho esperado: `export function trackAnalytics`
 - `Web`: `apps/web/src/landing/Nav.tsx` — trecho esperado: `export function SiteNav`
@@ -280,7 +280,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/workspace/boot.ts#L246` — trecho esperado: `if (optional && query.get('account') === 'local')`
 - `Web`: `apps/web/src/workspace/boot.ts#L256` — trecho esperado: `if (optional && query.get('account') !== 'login'`
 - `Web`: `apps/remote/src/config.ts#L44` — trecho esperado: `optionalLogin: env.JOINLET_OPTIONAL_LOGIN === '1'`
-- `Web`: `apps/web/src/auth/AuthForm.tsx#L58` — trecho esperado: `allowsOptionalLogin() && \<Button`
+- `Web`: `apps/web/src/auth/AuthForm.tsx#L60` — trecho esperado: `allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
 - `Web`: `apps/web/src/canvas/scope.tsx#L26` — trecho esperado: `export interface CanvasScope`
 - `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L128` — trecho esperado: `export function DiagramCanvas`
@@ -874,17 +874,17 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L307` — trecho esperado: `const pullRequest=await target.flush()`
 - `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L283` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L34` — trecho esperado: `export function RepositoryConnection`
-- `Editor`: `apps/web/src/workspace/remote.ts#L25` — trecho esperado: `export function matchesRemoteSource`
-- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L38` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
+- `Editor`: `apps/web/src/workspace/remote.ts#L27` — trecho esperado: `export function matchesRemoteSource`
+- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L37` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L179` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L905` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L13` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
-- `Editor`: `apps/web/src/app/AppShell.tsx#L117` — trecho esperado: `function RepositoryDock()`
-- `Editor`: `apps/web/src/github/session.ts#L42` — trecho esperado: `if(catalogStore.getState().cloud)`
+- `Editor`: `apps/web/src/app/AppShell.tsx#L116` — trecho esperado: `function RepositoryDock()`
+- `Editor`: `apps/web/src/github/session.ts#L43` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
-- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L19` — trecho esperado: `export function RepositoryEnrichmentNotice`
+- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L21` — trecho esperado: `export function RepositoryEnrichmentNotice`
 - `Editor`: `apps/web/src/workspace/repositoryAnalysis.ts#L14` — trecho esperado: `export async function verifyRepositoryAnalysisContext`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L81` — trecho esperado: `test('offers source-backed enrichment`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L125` — trecho esperado: `test('rejects a delayed AI edit`
@@ -902,7 +902,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Engine`: `packages/workspace/src/repository/facts.ts#L50` — trecho esperado: `export async function extractRepositoryFacts`
 - `GitHub`: `apps/remote/src/repositorySnapshot.ts#L9` — trecho esperado: `export async function githubSnapshot(token: string, repo: string, branch: string, fetcher?: typeof fetch): Promise\<RepositoryReader & { sha: string }\> {`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L37` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
-- `Hub`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
+- `Hub`: `apps/remote/src/hostedStore.ts#L192` — trecho esperado: `const createWorkspace = db.transaction`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L120` — trecho esperado: `session.workspace;res.json({connections:`
 - `Hub`: `apps/remote/src/repositoryAuthorizationSmoke.ts#L17` — trecho esperado: `assert.equal(response.status, 503)`
 - `Importers`: `packages/workspace/src/repository/importers.ts#L36` — trecho esperado: `export async function synchronizeDiscoveredSources(texts: Map\<string,string\>, data: WorkspaceData, before: Map\<string,string|null\>) {`
@@ -1338,12 +1338,12 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 ### Evidências no código
 
 - `edge:repo_09e11a52066c67→repo_e86a0d465b5caa`: `apps/vscode/src/diagnostics.ts#L2` — trecho esperado: `'@strukt/json'`
-- `edge:repo_3b4e3efd29cd13→repo_41ba823706ed42`: `apps/web/src/ai/aiStore.ts#L3` — trecho esperado: `'@strukt/layout'`
+- `edge:repo_3b4e3efd29cd13→repo_41ba823706ed42`: `apps/web/src/ai/aiStore.ts#L4` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_3b4e3efd29cd13→repo_5c1ab4b7e80ad1`: `apps/web/src/code/importFormats.ts#L2` — trecho esperado: `'@strukt/dsl/lite'`
 - `edge:repo_3b4e3efd29cd13→repo_d4ff4b28356bed`: `apps/web/e2e/overview-persistence.spec.ts#L3` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_3b4e3efd29cd13→repo_e27f3faa9152db`: `apps/web/e2e/group-composition.spec.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_3b4e3efd29cd13→repo_e86a0d465b5caa`: `apps/web/src/code/sync.test.ts#L5` — trecho esperado: `'@strukt/json'`
-- `edge:repo_41ba823706ed42→repo_e27f3faa9152db`: `packages/layout/src/arrange.test.ts#L2` — trecho esperado: `'@strukt/core'`
+- `edge:repo_41ba823706ed42→repo_e27f3faa9152db`: `packages/layout/src/canvasFrames.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_484fb1e9cea553→repo_41ba823706ed42`: `apps/server/src/repoDiscovery.ts#L4` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_484fb1e9cea553→repo_4c5a34d0f0b789`: `apps/server/src/projectInit.ts#L4` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_484fb1e9cea553→repo_71391bfad4e6b4`: `apps/server/src/app.ts#L24` — trecho esperado: `'@strukt/git'`
@@ -1351,12 +1351,12 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:repo_484fb1e9cea553→repo_d5a16586640c40`: `apps/server/src/prompt.ts#L5` — trecho esperado: `'@strukt/ops'`
 - `edge:repo_484fb1e9cea553→repo_e27f3faa9152db`: `apps/server/src/chatEdit.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_484fb1e9cea553→repo_e86a0d465b5caa`: `apps/server/src/chatEdit.ts#L5` — trecho esperado: `'@strukt/json'`
-- `edge:repo_4c5a34d0f0b789→repo_41ba823706ed42`: `apps/mcp/src/tools.test.ts#L1` — trecho esperado: `'@strukt/layout'`
+- `edge:repo_4c5a34d0f0b789→repo_41ba823706ed42`: `apps/mcp/src/tools.test.ts#L9` — trecho esperado: `'../../../packages/layout/src/groupComposition.fixture.json'`
 - `edge:repo_4c5a34d0f0b789→repo_484fb1e9cea553`: `apps/mcp/src/main.ts#L20` — trecho esperado: `import('../../server/src/localRepositoryAi')`
 - `edge:repo_4c5a34d0f0b789→repo_71391bfad4e6b4`: `apps/mcp/src/github.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_4c5a34d0f0b789→repo_d4ff4b28356bed`: `apps/mcp/src/comments.test.ts#L2` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_4c5a34d0f0b789→repo_d5a16586640c40`: `apps/mcp/src/tools.ts#L9` — trecho esperado: `'@strukt/ops'`
-- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/tools.test.ts#L8` — trecho esperado: `'@strukt/core'`
+- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/tools.test.ts#L7` — trecho esperado: `'@strukt/core'`
 - `edge:repo_4c5a34d0f0b789→repo_e86a0d465b5caa`: `apps/mcp/src/perspectives.test.ts#L2` — trecho esperado: `'@strukt/json'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e27f3faa9152db`: `packages/dsl/src/diagramTree.test.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e86a0d465b5caa`: `packages/dsl/src/import/cloud/graph.test.ts#L2` — trecho esperado: `'@strukt/json'`
@@ -1376,7 +1376,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:repo_bde7b76204809a→repo_d5a16586640c40`: `apps/cli/src/commands/sync.ts#L3` — trecho esperado: `'@strukt/ops'`
 - `edge:repo_bde7b76204809a→repo_e27f3faa9152db`: `apps/cli/src/cloudDrift.ts#L1` — trecho esperado: `'@strukt/core'`
 - `edge:repo_bde7b76204809a→repo_e86a0d465b5caa`: `apps/cli/src/commands/check.ts#L6` — trecho esperado: `'@strukt/json'`
-- `edge:repo_d4ff4b28356bed→repo_41ba823706ed42`: `packages/workspace/src/collaboration.ts#L3` — trecho esperado: `'@strukt/layout'`
+- `edge:repo_d4ff4b28356bed→repo_41ba823706ed42`: `packages/workspace/src/repository/importers.ts#L1` — trecho esperado: `'@strukt/layout'`
 - `edge:repo_d4ff4b28356bed→repo_5c1ab4b7e80ad1`: `packages/workspace/src/diagram.ts#L4` — trecho esperado: `'@strukt/dsl/lite'`
 - `edge:repo_d4ff4b28356bed→repo_e27f3faa9152db`: `packages/workspace/src/collaboration.test.ts#L4` — trecho esperado: `'@strukt/core'`
 - `edge:repo_d4ff4b28356bed→repo_e86a0d465b5caa`: `packages/workspace/src/diagram.ts#L6` — trecho esperado: `'@strukt/json'`
@@ -1419,7 +1419,6 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_3b4e3efd29cd13`: `apps/web/src/analytics/AnalyticsConsent.tsx#L1` — trecho esperado: `import {lazy,Suspense} from 'react';`
 - `repo_3b4e3efd29cd13`: `apps/web/src/comments/CommentsHost.tsx#L6` — trecho esperado: `'react-dom'`
 - `repo_41ba823706ed42`: `packages/layout/package.json#L2` — trecho esperado: `"name": "@strukt/layout",`
-- `repo_41ba823706ed42`: `packages/layout/src/arrange.ts#L1` — trecho esperado: `import { GROUP_PADDING, defaultSize, own, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/canvasFrames.ts#L1` — trecho esperado: `import { canvasFrameModel, canvasFrames, computeRects, copyElements, unionRect, visualBox } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/composition.ts#L1` — trecho esperado: `import { cardSize, defaultSize, own } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/compositionRoutes.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
@@ -1438,6 +1437,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_41ba823706ed42`: `packages/layout/src/route.ts#L1` — trecho esperado: `import type { Rect } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/router.ts#L1` — trecho esperado: `import type { DiagramModel, EdgeEl, EdgeRoute, ID, Rect } from '@strukt/core';`
 - `repo_41ba823706ed42`: `packages/layout/src/sequence.ts#L1` — trecho esperado: `import { SEQUENCE_MESSAGE_GAP, participantSize } from '@strukt/core';`
+- `repo_41ba823706ed42`: `packages/layout/src/sketch.ts#L1` — trecho esperado: `import type { SketchShape } from '@strukt/core';`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L2` — trecho esperado: `"name": "@strukt/server",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L14` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
 - `repo_484fb1e9cea553`: `apps/server/package.json#L25` — trecho esperado: `"hono": "^4.13.26"`

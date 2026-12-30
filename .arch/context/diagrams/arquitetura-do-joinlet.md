@@ -205,7 +205,7 @@
 
 ## Evidências no código
 
-- `Agents`: `apps/mcp/src/server.ts#L53` — trecho esperado: `export function createStruktServer`
+- `Agents`: `apps/mcp/src/server.ts#L51` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
@@ -230,19 +230,19 @@
 - `Remote`: `apps/remote/src/accountDirectory.ts#L7` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts#L57` — trecho esperado: `Joinlet profile smoke passed:`
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
-- `Remote`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
+- `Remote`: `apps/remote/src/hostedStore.ts#L192` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
 - `Remote`: `apps/remote/src/passwordAuth.ts#L96` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
-- `Remote`: `apps/web/src/auth/AuthForm.tsx#L25` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
+- `Remote`: `apps/web/src/auth/AuthForm.tsx#L27` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
 - `Remote`: `apps/remote/src/repositoryRoutes.ts` — trecho esperado: `export function repositoryRoutes`
 - `Remote`: `apps/remote/src/auth.ts` — trecho esperado: `selectWebRepo(token:`
-- `SQLite`: `apps/remote/src/hostedStore.ts#L53` — trecho esperado: `export function createHostedStore`
+- `SQLite`: `apps/remote/src/hostedStore.ts#L56` — trecho esperado: `export function createHostedStore`
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
-- `Web`: `apps/web/src/workspace/workspace.ts#L30` — trecho esperado: `export interface WorkspaceState {`
+- `Web`: `apps/web/src/workspace/workspace.ts#L29` — trecho esperado: `export interface WorkspaceState {`
 - `Web`: `apps/web/src/settings/publicAccess.ts#L2` — trecho esperado: `export function isBrowserPreview`
 - `Web`: `apps/web/src/analytics/client.ts` — trecho esperado: `export function trackAnalytics`
 - `Web`: `apps/web/src/landing/Nav.tsx` — trecho esperado: `export function SiteNav`
@@ -268,7 +268,7 @@
 - `Web`: `apps/web/src/workspace/boot.ts#L246` — trecho esperado: `if (optional && query.get('account') === 'local')`
 - `Web`: `apps/web/src/workspace/boot.ts#L256` — trecho esperado: `if (optional && query.get('account') !== 'login'`
 - `Web`: `apps/remote/src/config.ts#L44` — trecho esperado: `optionalLogin: env.JOINLET_OPTIONAL_LOGIN === '1'`
-- `Web`: `apps/web/src/auth/AuthForm.tsx#L58` — trecho esperado: `allowsOptionalLogin() && \<Button`
+- `Web`: `apps/web/src/auth/AuthForm.tsx#L60` — trecho esperado: `allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
 - `Web`: `apps/web/src/canvas/scope.tsx#L26` — trecho esperado: `export interface CanvasScope`
 - `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L128` — trecho esperado: `export function DiagramCanvas`

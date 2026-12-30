@@ -1,4 +1,6 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { BadgeAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { requestGitHealth } from '../github/client';
@@ -56,7 +58,7 @@ export function AccuracyPanel() {
       else if (element) diagramStore.getState().select({ nodes: [element], edges: [] });
       closeRightPanel('accuracy');
       requestFit();
-    } catch (cause) { showToast(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { showToast(errorText(cause)); }
   };
 
   return <SidePanel label={uiText("Precisão da arquitetura")}>
@@ -85,7 +87,7 @@ export function AccuracyPanel() {
       <PanelSection title={uiText("Evidências no repositório")}>
         {!connected && <p className="text-caption text-muted">{uiText("Conectar o repositório permite verificar arquivos e linhas ligados ao desenho.")}</p>}
         {connected && health === 'loading' && <p className="text-caption text-muted">{uiText("Verificando referências…")}</p>}
-        {connected && health === 'error' && <p role="alert" className="text-caption text-danger">{error}</p>}
+        {connected && health === 'error' && <p role="alert" className="text-caption text-danger"><ErrorText text={error ?? ''} /></p>}
         {connected && health === 'ready' && evidence.length === 0 && <p className="text-caption text-muted">{uiText("Nenhuma referência quebrada.")}</p>}
         {evidence.map((item, index) => <button key={`${index}:${item.diagram}:${item.id}`} type="button" className="w-full rounded-control border border-line p-2 text-left text-caption hover:border-line-strong" onClick={() => void openItem(item.diagram, item.id)}>
           <strong>{item.diagram} › {item.id}</strong><span className="mt-1 block text-muted">{item.path || uiText("Referência sem componente")} {"·"} {item.message}</span>

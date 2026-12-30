@@ -97,7 +97,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/layout — `packages/layout`
 
-- **TypeScript** (ícone): `packages/layout/src/arrange.ts:1`, `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`
+- **TypeScript** (ícone): `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`, `packages/layout/src/eraserRouter.ts:1`
 
 ### @strukt/ops — `packages/ops`
 
@@ -178,12 +178,12 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 #### Desenvolvimento
 
-- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:5`
-- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:8`
+- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:4`
+- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:7`
 - @strukt/core — `packages/core` — `apps/mcp/src/perspectives.test.ts:1`
 - @strukt/git — `packages/git` — `apps/mcp/src/github.test.ts:3`
 - @strukt/json — `packages/json` — `apps/mcp/src/perspectives.test.ts:2`
-- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:1`
+- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:9`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:2`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:1`
 - vitest — `apps/mcp/src/comments.test.ts:3`
@@ -199,7 +199,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/agentAccessSmoke.ts:5`
-- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:5`
+- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:6`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
 - ws — `apps/remote/src/accountDeletionSmoke.ts:6`
@@ -290,11 +290,11 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @a2ui/web_core — `apps/web/src/chat/a2ui/A2uiView.tsx:2`
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
-- @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:5`
+- @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:6`
 - @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
-- @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:6`
-- @codemirror/search — `apps/web/src/panels/CodePanel.tsx:7`
+- @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:7`
+- @codemirror/search — `apps/web/src/panels/CodePanel.tsx:8`
 - @codemirror/state — `apps/web/src/docs/commentMarks.ts:1`
 - @codemirror/view — `apps/web/src/docs/commands.ts:7`
 - @excalidraw/excalidraw — `apps/web/src/sketch/applyEdit.ts:3`
@@ -304,11 +304,11 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @iconify-json/logos — `apps/web/scripts/build-logos-subset.ts:9`
 - @lezer/highlight — `apps/web/src/docs/livePreview.ts:16`
 - @noble/hashes — `apps/web/src/shims/nodeCrypto.ts:1`
-- @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:2`
-- @strukt/dsl — `packages/dsl` — `apps/web/src/actions/export.ts:40`
-- @strukt/json — `packages/json` — `apps/web/src/ai/aiStore.ts:2`
-- @strukt/layout — `packages/layout` — `apps/web/src/actions/canvasDiagrams.ts:4`
-- @strukt/workspace — `packages/workspace` — `apps/web/src/actions/library.ts:3`
+- @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:3`
+- @strukt/dsl — `packages/dsl` — `apps/web/src/actions/export.ts:41`
+- @strukt/json — `packages/json` — `apps/web/src/ai/aiStore.ts:3`
+- @strukt/layout — `packages/layout` — `apps/web/src/actions/canvasDiagrams.ts:5`
+- @strukt/workspace — `packages/workspace` — `apps/web/src/actions/library.ts:4`
 - @xyflow/react — `apps/web/src/app/AppShell.tsx:5`
 - dompurify — `apps/web/src/docs/markdown.ts:47`
 - ignore — `apps/web/src/workspace/folderReader.ts:1`
@@ -324,7 +324,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - vitest — `apps/web/src/testLocale.ts:1`
 - xml — `apps/web/scripts/build-cloud-icons.py:5`
 - yjs — `apps/web/src/app/CollaborationBridge.tsx:2`
-- zustand — `apps/web/src/actions/library.ts:5`
+- zustand — `apps/web/src/actions/library.ts:6`
 
 #### Tipos
 
@@ -334,10 +334,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/view — `apps/web/src/docs/commentBridge.ts:1`
 - @excalidraw/excalidraw — `apps/web/src/sketch/applyEdit.ts:5`
 - @iconify-json/logos — `apps/web/scripts/build-logos-subset.ts:10`
-- @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:3`
+- @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:4`
 - @strukt/dsl — `packages/dsl` — `apps/web/src/code/importFormats.ts:2`
 - @strukt/json — `packages/json` — `apps/web/src/code/sync.ts:5`
-- @strukt/layout — `packages/layout` — `apps/web/src/ai/aiStore.ts:3`
+- @strukt/layout — `packages/layout` — `apps/web/src/ai/aiStore.ts:4`
 - @strukt/workspace — `packages/workspace` — `apps/web/src/actions/commands.ts:2`
 - @xyflow/react — `apps/web/src/board/CardNode.tsx:6`
 - dompurify — `apps/web/src/docs/markdown.ts:4`
@@ -394,10 +394,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./documents.css — `apps/web/src/docs/DocView.tsx:10`
 - ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:20`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
-- ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:4`
+- ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:6`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
-- ./styles/app.css — `apps/web/src/main.tsx:7`
-- ./styles/diagram.css — `apps/web/src/main.tsx:8`
+- ./styles/app.css — `apps/web/src/main.tsx:8`
+- ./styles/diagram.css — `apps/web/src/main.tsx:9`
 - ./inspector.css — `apps/web/src/panels/Inspector.tsx:5`
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
@@ -407,6 +407,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Limitações sintáticas
 
 - apps/web/e2e/chat-experience.spec.ts: Dynamic or unresolved reference at line 65, column 33.
+- apps/web/e2e/github.spec.ts: Dynamic or unresolved reference at line 279, column 63.
+- apps/web/e2e/github.spec.ts: Dynamic or unresolved reference at line 279, column 103.
 - apps/web/e2e/visual.spec.ts: Dynamic or unresolved reference at line 145, column 38.
 - apps/web/src/ai/draft.test.ts: Invalid syntax at line 109.
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
@@ -415,8 +417,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 98.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 187.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 186.
 
 ### @strukt/core
 
@@ -506,20 +508,20 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Produção (imports estáticos)
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:1`
-- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:1`
+- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:1`
 - elkjs — `packages/layout/src/elk.ts:26`
 
 #### Tipos
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:2`
 - elkjs — `packages/layout/src/elk.ts:3`
 
 #### Desenvolvimento
 
-- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:1`
-- vitest — `packages/layout/src/arrange.test.ts:3`
+- @strukt/core — `packages/core` — `packages/layout/src/composition.test.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.test.ts:1`
+- vitest — `packages/layout/src/canvasFrames.test.ts:2`
 
 ### @strukt/ops
 
@@ -552,7 +554,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `packages/workspace/src/board.ts:1`
 - @strukt/dsl — `packages/dsl` — `packages/workspace/src/diagram.ts:3`
 - @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:2`
-- @strukt/layout — `packages/layout` — `packages/workspace/src/collaboration.ts:3`
+- @strukt/layout — `packages/layout` — `packages/workspace/src/repository/importers.ts:1`
 - #parser-assets — `packages/workspace/src/repository/syntax.ts:3`
 - fflate — `packages/workspace/src/zip.ts:2`
 - ignore — `packages/workspace/src/repository/reader.ts:1`

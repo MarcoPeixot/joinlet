@@ -219,7 +219,7 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
     const frame = requestAnimationFrame(() => {
       const internal = flow.getInternalNode(selectedId);
       if (!internal) return;
-      const bottom = flow.flowToScreenPosition({ x: internal.internals.positionAbsolute.x, y: internal.internals.positionAbsolute.y + (internal.measured.height ?? 0) }).y;
+      const bottom = flow.flowToScreenPosition({ x: internal.internals.positionAbsolute.x, y: internal.internals.positionAbsolute.y + (internal.measured.height ?? internal.height ?? 0) }).y; // not measured yet right after selecting
       const sheetTop = window.innerHeight * 0.55 - 8;
       const delta = bottom + 28 - sheetTop;
       if (delta > 0) {
