@@ -503,7 +503,13 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // loaded. Chained on `openChain` so two interleaved `open()` calls can't race and leak a
       // mirror subscription.
       const attempt = openChain.then(async () => {
-        const loaded = await loadWorkspace(adapter, await adapter.snapshot?.());
+        const stored = await adapter.snapshot?.();
+        // Never shown: the only caller that asks for this tries again later.
+        const changed = () => new Error('The workspace changed while it was being read.');
+        // Before anything is taken from the answer: an edit made while it was on the way wins.
+        if (openOptions.unless?.()) throw changed();
+        const forget = openOptions.unless ? adapter.checkpoint?.() : undefined;
+        const loaded = await loadWorkspace(adapter, stored);
         const opened = loaded?.data ?? init();
         const schema = printDiagramJsonSchema();
         const diskSchema = loaded && !isCollaborativeSource(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;
@@ -517,8 +523,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         // during `beforeSwitch`, must not let the workspace pretend it switched — the old mirror,
         // saver and every store field stay exactly as they were.
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
-        // Never shown: the only caller that asks for this tries again later.
-        if (openOptions.unless?.()) throw new Error('The workspace changed while it was being read.');
+        if (openOptions.unless?.()) { forget?.(); throw changed(); }
 
         const remembered = options.navigation?.read(adapter);
         const first = remembered?.diagram && own(opened.diagrams, remembered.diagram) ? remembered.diagram : opened.manifest.diagrams[0]?.slug ?? null;

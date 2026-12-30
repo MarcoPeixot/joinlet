@@ -67,6 +67,43 @@ test('connects through GitHub, shows the architecture at once and says why publi
   expect((await act('')).pulls[0]!.title).toContain('a arquitetura no Joinlet');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
 
+  // A second tab, left on the Overview and reloaded there, receives what changes on GitHub.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole('navigation', { name: 'Workspace' }).getByText('Overview', { exact: true }).click();
+  await other.reload();
+  const otherSidebar = other.getByRole('navigation', { name: 'Workspace' });
+  await expect(otherSidebar).toBeVisible();
+  await act('colleague/Runbook');
+  for (const tab of [sidebar, otherSidebar]) await expect(tab.getByText('Runbook', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await other.close();
+
+  // What is created while the tab is reading the workspace again is kept, and so is what GitHub brought.
+  let release = () => {}, asked = () => {};
+  const held = new Promise<void>((done) => { release = done; }), reading = new Promise<void>((done) => { asked = done; });
+  await page.route('**/api/remote/workspace?*all=1', async (route) => { asked(); await held; await route.continue(); }, { times: 1 });
+  await act('colleague/Oncall');
+  await reading;
+  await sidebar.getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Diagram name', exact: true }).fill('Refunds');
+  await page.keyboard.press('Enter');
+  release();
+  for (const name of ['Refunds', 'Oncall']) await expect(sidebar.getByText(name, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  for (const name of ['Refunds', 'Oncall', 'Runbook']) await expect(sidebar.getByText(name, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await openConnectPanel(page);
+  // Cancelling a new authorization is said even to someone who already had one.
+  answer = 'error=access_denied';
+  await page.goto(await page.evaluate(async () => {
+    const session = await (await fetch('/api/remote/session')).json() as { csrf: string; repo: string };
+    const response = await fetch('/api/repositories/github/authorize', { method: 'POST', headers: { 'x-strukt-csrf': session.csrf, 'x-joinlet-workspace': session.repo, 'content-type': 'application/json' }, body: '{}' });
+    return ((await response.json()) as { url: string }).url;
+  }));
+  await expect(panel.getByRole('alert')).toContainText('You cancelled the authorization on GitHub.');
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await expect(sidebar).toBeVisible();
+
   // With the panel closed, an archived repository is said on screen, with what to do.
   await act('archive');
   await sidebar.getByRole('button', { name: 'New diagram', exact: true }).click();
