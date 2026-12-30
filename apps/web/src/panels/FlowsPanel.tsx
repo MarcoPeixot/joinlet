@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { flowEdge, flowFrames, flowStepIssue } from '@strukt/workspace';
 import type { Flow, FlowStep } from '@strukt/workspace';
 import { ListVideo, Maximize2, Plus, Trash2 } from 'lucide-react';
@@ -91,7 +92,7 @@ export function FlowsPanel() {
       setStep(0);
       setPlaying(false);
       requestFit();
-    } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { showToast(errorText(error)); }
   };
 
   return (

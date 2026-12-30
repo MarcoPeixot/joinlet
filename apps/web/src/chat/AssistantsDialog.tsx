@@ -1,4 +1,6 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { MAX_INSTRUCTION, MAX_NAME, newAssistantId, validateAssistants } from '@strukt/workspace';
 import type { Assistant, AssistantScope } from '@strukt/workspace';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
@@ -35,7 +37,7 @@ export function AssistantsDialog({ open, saved, onClose }: { open: boolean; save
       setError(null);
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
       return false;
     }
   };
@@ -116,7 +118,7 @@ export function AssistantsDialog({ open, saved, onClose }: { open: boolean; save
                 onChange={(scope) => setDraft({ ...draft, scope })}
               />
             </FieldGroup>
-            {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+            {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
             <div className="flex justify-end gap-2">
               <Button onClick={() => { setDraft(null); setError(null); }}>{uiText("Cancelar")}</Button>
               <Button type="submit" variant="primary">{uiText("Salvar assistente")}</Button>
@@ -124,7 +126,7 @@ export function AssistantsDialog({ open, saved, onClose }: { open: boolean; save
           </form>
         ) : (
           <>
-            {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+            {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
             <div className="flex justify-end">
               <Button icon={<Plus size={14} />} onClick={() => { setError(null); setDraft(blank); }}>{uiText("Novo assistente")}</Button>
             </div>

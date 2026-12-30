@@ -1,4 +1,5 @@
 import { writeBatch } from '@strukt/workspace/repository-transaction';
+import { createItem } from './creation';
 import type { Request, Response, NextFunction } from "express";
 import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles } from "@strukt/workspace";
 import type { SealedRoom } from "@strukt/workspace/collaboration";
@@ -87,6 +88,7 @@ export function createHostedBackend(
       throw new HostedError(
         403,
         "Invalid session or CSRF token. Refresh and try again.",
+        "csrf",
       );
     if (!req.is("application/json"))
       throw new HostedError(415, "Send JSON (Content-Type: application/json).");
@@ -318,9 +320,14 @@ export function createHostedBackend(
           const changes=req.body.changes as {path:string;text:string|null;expected:string|null}[];
           if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
           if(!access.owner && changes.some(c=>isTrashPath(c.path))) throw new HostedError(403,'This file cannot be changed through sharing.');
-          await writeBatch(storage,changes); await refreshGeneratedContext(storage);
+          // Tabs loaded before this send no `create` and keep the whole-batch rule.
+          const create=req.body.create as {path?:unknown;id?:unknown}|undefined;
+          const creating=typeof create?.path==='string'&&typeof create.id==='string';
+          if(creating) await createItem(storage,changes,create.path as string,create.id as string);
+          else await writeBatch(storage,changes);
+          await refreshGeneratedContext(storage);
           for(const change of changes) changed(access.workspace,change.path);
-          return res.json({ok:true,revision:store.revision(access.workspace)});
+          return res.json({ok:true,revision:store.revision(access.workspace),...(creating?{manifest:await storage.read('strukt.json')}:{})});
         }
         if (
           typeof req.body?.path !== "string" ||
