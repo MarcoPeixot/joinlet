@@ -72,6 +72,8 @@ interface Room {
   peers: Map<CollaborationPeer, PresenceInfo & { at?: number }>;
   queue: Promise<void>;
   eviction?: ReturnType<typeof setTimeout>;
+  /** Being let go: the store is about to forget it, so nobody may join this one any more. */
+  leaving?: Promise<void>;
   /** A copy of `doc` where each update is tried first; kept in step with `doc`, rebuilt after a refused update. */
   candidate?: Y.Doc;
 }
@@ -116,16 +118,15 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
     return pending;
   };
 
-  const discard = async (name: string, room: Room): Promise<void> => {
+  const discard = (name: string, room: Room): Promise<void> => room.leaving ??= (async () => {
     await room.queue.catch(() => {});
     if (room.peers.size) return;
     await store.release?.(name);
-    if (room.peers.size) return;
     clearTimeout(room.eviction);
     rooms.delete(name);
     room.candidate?.destroy();
     room.doc.destroy();
-  };
+  })().finally(() => { room.leaving = undefined; });
 
   const evictIdle = async (): Promise<void> => {
     for (const [name, pending] of rooms) {
@@ -169,7 +170,11 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
     /** Rejects when the room cannot open; a `CollaborationRefusal` is told to the peer first (the host then closes it). */
     async join(name: string, peer: CollaborationPeer): Promise<void> {
       let room: Room;
-      try { room = await roomFor(name); }
+      try {
+        room = await roomFor(name);
+        // Releasing can wait on the network: joining meanwhile would leave the peer in a room the store forgot.
+        while (room.leaving) { await room.leaving.catch(() => {}); room = await roomFor(name); }
+      }
       catch (error) {
         if (error instanceof CollaborationRefusal) peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(error.message)));
         throw error;
@@ -254,6 +259,8 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       const results = await Promise.allSettled([...rooms].map(async ([name, pending]) => {
         const room = await pending.catch(() => null);
         if (!room) return;
+        await room.leaving?.catch(() => {});
+        if (rooms.get(name) !== pending) return;
         clearTimeout(room.eviction);
         const peers = [...room.peers.keys()];
         room.peers.clear();
