@@ -3219,6 +3219,7 @@
   "Este item foi recriado no servidor e o que estava por enviar não se encaixa mais nele.": "This item was recreated on the server and what was waiting to be sent no longer fits it.",
   "O servidor não aceitou o que foi escrito em \"{0}\". O texto está abaixo, para copiar.": "The server did not accept what was written in \"{0}\". The text is below for you to copy.",
   "Texto não aceito": "Text not accepted",
+  "Copie o texto antes de abrir um link novo: ele só aparece neste acesso.": "Copy the text before opening a new link: it only shows with this access.",
   "Copiar o texto": "Copy the text",
   "Sua sessão terminou. Entre de novo para continuar.": "Your session has ended. Sign in again to continue.",
   "A conta em uso neste navegador não tem acesso a este workspace.": "The account in use in this browser does not have access to this workspace.",

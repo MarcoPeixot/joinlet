@@ -38,9 +38,10 @@ export function codeShouldFloat(viewport: number, code: number, dock: number): b
 }
 
 
-/** Shared desktop dock width; the extra eight pixels match the workbench gutters. */
+/** Shared desktop dock width; reserves the workbench gutters (8 px) and the closed sidebar's rail (40 px). */
 export function dockMaxWidth(viewport: number): number {
-  return Math.max(320, Math.min(640, viewport - CANVAS_MIN - 8));
+  // 328: the 320 px panel plus its own gutters.
+  return Math.max(328, Math.min(640, viewport - CANVAS_MIN - 48));
 }
 export function dockPanelWidth(viewport: number, preferred: number): number {
   return Math.min(preferred, dockMaxWidth(viewport));
