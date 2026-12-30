@@ -20,7 +20,7 @@ type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch
 /** The first architecture has been written; later syncs and AI refinement may still be pending. */
 const settled=(c:Connection)=>!!c.persistedRevision&&['ready','paused','review'].includes(c.phase);
 // "Paused" with a written architecture only means the optional AI pass has not run: the diagram exists.
-const phaseLabel=(c:Connection)=>c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
+const phaseLabel=(c:Connection)=>c.problem==='no_code'?'Sem código para ler: pasta vazia ou ignorada pelo Git':c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
 export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const [connections,setConnections]=useState<Connection[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[path,setPath]=useState(''),[pair,setPair]=useState<string|null>(null),[repos,setRepos]=useState<{name:string;branch:string}[]>([]),[repo,setRepo]=useState(''),[branch,setBranch]=useState(''),[branches,setBranches]=useState<string[]>([]);
   const [analyzing,setAnalyzing]=useState(false),[imported,setImported]=useState<number|null>(null);

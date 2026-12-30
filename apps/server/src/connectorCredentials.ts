@@ -6,7 +6,7 @@ import { digest } from '@strukt/workspace/repository-reader';
 
 export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string;workspaceName?:string }
 /** What `joinlet status` reads: written by the running connector, holds no secrets. */
-export interface ConnectorStatus { seenAt:number;syncedAt?:number;phase?:string;pending?:string[];proposals?:number;error?:string }
+export interface ConnectorStatus { seenAt:number;syncedAt?:number;phase?:string;pending?:string[];proposals?:number;error?:string;pid?:number }
 const connectorsDirectory=()=>join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'connectors');
 const paths=(origin:string)=>{
   const directory=connectorsDirectory();

@@ -600,7 +600,10 @@ async function importOnce(handle: DirHandleLike): Promise<number> {
   // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
-  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() });
+  const gitConfig = await handle.getDirectoryHandle('.git').then((git) => git.getFileHandle('config')).then(async (file) => (await file.getFile()).text(), () => '');
+  const { originUrl, remoteIdentity } = await import('@strukt/workspace/repository-remote');
+  const remote = await remoteIdentity(originUrl(gitConfig) ?? '');
+  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale(), remote });
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
   await workspace.flush();
@@ -621,7 +624,7 @@ async function importOnce(handle: DirHandleLike): Promise<number> {
 async function drawProject(handle: DirHandleLike, target: StorageAdapter): Promise<boolean | null> {
   if (typeof Worker === 'undefined') return null;
   showToast(uiText('Lendo e analisando a pasta…'));
-  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale() });
+  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale(), remote: null });
   if (!reply.files) return null;
   const drawn = createMemoryAdapter(Object.fromEntries(reply.changes.flatMap(({ path, text }) => (text === null ? [] : [[path, text]]))), uiText('Prévia (nada gravado)'));
   const previous = { adapter, folder };

@@ -18,7 +18,7 @@ const page = (text: string) => `<!doctype html><meta charset="utf-8"><title>Join
  */
 export async function authorizeInBrowser(
   origin: string,
-  folder: { name: string; locale: string },
+  folder: { name: string; locale: string; remote?: string | null },
   io: { out(text: string): void },
   open: (url: string) => void = openInBrowser,
   timeoutMs = 600_000,
@@ -39,6 +39,7 @@ export async function authorizeInBrowser(
   const query = new URLSearchParams({
     port: String(port), state, challenge: createHash('sha256').update(verifier).digest('hex'),
     name: folder.name.slice(0, 120), locale: folder.locale,
+    ...(folder.remote ? { remote: folder.remote } : {}),
   });
   const url = `${origin}/connect?${query}`;
   io.out(`Autorize este computador no navegador:\n${url}`);

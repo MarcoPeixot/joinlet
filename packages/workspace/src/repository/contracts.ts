@@ -34,6 +34,9 @@ export function repositoryLocale(value: unknown): RepositoryLocale { return type
 export type RepositoryView = 'auto' | 'modules' | 'dependencies';
 export interface RepositoryConfig { version: 1; locale?: RepositoryLocale; view?: RepositoryView; diagram: string; include: string[]; exclude: string[]; ai: boolean; maxFiles: number; maxBytes: number; maxAiCalls: number }
 export interface RepositoryStatus {
+  /** Why nothing is being synchronized or drawn, for the person to act on. */
+  problem?: 'folder_missing' | 'no_code' | null;
+ 
   id: string; phase: RepositoryPhase; completed: number; total: number;
   analyzedRevision: string | null; persistedRevision: string | null;
   coverage: 'none' | 'partial'; pending: string[]; proposals: RepositoryProposal[];

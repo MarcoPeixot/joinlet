@@ -59,6 +59,15 @@ describe('runSync', () => {
     expect(await runSync(argsOf('sync', '--check', '--dir', root), fakeIo())).toBe(0);
   });
 
+  it('refuses a file instead of a folder, explains, and writes nothing', async () => {
+    const root = await repo();
+    const before = await snapshot(root);
+    const io = fakeIo();
+    expect(await runSync(argsOf('sync', '--dir', join(root, 'infra', 'main.tf')), io)).toBe(2);
+    expect(io.errText).toMatch(/não é uma pasta|is not a folder/);
+    expect(await snapshot(root)).toEqual(before);
+  });
+
   it('fails with the problems of an invalid sources file', async () => {
     const root = await repo({}, JSON.stringify({ version: 1, sources: [{ id: 'x', kind: 'terraform', include: ['../fora/*.tf'], diagram: '../x' }] }));
     const io = fakeIo();

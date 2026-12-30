@@ -7,7 +7,7 @@ import type { DirHandleLike } from './folder';
 import { folderReader } from './folderReader';
 
 /** `current`: what the open workspace holds. `seed`: the folder's own `.arch`, to start from instead. */
-export interface AnalyzeRequest { folder: DirHandleLike; current: Record<string, string>; seed: Record<string, string> | null; name: string; locale: RepositoryLocale }
+export interface AnalyzeRequest { folder: DirHandleLike; current: Record<string, string>; seed: Record<string, string> | null; name: string; locale: RepositoryLocale; remote: string | null }
 export type AnalyzeReply = { changes: FileMutation[]; files: number; unreadable: string[] } | { error: string; name: string };
 
 self.onmessage = async ({ data }: MessageEvent<AnalyzeRequest>) => {
@@ -16,6 +16,9 @@ self.onmessage = async ({ data }: MessageEvent<AnalyzeRequest>) => {
     const storage = createMemoryAdapter(data.seed ?? data.current);
     const reader = folderReader(data.folder);
     const result = await new RepositoryEngine(reader, storage).run({ name: data.name, locale: data.locale });
+    // Which repository drew this workspace: `joinlet connect` in a clone of it later offers this same workspace.
+    const config = await storage.read('repository.json');
+    if (config) await storage.write('repository.json', JSON.stringify({ ...JSON.parse(config), folder: data.folder.name, ...(data.remote ? { remote: data.remote } : {}) }, null, 2) + '\n');
     const changes: FileMutation[] = [];
     for (const path of await storage.list()) {
       const text = await storage.read(path);

@@ -109,6 +109,8 @@ async function populate(id: number, tag: 'a' | 'b') {
   remote.repositories.queue.enqueue(connection); remote.repositories.queue.command(connection, { type: 'sync' });
   needles.push(connection, second);
   db.query('INSERT INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(connection, `baseline-${tag}.json`, '{}');
+  db.query('INSERT INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run(connection, `conflict-${tag}.json`, '{}');
+  db.query('INSERT INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run(connection, `discarded-${tag}.json`, '{}', '{}', 1);
   db.query('INSERT INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(`reply-${tag}`, connection, values.seal('{}', `repository-reply:${connection}`), time);
   db.query('INSERT INTO repository_credentials(owner,value,version) VALUES (?,?,?)').run(id, values.seal('{"token":"synthetic"}', `repository-github:${id}`), 0);
   db.query('INSERT INTO repository_oauth(state,owner,session,expires,workspace) VALUES (?,?,?,?,?)').run(`oauth-${tag}`, id, tokenHash(session.token), time + 600_000, first);
