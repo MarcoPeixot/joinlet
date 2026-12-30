@@ -169,7 +169,7 @@ export function createCollaborationStore(options: {
       // from the doc as it is (an older copy would type again what a half-recorded save had already written).
       Y.applyUpdate(source, (item.kind === 'diagram' && entry.base) || Y.encodeStateAsUpdate(entry.doc));
       const before = Y.encodeStateVector(source);
-      importCollaborationFiles(source, item, entry.baseline, disk, entry.attempted && entry.attempted.files !== entry.baseline ? 'behind' : 'live');
+      importCollaborationFiles(source, item, entry.baseline, disk, !!entry.attempted && entry.attempted.files !== entry.baseline);
       const delta = Y.encodeStateAsUpdate(source, before);
       // Stored, then applied, then the baseline moves: a later failure must not merge the same outside write again.
       await persist(name, delta);
@@ -308,7 +308,7 @@ export function createCollaborationStore(options: {
           const vector = Y.encodeStateVector(doc);
           const path = docPath(item.slug);
           // A file the room wrote and did not record changes nothing: the database is ahead of it.
-          if (!(item.kind === 'doc' && writtenByRoom(saved!.updates, baseline[path] ?? '', disk[path] ?? ''))) importCollaborationFiles(doc, item, baseline, disk, 'reopened');
+          if (!(item.kind === 'doc' && writtenByRoom(saved!.updates, baseline[path] ?? '', disk[path] ?? ''))) importCollaborationFiles(doc, item, baseline, disk, true);
           const delta = Y.encodeStateAsUpdate(doc, vector);
           await options.persistence.append(name, delta);
         }
