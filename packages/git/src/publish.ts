@@ -268,7 +268,7 @@ async function publishLocked(options: PublishOptions, gitDir: string, index: str
     const changed = async (to: string) => (await git(['diff', '--name-only', '--no-renames', forkPoint, to, '--', ...paths])).out.split('\n').filter(Boolean);
     const here = new Set(await changed(built.tree!));
     const behind = (await changed(upstream)).filter((file) => !here.has(file));
-    const older = behind.join(', ');
+    const older = behind.slice(0, 5).join(', ') + (behind.length > 5 ? ` (+${behind.length - 5})` : '');
     if (!here.size) return behind.length
       ? fail(`Nada para publicar: sua pasta está mais antiga que a "${base}" (${older}). O Pull traz de volta a versão juntada desses arquivos; se você quer a anterior, volte-os de novo depois do Pull e publique.`)
       : nothing();
