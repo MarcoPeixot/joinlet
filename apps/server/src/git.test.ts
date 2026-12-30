@@ -340,28 +340,88 @@ describe('gitPublish and gitPrStatus', { timeout: 30_000 }, () => {
     const read = (file: string) => readFile(join(repo.dir, '.arch/docs', file), 'utf8');
     return { repo, read };
   };
+  const status = (repo: ReturnType<typeof publishRepo>) => repo.git('status', '--porcelain').split('\n').map((line) => line.trim()).filter(Boolean).sort();
+  const pull = (runner: CommandRunner, dir: string) => updateGitWorktree(runner, dir, 'pull', 'main');
 
-  it('pulls keeping what was taken back and what was changed again since the merged PR', async () => {
+  it('pulls with a file taken back and another changed again since the merged PR, keeping the change', async () => {
     const { repo, read } = await takenBack();
-    repo.write('local.txt', 'meu');
-    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
-    expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['# A\n', 'mudado de novo\n']);
+    repo.write('.arch/docs/solto.md', 'meu\n');
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    // Equal to HEAD is not a change of the person: it takes what comes.
+    expect([await read('apagar.md'), await read('antigo.md'), await read('solto.md')]).toEqual(['publicado\n', 'mudado de novo\n', 'meu\n']);
     expect(repo.git('log', '-1', '--format=%s')).toBe('docs(arch): Nota');
-    expect(repo.git('status', '--porcelain').split('\n').map((line) => line.trim()).sort()).toEqual(['?? local.txt', 'M .arch/docs/antigo.md', 'M .arch/docs/apagar.md'].sort());
+    expect(status(repo)).toEqual(['?? .arch/docs/solto.md', 'M .arch/docs/antigo.md']);
   });
 
-  it('does not delete a file written while the pull was on its way, and puts everything back', async () => {
-    const { repo, read } = await takenBack();
-    let hashed = 0;
-    const runner: CommandRunner = async (command, args, options) => {
-      const result = await repo.runner(command, args, options);
-      // The second read of this file is the pull looking at its copy, just before removing the original.
-      if (args[0] === 'hash-object' && args[2]!.endsWith('antigo.md') && ++hashed === 2) repo.write('.arch/docs/antigo.md', 'de fora\n');
-      return result;
+  it('never turns a revert a colleague made into a change of the person', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'v1\n');
+    await publishAndMerge();
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    const other = join(repo.home, 'colega');
+    repo.sh(repo.home, 'clone', '-q', repo.origin, other);
+    const colleague = async (text: string) => {
+      await writeFile(join(other, '.arch/docs/apagar.md'), text);
+      repo.sh(other, '-c', 'user.name=Colega', '-c', 'user.email=colega@example.test', 'commit', '-qam', text.trim());
+      repo.sh(other, 'push', '-q', 'origin', 'main');
     };
-    expect(await updateGitWorktree(runner, repo.dir, 'pull', 'main')).toMatchObject({ ok: false, error: expect.stringContaining('mudou durante') });
-    expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['# A\n', 'de fora\n']);
-    expect(repo.git('log', '-1', '--format=%s')).not.toBe('docs(arch): Nota');
+    await colleague('v2\n');
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    await colleague('v1\n');
+    repo.write('.arch/docs/rascunho.md', 'x\n');
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    expect(await readFile(join(repo.dir, '.arch/docs/apagar.md'), 'utf8')).toBe('v1\n');
+    expect(status(repo)).toEqual(['?? .arch/docs/rascunho.md']);
+  });
+
+  it('leaves everything as it was when the pull fails halfway', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'publicado\n');
+    repo.write('.arch/docs/antigo.md', 'publicado\n');
+    await publishAndMerge();
+    const before = status(repo);
+    let told = 0;
+    const runner: CommandRunner = async (command, args, options) => (args[0] === 'update-index' && ++told === 2 ? { code: 1, stdout: '', stderr: 'disco cheio' } : repo.runner(command, args, options));
+    expect(await pull(runner, repo.dir)).toMatchObject({ ok: false });
+    expect(status(repo)).toEqual(before);
+    expect(await readFile(join(repo.dir, '.arch/docs/apagar.md'), 'utf8')).toBe('publicado\n');
+  });
+
+  it('loses nothing when the process dies in the middle of a pull, and the next one finishes it', async () => {
+    const { repo, read } = await takenBack();
+    let dying!: () => void;
+    const died = new Promise<void>((resolve) => { dying = resolve; });
+    const runner: CommandRunner = (command, args, options) => (args.includes('merge') ? (dying(), new Promise(() => {})) : repo.runner(command, args, options));
+    void pull(runner, repo.dir);
+    await died;
+    expect(await read('antigo.md')).toBe('mudado de novo\n');
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['publicado\n', 'mudado de novo\n']);
+  });
+
+  it('compares a file under the attributes of its own path', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.gitattributes', '.arch/** text eol=lf\n');
+    repo.git('add', '.gitattributes');
+    repo.git('commit', '-qm', 'atributos');
+    repo.git('push', '-q', 'origin', 'main');
+    repo.write('.arch/docs/apagar.md', 'publicado\r\n');
+    await publishAndMerge();
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    expect(repo.git('status', '--porcelain')).toBe('');
+  });
+
+  it('refuses, touching nothing, when both sides changed the same file', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'publicado\n');
+    await publishAndMerge();
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', repo.sh(repo.origin, '-c', 'user.name=Colega', '-c', 'user.email=colega@example.test', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'nada'));
+    repo.write('.arch/docs/apagar.md', 'outra coisa\n');
+    repo.git('add', '.arch/docs/apagar.md');
+    repo.write('.arch/docs/apagar.md', 'mais uma\n');
+    const before = status(repo);
+    expect(await pull(repo.runner, repo.dir)).toMatchObject({ ok: false, error: expect.stringContaining('mudanças locais') });
+    expect(status(repo)).toEqual(before);
   });
 
   it('reports the PR status', async () => {

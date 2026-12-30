@@ -1429,16 +1429,16 @@
           "snippet": "55b590d7"
         },
         {
-          "contains": "import { access, constants, cp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';",
+          "contains": "import { access, constants, cp, mkdir, readFile, readdir, rm, symlink, writeFile, realpath } from 'node:fs/promises';",
           "line": 1,
           "path": "packages/git/src/publish.ts",
-          "snippet": "39ea1b8b"
+          "snippet": "a4353bcc"
         },
         {
           "contains": "'node:path'",
           "line": 2,
           "path": "packages/git/src/publish.ts",
-          "snippet": "529693f7"
+          "snippet": "6a0a19a0"
         },
         {
           "contains": "import { execFile } from 'node:child_process';",
