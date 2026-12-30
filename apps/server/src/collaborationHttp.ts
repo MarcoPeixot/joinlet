@@ -1,6 +1,6 @@
 import { serializeWorkspaceWrite } from './workspaceWrite';
 import { refreshGeneratedContext } from '@strukt/workspace/context-storage';
-import { isTrashPath, SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
+import { isTrashPath, trashedName, SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
 import { createHash, createHmac, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
@@ -357,6 +357,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       if (!options.invites.isLive(invite.id)) return response({ error: INVITE_ENDED, code: 'invite_ended' }, 401);
       const current = await storage.read(path);
       if (current !== body.expected) return response({ error: 'Arquivo alterado fora da sessão.' }, 409);
+      if (body.remove !== true && invite.id !== options.ownerInvite?.() && await trashedName(storage, path)) return response({ error: 'Este nome já está em uso.' }, 409);
       if (body.remove === true) await storage.remove(path);
       else {
         const problem = await rule.check(body.text as string, storage);
@@ -472,6 +473,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       // The trash is the owner's: a guest neither lists nor reads it.
       const owner = invite.id === options.ownerInvite?.();
       try {
+        if (path && !owner && await trashedName(options.adapter(), path)) return response({ error: 'Este nome já está em uso.' }, 409);
         if (path) return response({ text: isTrashPath(path) && !owner ? null : await options.adapter().read(path) });
         if (url.searchParams.has('trash')) return response({ files: owner ? await options.adapter().trashFiles!() : [] });
         return response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) });
