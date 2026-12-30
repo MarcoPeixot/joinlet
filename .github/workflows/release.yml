@@ -135,7 +135,7 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-  # Never a dependency of production: a failed package build must not delay the site.
+  # Production waits for this: the site offers the install command, so it never goes out without the packages.
   connector:
     name: Release connector
     needs: gate
@@ -154,6 +154,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the joinlet packages the installer downloads
         run: bun run build && bun scripts/build-connector.ts --all
+      - name: Check the four packages
+        run: |
+          set -euo pipefail
+          cd dist/connectors
+          for name in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            sha256sum -c "joinlet-$name.tar.gz.sha256"
+            tar -tzf "joinlet-$name.tar.gz" | grep -x "bun-$name/joinlet" >/dev/null
+          done
+          ./bun-linux-x64/joinlet --help >/dev/null
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: connectors
@@ -163,8 +172,8 @@ jobs:
 
   production:
     name: Release production
-    needs: [gate, image]
-    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
+    needs: [gate, image, connector]
+    if: always() && needs.gate.result == 'success' && needs.connector.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     environment:
@@ -238,7 +247,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: needs.connector.result == 'success'
         with:
           name: connectors
           path: ${{ runner.temp }}/connectors
