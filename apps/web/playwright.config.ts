@@ -27,7 +27,9 @@ export default defineConfig({
   // A forgotten `test.only` would run one test in one shard and skip all the others, green.
   forbidOnly: !!process.env.CI,
   reporter: 'list',
-  use: { baseURL: `http://localhost:${port}`, storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'joinlet:locale', value: 'pt-BR' }, { name: 'joinlet:panels-button', value: 'on' }] }] } },
+  use: { baseURL: `http://localhost:${port}`, storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'joinlet:locale', value: 'pt-BR' }, { name: 'joinlet:panels-button', value: 'on' }] }] },
+    // Tracing every test made CI about 50% slower: only a re-run, looking for why a part failed, records it.
+    trace: Number(process.env.GITHUB_RUN_ATTEMPT) > 1 ? 'retain-on-failure' : 'off' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1680, height: 900 } } }],
   webServer: {
     command: `bun run dev --port ${port} --strictPort`,
