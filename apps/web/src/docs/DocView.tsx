@@ -25,6 +25,8 @@ import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
 import { editorTheme } from '../ui/editorTheme';
 import { showToast, uiStore, useUi } from '../ui/uiStore';
 import { findPassage } from './find';
+import { remoteChanges } from './remoteChanges';
+import type { YTextEvent } from 'yjs';
 import { applyFormat } from './format';
 import { livePreviewWithReferences, markdownHighlight } from './livePreview';
 import { commentMarks } from './commentMarks';
@@ -204,13 +206,11 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       if (!shared || !ytext) return;
       const old = ytext.toString();
       if (old === next) return;
-      let prefix = 0;
-      while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
-      let suffix = 0;
-      while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
       shared.doc.transact(() => {
-        ytext.delete(prefix, old.length - prefix - suffix);
-        ytext.insert(prefix, next.slice(prefix, next.length - suffix));
+        for (const change of textChanges(old, next).reverse()) {
+          ytext.delete(change.from, change.to - change.from);
+          if (change.insert) ytext.insert(change.from, change.insert);
+        }
       }, origin);
     };
     const start = () => {
@@ -300,16 +300,14 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         });
       });
     };
-    const onYText = (_event: unknown, transaction: { origin: unknown }) => {
+    const onYText = (event: YTextEvent, transaction: { origin: unknown }) => {
       if (!view || transaction.origin === view) return;
       const old = view.state.doc.toString();
       const next = ytext!.toString();
-      let prefix = 0;
-      while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
-      let suffix = 0;
-      while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
+      const changes = view.state.changes(remoteChanges(old, next, event.delta));
       applying = true;
-      try { view.dispatch({ changes: { from: prefix, to: old.length - suffix, insert: next.slice(prefix, next.length - suffix) }, annotations: Transaction.addToHistory.of(false) }); }
+      // The snapshot keeps the same lines on screen when text arrives above them.
+      try { view.dispatch({ changes, effects: view.scrollSnapshot().map(changes), annotations: Transaction.addToHistory.of(false) }); }
       finally { applying = false; }
       workspace.applyCollaborativeDoc(slug, next);
     };
