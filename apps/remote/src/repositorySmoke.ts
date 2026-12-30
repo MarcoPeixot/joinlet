@@ -34,7 +34,8 @@ try{
   assert.equal((await request('/api/remote/workspace',{repo:workspace,path:'docs/repository-architecture.md',text:'# Edited in cloud\n',expected:prior})).status,200);
   const commands=await(await request('/api/repository-connector/poll',{},session,claim.token)).json() as {commands:{id:string;type:string;changes:{path:string;text:string}[]}[]};
   assert.equal(commands.commands.at(-1)!.type,'apply');assert.equal(commands.commands.at(-1)!.changes[0]!.text,'# Edited in cloud\n');
-  const stale=await request('/api/repository-connector/update',{status:result.status,files:{'docs/repository-architecture.md':'# Stale local edit\n'}},session,claim.token);assert.notEqual(stale.status,200);assert.equal(await storage.read('docs/repository-architecture.md'),'# Edited in cloud\n');
+  const stale=await request('/api/repository-connector/update',{status:result.status,files:{'docs/repository-architecture.md':'# Stale local edit\n'}},session,claim.token);assert.equal(stale.status,200);assert.equal(await storage.read('docs/repository-architecture.md'),'# Edited in cloud\n');
+  assert.deepEqual((await(await request(`/api/repositories/${claim.id}`)).json() as {conflicts:string[]}).conflicts,['docs/repository-architecture.md']);
   await request(`/api/repositories/${claim.id}/disconnect`,{});
   assert.notEqual((await request('/api/repository-connector/poll',{},session,claim.token)).status,200);
   console.log('Joinlet repository smoke passed: pairing, isolation, initialization, cloud outbox, conflicts and revocation.');
