@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+import { portugueseContext } from './support/collabHost';
 import { startShareStack } from './support/shareStack';
 import type { ShareStack, StackInvite, StackStatus } from './support/shareStack';
 
@@ -22,7 +23,7 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Workspace'
 const editor = (page: Page) => page.getByLabel('Editor do documento').locator('.cm-content');
 
 async function guest(browser: Browser, link: string) {
-  const context = await browser.newContext();
+  const context = await portugueseContext(browser);
   const page = await context.newPage();
   await page.goto(link);
   await expect(sidebar(page)).toBeVisible();
@@ -31,6 +32,9 @@ async function guest(browser: Browser, link: string) {
 
 async function openNotes(page: Page) {
   await sidebar(page).getByRole('button', { name: 'Notas' }).click();
+  // A view-only guest opens a document in its visual form; the text is one click away.
+  const mode = page.getByRole('group', { name: 'Modo do documento' });
+  if (await mode.getByRole('button', { name: 'Visual' }).getAttribute('aria-pressed') === 'true') await mode.getByRole('button', { name: 'Texto' }).click();
   await expect(editor(page)).toContainText('Olá');
 }
 

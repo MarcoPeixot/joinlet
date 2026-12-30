@@ -68,7 +68,8 @@ for (const width of [1680, 1024, 768, 390, 320]) {
     await expect(actions.getByRole('button', { name: 'Comandos (⌘K)', exact: true })).toHaveCount(0);
     await expect(actions.getByRole('button', { name: 'Mostrar/ocultar código', exact: true })).toHaveCount(0);
     await expect(palette.getByRole('button', { name: 'Mostrar/ocultar código', exact: true })).toBeAttached();
-    expect((await actions.innerText()).trim()).toBe('');
+    // Icons only: the one glyph is the Help button's "?".
+    expect((await actions.innerText()).trim()).toBe('?');
     await actions.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
     const main = page.getByRole('main');
     const chat = page.getByRole('complementary', { name: 'Chat com a IA', exact: true });
