@@ -79,7 +79,9 @@ export class RepositoryEngine {
     config.locale ??= options.locale ?? 'en';
     const analyzer = config.ai ? this.analyzer : undefined;
     const loaded = await loadWorkspace(createMemoryAdapter(Object.fromEntries([...beforeFiles].filter((e): e is [string,string] => e[1] !== null))));
-    if (loaded?.warnings.length) throw Error(`Architecture needs repair: ${loaded.warnings.join('; ')}`);
+    // A listed item with no file waits, named in `pending`: it is not invented, and the rest of the repository goes on.
+    const missing = loaded?.missing ?? [];
+    if (loaded && loaded.warnings.length > (missing.length ? 1 : 0)) throw Error(`Architecture needs repair: ${loaded.warnings.join('; ')}`);
     if (!loaded && beforeFiles.size) throw Error('The existing .arch directory has no valid manifest. Its files were preserved.');
     let data = loaded?.data ?? newWorkspace(options.name ?? 'Repository');
     const portuguese = config.locale === 'pt-BR';
@@ -249,6 +251,11 @@ export class RepositoryEngine {
     state.knowledge={documents:projected.documents,connections:connected.connections,folders};
     status.knowledge={documents:Object.keys(projected.documents).filter(path=>texts.has(path)).length,connections:Object.values(connected.connections).filter(edge=>data.board.connections.some(c=>(c.from===edge.from&&c.to===edge.to)||(c.to===edge.from&&c.from===edge.to))).length};
     const files: Record<string, string> = { ...imported.files, ...workspaceFiles(data), [REPOSITORY_CONFIG]: stableStringify(config), [REPOSITORY_STATE]: stableStringify(state), ...contextFiles(data) };
+    for (const path of missing) {
+      delete files[path];
+      if (path.endsWith('.strukt.json')) delete files[path.replace(/\.strukt\.json$/, '.layout.json')];
+      status.pending.push(`Listed item without content: ${path}`);
+    }
     const changed = Object.keys(files).filter(path => files[path] !== (beforeFiles.get(path) ?? null)).sort();
     status.phase = 'sync'; emit();
     // Re-list stat metadata before applying: code changed during a network/AI await invalidates the result.

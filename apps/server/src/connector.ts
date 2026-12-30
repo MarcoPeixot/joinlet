@@ -12,7 +12,7 @@ import { createFsAdapter } from '@strukt/workspace/fs';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
-import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, readConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
+import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, readConnectorStatus, loadSentMemory, saveSentMemory, type ConnectorCredentials, type ConnectorStatus, type SentMemory } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
 import { command } from '@strukt/workspace/repository-reader';
 import { remoteIdentity } from '@strukt/workspace/repository-remote';
@@ -69,6 +69,27 @@ export async function openEditor(options: { dir?: string; io: Io }) {
 
 const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 
+/** The commit and how many times HEAD has moved: a folder that left and came back to a commit did not stand still. */
+const gitPosition=async(dir:string):Promise<{head:string|null;moves:number}>=>{
+  const head=await command('git',['rev-parse','HEAD'],dir);
+  if(head.code)return {head:null,moves:0};
+  return {head:head.stdout.trim(),moves:Number((await command('git',['rev-list','--walk-reflogs','--count','HEAD'],dir)).stdout)||0};
+};
+/**
+ * The files sent before that the person deleted while the connector was off. With HEAD untouched (or without Git)
+ * whatever is missing was deleted; on the same or a newer commit after moving, what the new commits or the working tree deleted. An older
+ * commit or another branch deletes nothing: those files were never there.
+ */
+async function deletedWhileOff(dir:string,memory:SentMemory,{head,moves}:{head:string|null;moves:number}):Promise<string[]> {
+  const gone=memory.paths.filter(path=>!existsSync(join(dir,'.arch',path)));
+  if(!gone.length||(head===memory.head&&moves===memory.moves))return gone;
+  const git=(...args:string[])=>command('git',['-c','core.quotepath=false',...args],dir);
+  if(!head||!memory.head||(await git('merge-base','--is-ancestor',memory.head,head)).code)return [];
+  const list=['--no-renames','--diff-filter=D','--name-only','--relative'];
+  const removed=new Set([await git('log',...list,'--format=',`${memory.head}..${head}`,'--','.arch'),await git('diff',...list,head,'--','.arch')].flatMap(result=>result.stdout.split('\n')));
+  return gone.filter(path=>removed.has('.arch/'+path));
+}
+
 /** Keeps `directory` and one Cloud workspace in sync while the process runs (`joinlet connect`). */
 export async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
   const origin=new URL(cloud);
@@ -116,6 +137,16 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const report=(patch:Partial<ConnectorStatus>)=>{reporting=reporting.then(()=>{state={...state,...patch};return saveConnectorStatus(origin.origin,credentials.id,state);}).catch(()=>{});return reporting;};
   const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
   let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
+  /** Loaded when a folder is selected and used by its first complete upload. */
+  let remembered:SentMemory|null=null, sentAt='';
+  const remember=async(root:string,at:{head:string|null;moves:number})=>{sentAt=`${at.head}:${at.moves}`;await saveSentMemory(origin.origin,credentials.id,{root,...at,paths:[...uploaded.keys()]}).catch(()=>{});};
+  /** A commit that touches no diagram uploads nothing, but the memory has to follow it. */
+  const followCommit=()=>{uploading=uploading.catch(()=>{}).then(async()=>{
+    if(!current||remembered||!uploaded.size)return;
+    const at=await gitPosition(current);
+    // Missing files are for the upload to report first: the new commit alone must not hide them.
+    if(`${at.head}:${at.moves}`!==sentAt&&[...uploaded.keys()].every(path=>existsSync(join(current!,'.arch',path))))await remember(current,at);
+  });return uploading;};
   /** `recheck`: files whose real state the Joinlet must learn now, missing ones included, to redo a write that failed. */
   const upload=(ack?:string,recheck:string[]=[])=>{
     uploading=uploading.catch(()=>{}).then(async()=>{
@@ -123,13 +154,16 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       if(!current||!lastStatus||!existsSync(current))return;
       const storage=createFsAdapter(join(current,'.arch')),files:Record<string,string|null>={};
       const stable=lastStatus.persistedRevision && ['ready','review','paused'].includes(lastStatus.phase);
-      const paths=stable?await storage.list():[];
+      const paths=stable?await storage.list():[],at=stable?await gitPosition(current):{head:null,moves:0};
+      // A .arch that was just generated says nothing about what the person deleted.
+      if(stable&&remembered&&!lastStatus.initialized)for(const path of await deletedWhileOff(current,remembered,at))if(!paths.includes(path))files[path]=null;
       for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
       if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
       for(const path of recheck)files[path]=await storage.read(path);
       await post('/api/repository-connector/update',{status:{problem:null,...lastStatus},files,ack});
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
+      if(stable){remembered=null;await remember(current,at);}
       await report({seenAt:Date.now(),phase:lastStatus.phase,pending:lastStatus.pending,proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
     return uploading;
@@ -139,6 +173,8 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const select=async(dir:string)=>{
     if(current)for(const job of service.list())service.disconnect(job.id);
     archStop?.();uploaded.clear();current=resolve(dir);credentials.root=current;await saveCredentials();
+    const memory=await loadSentMemory(origin.origin,credentials.id);
+    remembered=memory?.root===current?memory:null;
     const job=await service.connect(current,repositoryLocale(credentials.locale ?? Intl.DateTimeFormat().resolvedOptions().locale));
     service.subscribe(job.id,status=>{lastStatus=status;scheduleUpload();});
     let timer:ReturnType<typeof setTimeout>;
@@ -156,6 +192,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
         if(Date.now()-state.seenAt>10_000||state.error)await report({seenAt:Date.now(),error:undefined});
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
         shown='';
+        await followCommit();
         if(current&&!existsSync(current)){
           if(!missing){
             const message=say(`A pasta ${current} foi movida ou apagada. A sincronização parou: devolva a pasta ao lugar, ou pare este comando (Ctrl+C) e rode "joinlet connect" na pasta nova.`,`The folder ${current} was moved or deleted. Synchronization stopped: put it back, or stop this command (Ctrl+C) and run "joinlet connect" in the new folder.`);
