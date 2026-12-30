@@ -751,7 +751,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       if (!item) return fail(`Item "${slug}" não existe. Disponíveis: ${ws.data.manifest[ITEM_LIST[kind]].map((entry) => entry.slug).join(', ') || '(nenhum)'}.`);
       // What someone is typing in it goes to the file first, so the trash holds it.
       // A sketch has no live room.
-        const release = kind === 'sketch' ? undefined : await ws.sealItem?.(kind, slug);
+      const release = kind === 'sketch' ? undefined : await ws.sealItem?.(kind, slug);
       let touched: string[] | undefined;
       try {
         await refresh(ws);
