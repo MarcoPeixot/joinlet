@@ -31,6 +31,9 @@ export function uiText(source: string, values?: readonly unknown[]): string {
   return values ? message.replace(/\{(\d+)\}/g, (token, index: string) => Number(index) < values.length ? String(values[Number(index)]) : token) : message;
 }
 
+/** The same copy in a chosen language: what another visit, in that language, would have written. */
+export const textIn = (to: Locale) => (source: string): string => (to === 'en' ? catalog[source] ?? source : source);
+
 let prepareChange: (() => Promise<void>) | undefined;
 export function beforeLocaleChange(prepare: () => Promise<void>): void { prepareChange = prepare; }
 /** Reload also refreshes module-level menus and third-party editors; flush workspace writes first. */

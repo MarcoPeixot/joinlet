@@ -18,7 +18,7 @@ import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
 import { SPRING } from '../ui/motion';
-import { exampleFiles } from '../workspace/boot';
+import { pristineExamples } from '../workspace/boot';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
@@ -233,7 +233,7 @@ export function AppShell() {
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
         </div>
-        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} example={exampleFiles} /></Suspense></ChunkBoundary>}
+        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
         <ContextModalMount />

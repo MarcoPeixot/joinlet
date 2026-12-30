@@ -43,8 +43,20 @@ describe('drafts made without an account', () => {
     const files: Record<string, string> = { 'strukt.json': manifest({}) };
     for (let n = 10; n < 40; n++) files[`versions/exemplo/${n}.json`] = 'x'.repeat(FILE_LIMIT);
     const fitted = fitDraft(files);
-    expect(fitted.full[0]).toBe('versions/exemplo/10.json');
+    expect(fitted.full).toEqual([]);
+    expect(fitted.versions).toBeGreaterThan(0);
+    expect(fitted.files['versions/exemplo/10.json']).toBeUndefined();
     expect(fitted.files['versions/exemplo/39.json']).toBeDefined();
     expect(itemTitles(fitted.files)).toContain('Exemplo');
+  });
+
+  it('drops the oldest versions first, whichever diagram they are of', () => {
+    const files: Record<string, string> = { 'strukt.json': manifest({}) };
+    for (let n = 10; n < 24; n++) files[`versions/zebra/20260101T0000${n}Z-a.json`] = 'x'.repeat(FILE_LIMIT);
+    for (let n = 30; n < 44; n++) files[`versions/abelha/20260101T0000${n}Z-a.json`] = 'x'.repeat(FILE_LIMIT);
+    const fitted = fitDraft(files);
+    expect(fitted.versions).toBe(2);
+    expect(Object.keys(fitted.files)).not.toContain('versions/zebra/20260101T000011Z-a.json');
+    expect(Object.keys(fitted.files)).toContain('versions/abelha/20260101T000030Z-a.json');
   });
 });

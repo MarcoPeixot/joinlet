@@ -8,7 +8,7 @@ import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
 import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, isHostedApp, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
-import { getLocale, systemMessage, uiText } from '../i18n';
+import { getLocale, systemMessage, uiText, textIn } from '../i18n';
 import {
   CONTEXT_DIR, DEFAULT_WORKSPACE_NAME, VERSIONS_DIR, parseCommentsPath, createMemoryAdapter, loadWorkspace, newWorkspace, readFiles, replaceFiles, slugify,
   workspaceFiles, writeFiles,
@@ -139,7 +139,11 @@ export function firstWorkspace(): { data: WorkspaceData; migrated: boolean } {
 }
 
 /** What a first visit writes by itself: anything that differs from it is the person's work. */
-export const exampleFiles = () => workspaceFiles(newWorkspace(uiText(DEFAULT_WORKSPACE_NAME), { title: uiText("Exemplo"), snapshot: exampleSnapshot() }));
+/** What a first visit writes by itself, in each language it may have been visited in. */
+export const pristineExamples = () => (['pt-BR', 'en'] as const).map((locale) => {
+  const t = textIn(locale);
+  return workspaceFiles(newWorkspace(t(DEFAULT_WORKSPACE_NAME), { title: t("Exemplo"), snapshot: exampleSnapshot(t) }));
+});
 
 async function openBrowser(): Promise<void> {
   let migrated = false;
