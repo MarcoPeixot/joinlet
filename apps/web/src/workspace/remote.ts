@@ -160,7 +160,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);
     },
-    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[]) {
+    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[], options?: {exact?:boolean}) {
       const writable = changes.filter(change => !(session.mode === 'cloud' && change.path.startsWith('context/')) && !blocked(change.path));
       if (!writable.length) return;
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
@@ -183,7 +183,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             await post('/api/remote/workspace', {changes:sent, merges:true});
             break;
           } catch(error) {
-            if(!(error instanceof StorageConflict)||attempt>=MANIFEST_RETRIES)throw error;
+            if(!(error instanceof StorageConflict)||options?.exact||attempt>=MANIFEST_RETRIES)throw error;
             // Someone else wrote: merge what they did into what we send.
             let moved=false;
             const next: typeof sent=[];

@@ -309,7 +309,7 @@ export function createHostedBackend(
         if (req.method !== "POST")
           throw new HostedError(405, "Method not allowed.");
         if (Array.isArray(req.body?.changes)) {
-          if(access.role !== 'edit' || req.body.changes.length > 2000) throw new HostedError(403,'Batch editing is unavailable.');
+          if(access.role !== 'edit' || req.body.changes.length > 10_000) throw new HostedError(403,'Batch editing is unavailable.');
           const changes=req.body.changes as {path:string;text:string|null;expected:string|null}[];
           if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
           await writeBatch(storage,changes); await refreshGeneratedContext(storage);

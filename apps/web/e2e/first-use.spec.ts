@@ -217,3 +217,52 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
     expect(await offScreen(page)).toEqual([]);
   });
 });
+
+test('a ZIP exported without an account is imported in the Cloud, whole or not at all', async ({ page }) => {
+  await page.goto(origin + '/app/?lang=pt-BR');
+  await newItem(page, 'documento', 'Levado no zip');
+  await page.locator('.cm-content:visible').click();
+  await page.keyboard.type('texto do zip');
+  await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Menu do workspace' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Exportar .zip' }).click();
+  const zip = await (await download).path();
+  await page.getByRole('button', { name: 'Entrar na conta' }).click();
+  await signUp(page);
+  await page.getByRole('button', { name: 'Agora não' }).click();
+  // What the account already has: a document and a diagram this tab never read, so the import must cope with both.
+  const files = async () => {
+    const session = await (await page.request.get(origin + '/api/remote/session')).json() as { repo: string };
+    return (await (await page.request.get(`${origin}/api/remote/workspace?repo=${encodeURIComponent(session.repo)}&all=1`)).json()) as { files: string[]; contents: Record<string, string> };
+  };
+  await newItem(page, 'documento', 'Da conta');
+  await expect.poll(async () => (await files()).contents['strukt.json']).toContain('Da conta');
+  // Same file name as one in the ZIP, open while the ZIP comes in: its live room must not write it back.
+  await newItem(page, 'documento', 'Levado no zip');
+  await page.locator('.cm-content:visible').click();
+  await page.keyboard.type('texto da conta');
+  await expect.poll(async () => (await files()).contents['docs/levado-no-zip.md']).toContain('texto da conta');
+  await page.reload();
+  await nav(page).getByRole('button', { name: 'Levado no zip', exact: true }).click();
+  await expect(page.locator('.cm-content:visible')).toContainText('texto da conta');
+  const before = await files();
+  page.on('dialog', (dialog) => void dialog.accept());
+  // The connection fails on the write: the open workspace stays as it was.
+  await page.route('**/api/remote/workspace', (route) => (route.request().method() === 'POST' && route.request().postData()?.includes('"changes"') ? route.abort() : route.continue()));
+  await page.locator('input[type="file"][accept*="zip"]').setInputFiles(zip);
+  await expect(page.getByText(/Failed to fetch|Não foi possível|fetch/i).first()).toBeVisible();
+  expect((await files()).files).toEqual(before.files);
+  await expect(nav(page).getByRole('button', { name: 'Da conta', exact: true })).toBeVisible();
+  await page.unroute('**/api/remote/workspace');
+  await page.locator('input[type="file"][accept*="zip"]').setInputFiles(zip);
+  await expect(nav(page).getByRole('button', { name: 'Levado no zip', exact: true })).toBeVisible();
+  await expect(nav(page).getByRole('button', { name: 'Da conta', exact: true })).toHaveCount(0);
+  await page.reload();
+  await nav(page).getByRole('button', { name: 'Levado no zip', exact: true }).click();
+  await expect(page.locator('.cm-content:visible')).toContainText('texto do zip');
+  await page.waitForTimeout(2000);
+  const after = (await files()).contents['docs/levado-no-zip.md'];
+  expect(after).toContain('texto do zip');
+  expect(after).not.toContain('texto da conta');
+});
