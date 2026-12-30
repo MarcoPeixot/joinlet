@@ -151,7 +151,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/diffStage.test.ts:3`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/check.test.ts:3`
 - vitest — `apps/cli/src/args.test.ts:1`
-- yaml — `apps/cli/src/releaseWorkflow.test.ts:4`
+- yaml — `apps/cli/src/releaseWorkflow.test.ts:6`
 
 ### @strukt/mcp
 
@@ -375,6 +375,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - react — `apps/web/src/share/components.test.tsx:3`
 - react-dom — `apps/web/src/app/SaveIndicator.test.tsx:1`
 - simple-icons — `apps/web/src/diagram/icons/simpleIndex.test.ts:1`
+- vite — `apps/web/vite.config.ts:4`
 - vite — `apps/web/vite.config.ts:3`
 - vitest — `apps/web/src/actions/clipboard.test.ts:2`
 - yjs — `apps/web/src/docs/remoteCursors.test.ts:2`
@@ -400,8 +401,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./inspector.css — `apps/web/src/panels/Inspector.tsx:5`
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
-- ./build/sourceStamp.mjs — `apps/web/vite.config.ts:4`
-- ./build/browserAnalysis.mjs — `apps/web/vite.config.ts:6`
+- ./build/sourceStamp.mjs — `apps/web/vite.config.ts:5`
+- ./build/browserAnalysis.mjs — `apps/web/vite.config.ts:7`
 
 #### Limitações sintáticas
 
