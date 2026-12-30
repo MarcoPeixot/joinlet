@@ -399,3 +399,67 @@ test('typing in a document while the cloud reads the workspace again loses nothi
   await expect(editor).toBeFocused();
   await expect.poll(() => cloud.read('docs/notas.md'), { timeout: 20_000 }).toContain(typed.join(''));
 });
+
+test('naming a new diagram and dragging a node while the cloud reads the workspace again keeps both', async ({ page }) => {
+  test.setTimeout(120_000);
+  let round = 0, reading = 0, read = 0;
+  await page.route('**/api/repositories', (route) => route.fulfill({ json: { connections: round ? [{ id: 'c', kind: 'github', phase: 'ready', updatedWorkspace: `v${round}` }] : [] } }));
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, async (route) => {
+    if (!round) return route.continue();
+    reading++;
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 5000));
+    await route.fulfill({ response });
+    read++;
+  });
+  await signUp(page);
+  const cloud = await host(page);
+  /** A colleague writes, and the answer to the re-read it causes is held back. */
+  const reread = async (slug: string, title: string) => {
+    const before = reading;
+    await cloud.add(slug, title, 'x\n');
+    round++;
+    await expect.poll(() => reading, { timeout: 30_000 }).toBeGreaterThan(before);
+  };
+
+  await reread('um', 'Colega um');
+  await nav(page).getByRole('button', { name: 'Novo diagrama', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Nome do diagrama', exact: true });
+  await name.fill('');
+  await name.pressSequentially('Feito durante a releitura', { delay: 250 });
+  expect(read, 'the first answer arrived while the name was being typed').toBeGreaterThan(0);
+  await expect(name).toHaveValue('Feito durante a releitura');
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Feito durante a releitura')).toBeVisible();
+  await expect(row(page, 'Colega um')).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await page.keyboard.type('Arrastado');
+  await page.keyboard.press('Enter');
+  const node = page.locator('.react-flow__node').filter({ hasText: 'Arrastado' });
+  const at = () => node.evaluate((e) => { const m = new DOMMatrix(getComputedStyle(e).transform); return { x: Math.round(m.m41), y: Math.round(m.m42) }; });
+  await page.waitForTimeout(5000);
+  const box = (await node.boundingBox())!, x = box.x + box.width / 2, y = box.y + 14;
+  await reread('dois', 'Colega dois');
+  const answered = read;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 40, { steps: 10 });
+  const held = await at();
+  await expect.poll(() => read, { timeout: 15_000 }).toBeGreaterThan(answered);
+  await page.waitForTimeout(1000);
+  expect(await at(), 'the node stays under the pointer').toEqual(held);
+  await page.mouse.move(x + 120, y + 80, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(1000);
+  const dropped = await at();
+  expect(dropped.x).toBeGreaterThan(held.x);
+  await expect(row(page, 'Colega dois')).toBeVisible({ timeout: 40_000 });
+  await page.waitForTimeout(3000);
+  expect(await at()).toEqual(dropped);
+  round = 0; // the page loads again as usual
+  await reload(page);
+  await row(page, 'Feito durante a releitura').click();
+  await expect.poll(at).toEqual(dropped);
+});
