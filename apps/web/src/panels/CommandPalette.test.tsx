@@ -44,7 +44,7 @@ describe('PaletteContent a11y', () => {
 
   it('empty state is a status and the combobox is collapsed', () => {
     const empty = renderToStaticMarkup(<PaletteContent {...props} query="zzz" groups={[]} />);
-    expect(empty).toMatch(/role="status"[^>]*>Nenhum comando para/);
+    expect(empty).toMatch(/role="status"[^>]*>Nenhum resultado para/);
     expect(empty).toContain('aria-expanded="false"');
     expect(empty).not.toContain('aria-activedescendant');
     expect(empty).not.toContain('role="option"');

@@ -10,7 +10,8 @@ import type { marked as markedParser, Token } from 'marked';
  * so the policy is an allowlist, not DOMPurify's defaults: Markdown structure only, no images (neither
  * source has a legitimate image to embed), no inline or global CSS (`style` attribute/element are both
  * dropped). Links: `http(s)` opens in a new tab, `#fragment` links are kept as-is, any other scheme
- * (javascript:, data:, doc:, …) loses its `href`. DOMPurify's default URI policy already strips
+ * (javascript:, data:, …) loses its `href`. `doc:` and `diagram:` links to items of the workspace are turned into the
+ * in-page address `#open/<kind>/<slug>` before sanitizing (`AppShell` opens it). DOMPurify's default URI policy already strips
  * `javascript:`/`data:`; do not override ALLOWED_URI_REGEXP, it also checks non-URI attributes (e.g.
  * table `align`) and a stricter regex strips those too. The chat's citations are the one internal scheme:
  * `#cite/<slug>/<id>` survives only in a render that passes the check for its exact form (`citations`), never otherwise.
@@ -87,7 +88,12 @@ export function renderMarkdown(markdown: string, options: { citations?: (href: s
   if (!purifier || !parser) return `<p>${escapeHtml(markdown)}</p>`;
   citationsOn = options.citations;
   try {
-    return purifier.sanitize(parser.parse(markdown, { async: false, gfm: true }), { ALLOWED_TAGS, ALLOWED_ATTR });
+    const walkTokens = (token: Token) => {
+      if (token.type !== 'link') return;
+      const item = /^(doc|diagram):([\w-]{1,128})$/.exec(token.href);
+      if (item) token.href = `#open/${item[1]}/${item[2]}`;
+    };
+    return purifier.sanitize(parser.parse(markdown, { async: false, gfm: true, walkTokens }), { ALLOWED_TAGS, ALLOWED_ATTR });
   } finally {
     citationsOn = undefined;
   }
