@@ -59,9 +59,9 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 - **Hono** (ícone): `apps/server/package.json:25`, `apps/server/src/app.ts:1`
 - **MCP**: `apps/server/package.json:14`, `apps/server/src/app.ts:26`
 - **TypeScript**: `apps/server/src/agentRunner.ts:1`, `apps/server/src/agentSetup.ts:1`, `apps/server/src/anthropic.ts:1`, `apps/server/src/app.ts:1`, `apps/server/src/audit.ts:1`
-- **Bun**: `apps/server/src/collaborationHost.ts:7`, `apps/server/src/collaborationHost.ts:8`, `apps/server/src/connector.ts:1`, `apps/server/src/shareStack.ts:1`, `apps/server/src/shareStack.ts:11`
+- **Bun**: `apps/server/src/collaborationHost.ts:8`, `apps/server/src/collaborationHost.ts:9`, `apps/server/src/connector.ts:1`, `apps/server/src/shareStack.ts:1`, `apps/server/src/shareStack.ts:11`
 - **Node.js**: `apps/server/src/agentRunner.ts:3`, `apps/server/src/agentRunner.ts:4`, `apps/server/src/agentRunner.ts:5`, `apps/server/src/agentRunner.ts:6`, `apps/server/src/agentRunner.ts:7`
-- **SQLite**: `apps/server/src/collaborationHost.ts:7`
+- **SQLite**: `apps/server/src/collaborationHost.ts:8`
 
 ### strukt-vscode — `apps/vscode`
 
@@ -151,7 +151,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/diffStage.test.ts:3`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/check.test.ts:3`
 - vitest — `apps/cli/src/args.test.ts:1`
-- yaml — `apps/cli/src/releaseWorkflow.test.ts:6`
+- yaml — `apps/cli/src/ciWorkflow.test.ts:4`
 
 ### @strukt/mcp
 

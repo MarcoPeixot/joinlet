@@ -22,10 +22,10 @@ function isTyping(target: EventTarget | null): boolean {
   return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 }
 
-const CONTROLS = 'button, a[href], [role="button"], [role="option"], [role="listbox"], [role="menu"], [role="dialog"]';
+const CONTROLS = 'button, a[href], [role="button"], [role="option"], [role="listbox"], [role="menu"], [role="dialog"], [role="log"]';
 
 /**
- * A focused button, link or anything inside a listbox, menu or dialog: Enter, Space, arrows, Escape… belong to it
+ * A focused button, link or anything inside a listbox, menu, dialog or conversation (it scrolls with the arrows): Enter, Space, arrows, Escape… belong to it
  * (activate the button, move in the list, close the dialog), not to the canvas. React Flow nodes and edges are
  * `role="group"` and stay handled.
  */
