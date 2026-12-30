@@ -107,6 +107,8 @@ test('imports another workspace diagram into an independent editable area withou
   await nav.getByRole('button', { name: 'Novo diagrama', exact: true }).click();
   await nav.getByRole('textbox', { name: 'Nome do diagrama', exact: true }).fill('Pagamentos');
   await nav.getByRole('textbox', { name: 'Nome do diagrama', exact: true }).press('Enter');
+  // Creating takes a moment, and until the new diagram opens the toolbar still acts on the previous one.
+  await expect(page.getByRole('tab', { name: 'Pagamentos', selected: true })).toBeVisible();
   await page.getByRole('button', { name: 'Adicionar nó (N)', exact: true }).click();
   await page.locator('.strukt-label-input').fill('Kafka'); await page.locator('.strukt-label-input').press('Enter');
   await expect.poll(async () => (await savedDiagram(page, 'pagamentos'))?.model.order).toEqual(['Kafka']);

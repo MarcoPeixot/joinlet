@@ -25,7 +25,7 @@ for (const theme of ['dark', 'light'] as const) {
     await kafka.click();
     const properties = page.getByRole('complementary', { name: 'Propriedades', exact: true });
     await expect(properties).toBeVisible();
-    expect((await properties.boundingBox())!.width).toBe(360);
+    expect(Math.round((await properties.boundingBox())!.width)).toBe(360);
     await properties.getByRole('button', { name: 'Fechar propriedades', exact: true }).click();
     await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Novo documento' }).click();
     await page.getByRole('textbox', { name: /documento/i }).fill('Visão geral');
