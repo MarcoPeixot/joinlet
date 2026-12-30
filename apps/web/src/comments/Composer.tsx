@@ -1,4 +1,6 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { COMMENT_LIMITS } from '@strukt/workspace';
@@ -16,7 +18,7 @@ export function NameGate({ children }: { children: React.ReactNode }) {
   if (who.named) return <>{children}</>;
   const save = () => {
     try { setCommentName(name); setProblem(null); }
-    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+    catch (error) { setProblem(errorText(error)); }
   };
   return (
     <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -24,7 +26,7 @@ export function NameGate({ children }: { children: React.ReactNode }) {
         <span className="text-caption font-medium text-muted">{uiText("Como você quer aparecer nos comentários?")}</span>
         <input className={`${inputClass} h-8`} value={name} maxLength={COMMENT_LIMITS.name} placeholder={uiText("Seu nome")} autoFocus onChange={(event) => setName(event.target.value)} />
       </label>
-      {problem && <p role="alert" className="text-caption text-danger">{problem}</p>}
+      {problem && <p role="alert" className="text-caption text-danger"><ErrorText text={problem} /></p>}
       <Button type="submit" variant="primary" size="sm" disabled={!name.trim()} className="self-start">{uiText("Continuar")}</Button>
     </form>
   );

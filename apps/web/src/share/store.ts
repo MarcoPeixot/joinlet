@@ -1,4 +1,5 @@
 import { systemMessage } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { createStore } from 'zustand/vanilla';
 import type { ActivityReply, AuditEntry, NewInvite, ShareClient, ShareReply, ShareStatus, TunnelTtl } from './client';
 
@@ -42,7 +43,7 @@ export function createShareStore({ client }: { client: ShareClient }) {
         const ok = settle(await work());
         if (ok) void get().loadActivity();
         return ok;
-      } catch (error) { set({ error: systemMessage(error instanceof Error ? error.message : String(error)) }); return false; }
+      } catch (error) { set({ error: errorText(error) }); return false; }
       finally { set({ busy: false }); }
     };
     return {
