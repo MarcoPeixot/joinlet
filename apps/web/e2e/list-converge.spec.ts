@@ -307,3 +307,61 @@ test('undo of a deleted document this tab learnt about brings it back, and it ca
   await itemAction(page, 'Dois', 'Excluir');
   await expect.poll(async () => [(await cloud.manifest()).docs.length, await cloud.read('docs/dois.md')]).toEqual([0, null]);
 });
+
+/** The tab does not look at the list until it saves, so what another writer does is news to its save. */
+async function unaware(page: Page) {
+  await page.route(url => url.pathname === '/api/remote/revision', route => route.abort());
+  let saving = false;
+  await page.route(url => url.pathname === '/api/remote/workspace', route => {
+    saving ||= route.request().method() === 'POST';
+    return !saving && route.request().url().includes('strukt.json') ? route.abort() : route.fallback();
+  });
+}
+
+for (const [theirs, mine] of [['rename', 'move'], ['move', 'rename']] as const) test(`a ${mine} made before the tab learnt of a ${theirs} keeps both`, async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.create('docs', 'docs/um.md', 'um', 'Um', '# Um\n');
+  await change(cloud, {});
+  await reload(page);
+  await unaware(page);
+  await change(cloud, theirs === 'rename' ? { title: 'Outro nome' } : { folder: 'Destino' });
+  if (mine === 'move') await itemAction(page, 'Um', 'Destino');
+  else {
+    await itemAction(page, 'Um', 'Renomear');
+    await page.getByRole('textbox', { name: 'Renomear documento' }).fill('Outro nome');
+    await page.keyboard.press('Enter');
+  }
+  await expect.poll(async () => { const { title, folder } = await listedDoc(cloud); return [title, folder]; }).toEqual(['Outro nome', 'Destino']);
+});
+
+test('removing a card someone else had just moved on the Overview needs no decision', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await createNamed(page, 'documento', 'Um');
+  await createNamed(page, 'documento', 'Dois');
+  const cards = async () => (JSON.parse((await cloud.read('board.json')) ?? '{"cards":[]}') as { cards: { slug: string; x: number }[] }).cards;
+  await expect.poll(async () => (await cards()).length).toBe(2);
+  await page.route(url => url.pathname === '/api/remote/revision', route => route.abort());
+  const before = (await cloud.read('board.json'))!, moved = JSON.parse(before);
+  for (const card of moved.cards) card.x += 500;
+  expect((await cloud.post({ path: 'board.json', text: JSON.stringify(moved, null, 2) + '\n', expected: before })).status()).toBe(200);
+  await itemAction(page, 'Um', 'Excluir');
+  await expect.poll(async () => (await cards()).map(card => card.slug), { timeout: 30_000 }).toEqual(['dois']);
+  await expect(page.getByText('Não salvo')).toHaveCount(0);
+});
+
+test('what could not be saved while the internet was away is saved when it returns', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await signUp(page);
+  const cloud = await host(page);
+  await createNamed(page, 'documento', 'Um');
+  await expect.poll(() => cloud.read('docs/um.md')).not.toBeNull();
+  await context.setOffline(true);
+  await itemAction(page, 'Um', 'Renomear');
+  await page.getByRole('textbox', { name: 'Renomear documento' }).fill('Sem rede');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Não salvo')).toBeVisible({ timeout: 30_000 });
+  await context.setOffline(false);
+  await expect.poll(async () => (await listedDoc(cloud)).title, { timeout: 15_000 }).toBe('Sem rede');
+});

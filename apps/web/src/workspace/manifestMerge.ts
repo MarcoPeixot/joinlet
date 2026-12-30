@@ -1,12 +1,10 @@
 import { ITEM_LIST, parseManifest, printManifest } from '@strukt/workspace';
 import type { ItemEntry, ItemListKey, Manifest } from '@strukt/workspace';
 
-const same = (a: ItemEntry | undefined, b: ItemEntry | undefined) => a?.title === b?.title && a?.folder === b?.folder;
-
 /**
  * One list, three ways: `base` is what this guest last read or wrote, `mine` what it wants to save, `theirs` what the
- * host has now. An item added on either side stays; an item removed on either side goes; a rename or move comes from
- * whoever made it (mine when both did). The order is the host's, then what only this guest added.
+ * host has now. An item added on either side stays; an item removed on either side goes; the title and the folder each
+ * come from whoever changed them (mine when both did). The order is the host's, then what only this guest added.
  */
 function mergeItems(base: readonly ItemEntry[], mine: readonly ItemEntry[], theirs: readonly ItemEntry[]): ItemEntry[] {
   const [inBase, inMine, inTheirs] = [base, mine, theirs].map((list) => new Map(list.map((item) => [item.slug, item]))) as [Map<string, ItemEntry>, Map<string, ItemEntry>, Map<string, ItemEntry>];
@@ -14,7 +12,10 @@ function mergeItems(base: readonly ItemEntry[], mine: readonly ItemEntry[], thei
     const [b, m, t] = [inBase.get(slug), inMine.get(slug), inTheirs.get(slug)];
     if (!m) return t!;
     if (!t) return m;
-    return !b || !same(m, b) ? m : t;
+    if (!b) return m;
+    const { folder: _, ...rest } = t;
+    const folder = m.folder !== b.folder ? m.folder : t.folder;
+    return { ...rest, title: m.title !== b.title ? m.title : t.title, ...(folder !== undefined && { folder }) };
   };
   const kept = (slug: string) => {
     if (!inBase.has(slug)) return true; // added by whoever has it
@@ -73,21 +74,22 @@ const conflict = (): never => { throw new Error('conflict'); };
 /**
  * Three ways over any JSON: objects by key, lists of `{id}` by id, anything else from whoever changed it. When both
  * did, numbers and flags take mine; text and other lists are a conflict, as is removing what the other side changed.
+ * With `settle` nothing is a conflict: mine wins, and a change wins over a removal.
  */
-function mergeJson(base: Json, mine: Json, theirs: Json): Json {
+function mergeJson(base: Json, mine: Json, theirs: Json, settle = false): Json {
   if (equal(mine, base)) return theirs;
   if (equal(theirs, base) || equal(mine, theirs)) return mine;
   if (withIds(mine) && withIds(theirs)) {
     const byId = (list: Json) => Object.fromEntries((withIds(list) ? list : []).map((item) => [item.id, item]));
-    return Object.values(mergeJson(byId(base), byId(mine), byId(theirs)) as Record<string, Json>);
+    return Object.values(mergeJson(byId(base), byId(mine), byId(theirs), settle) as Record<string, Json>);
   }
-  if (!isRecord(mine) || !isRecord(theirs)) return typeof mine === 'number' || typeof mine === 'boolean' ? mine : conflict();
+  if (!isRecord(mine) || !isRecord(theirs)) return settle || typeof mine === 'number' || typeof mine === 'boolean' ? mine : conflict();
   const before = isRecord(base) ? base : {};
   const merged = [...new Set([...Object.keys(theirs), ...Object.keys(mine)])].flatMap((key): [string, Json][] => {
     const [b, m, t] = [before, mine, theirs].map((side) => Object.hasOwn(side, key) ? side[key] : undefined);
     // Absent on one side: removed there if it existed before (and the other left it alone), added by the other if not.
     const kept = m ?? t;
-    const value = m !== undefined && t !== undefined ? mergeJson(b, m, t) : b === undefined ? kept : kept === undefined || equal(kept, b) ? undefined : conflict();
+    const value = m !== undefined && t !== undefined ? mergeJson(b, m, t, settle) : b === undefined ? kept : kept === undefined || equal(kept, b) ? undefined : settle ? kept : conflict();
     return value === undefined ? [] : [[key, value]];
   });
   return Object.fromEntries(merged);
@@ -96,27 +98,44 @@ function mergeJson(base: Json, mine: Json, theirs: Json): Json {
 /** A note both sides rewrote: theirs stays in it, and mine goes into a copy beside it. */
 export interface NoteCopy { id: string; copy: string }
 
-/** `mergeJsonTexts` for `board.json`, where the same note rewritten by two people is not a conflict (see `NoteCopy`). */
+/** Where something sits on the Overview: moving what the other side removed does not bring it back. */
+const GEOMETRY = ['x', 'y', 'w', 'h', 'bend'];
+const unplaced = (item: object) => Object.entries(item).filter(([key]) => !GEOMETRY.includes(key));
+type Item = { id: string };
+type Card = Item & { kind?: string; text?: string; x: number; y: number };
+type BoardLists = { cards?: Card[]; sections?: Item[]; connections?: Item[] };
+
+/**
+ * `mergeJsonTexts` for `board.json`, where nothing asks a person to choose: a removal wins over a move, and the same
+ * note rewritten by two people keeps both (see `NoteCopy`). `null` only when a side is not JSON.
+ */
 export function mergeBoardTexts(base: string | null, mine: string, theirs: string): { text: string; copies: NoteCopy[] } | null {
-  type Card = { id: string; kind?: string; text?: string; x: number; y: number };
   const copies: NoteCopy[] = [];
-  let own = mine;
   try {
-    const [before, board, other] = [base ?? '{}', mine, theirs].map((text) => JSON.parse(text) as { cards?: Card[] });
+    const [before, board, other] = [base ?? '{}', mine, theirs].map((text) => JSON.parse(text) as BoardLists) as [BoardLists, BoardLists, BoardLists];
+    for (const key of ['cards', 'sections', 'connections'] as const) {
+      const old = new Map<string, Item>((before[key] ?? []).map((item) => [item.id, item]));
+      for (const [side, across] of [[board, other], [other, board]] as const) {
+        const there = new Set((across[key] ?? []).map((item) => item.id));
+        const only = side[key]?.filter((item) => {
+          const was = old.get(item.id);
+          return !was || there.has(item.id) || !equal(unplaced(item), unplaced(was));
+        });
+        if (only) side[key] = only as Card[];
+      }
+    }
     const byId = (cards: Card[] = []) => new Map(cards.map((card) => [card.id, card]));
-    const [old, host] = [byId(before!.cards), byId(other!.cards)];
-    for (const card of [...board!.cards ?? []]) {
+    const [old, host] = [byId(before.cards), byId(other.cards)];
+    for (const card of [...board.cards ?? []]) {
       const [was, now] = [old.get(card.id), host.get(card.id)];
       if (card.kind !== 'note' || !was || !now || card.text === was.text || now.text === was.text || card.text === now.text) continue;
       const copy = `n-${crypto.randomUUID().slice(0, 8)}`;
-      board!.cards!.push({ ...card, id: copy, x: card.x + 24, y: card.y + 24 });
+      board.cards!.push({ ...card, id: copy, x: card.x + 24, y: card.y + 24 });
       card.text = was.text;
       copies.push({ id: card.id, copy });
     }
-    if (copies.length) own = JSON.stringify(board);
-  } catch { /* not a board: left to the general merge */ }
-  const text = mergeJsonTexts(base, own, theirs);
-  return text === null ? null : { text, copies };
+    return { text: JSON.stringify(mergeJson(before, board, other, true), null, 2) + '\n', copies };
+  } catch { return null; }
 }
 
 /** `mergeJson` over file texts; `null` when there is nothing safe to write. */
