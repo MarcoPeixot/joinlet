@@ -3280,5 +3280,9 @@
   "Esvaziar os excluídos pelo agente": "Empty what the agent deleted",
   "O que está aqui é apagado de vez e não dá para restaurar.": "What is here is deleted for good and cannot be restored.",
   "Apagar de vez": "Delete for good",
-  "Não foi possível esvaziar. Tente de novo.": "Could not empty it. Try again."
+  "Não foi possível esvaziar. Tente de novo.": "Could not empty it. Try again.",
+  "Abrindo o novo item. Pode começar a digitar.": "Opening the new item. You can start typing.",
+  "Texto digitado": "Typed text",
+  "O documento não abriu. O que você digitou está aqui: copie antes de fechar.": "The document did not open. What you typed is here: copy it before closing.",
+  "Quadro do diagrama": "Diagram board"
 }

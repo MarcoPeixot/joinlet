@@ -34,6 +34,7 @@ import type { FormatKind } from './format';
 import { revealElement } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, isReaderOnly, isViewOnly } from '../workspace/boot';
+import { takeTyping } from '../app/createFocus';
 import type { CollaborationClient, CollaborationStatus } from '../workspace/collaboration';
 import { MAX_FILE_BYTES, closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
 import { showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
@@ -289,6 +290,15 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         writePlace(place, { pos: line.from, offset: Math.round(top - line.top) });
       }, { passive: true });
       setReady(true);
+      // A frame later, so that a view thrown away right after mounting (strict mode) takes nothing.
+      requestAnimationFrame(() => {
+        if (viewRef.current !== created || created.state.readOnly) return;
+        takeTyping(slug, (typed, focus) => {
+          const at = created.state.doc.length;
+          if (typed) created.dispatch({ changes: { from: at, insert: typed }, selection: { anchor: at + typed.length }, scrollIntoView: true });
+          if (focus) created.focus();
+        });
+      });
     };
     const onYText = (_event: unknown, transaction: { origin: unknown }) => {
       if (!view || transaction.origin === view) return;

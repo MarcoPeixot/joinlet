@@ -4,6 +4,7 @@ import { own } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import { diagramSlugOf, docSlugOf, removeComments, diagramPath, docPath, removeVersions, restoreItem, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
+import { createFocused } from '../app/createFocus';
 import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
 import { closeSidebarOnMobile, focusToastAction, requestFit, showToast, uiStore } from '../ui/uiStore';
@@ -39,7 +40,7 @@ export async function openItem(kind: ItemKind, slug: string): Promise<void> {
 
 export async function createItem(kind: ItemKind, title: string, folder?: string): Promise<void> {
   try {
-    const slug = await workspace.create(kind, title, undefined, folder);
+    const slug = await createFocused(kind, () => workspace.create(kind, title, undefined, folder));
     const { view, diagram } = workspace.store.getState();
     // The person may have opened something else while it was being saved.
     if (view.kind !== kind || (view.kind === 'diagram' ? diagram : view.slug) !== slug) return;
@@ -248,7 +249,7 @@ export async function revealElement(diagram: string, id: string): Promise<void> 
 /** For the M3 "Gerar documentação" modal: keeps the generated Markdown as a workspace doc. */
 export async function saveMarkdownAsDoc(title: string, markdown: string): Promise<void> {
   try {
-    await workspace.create('doc', title, markdown);
+    await createFocused('doc', () => workspace.create('doc', title, markdown));
   } catch (err) {
     showToast(reason(err));
   }
