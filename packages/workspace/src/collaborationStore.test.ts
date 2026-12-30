@@ -175,6 +175,24 @@ describe('collaboration file projection', () => {
     expect(await adapter.read('docs/notes.md')).toBe('base typed');
   });
 
+  it('takes the debounce of each workspace from delayMs', async () => {
+    vi.useFakeTimers();
+    const adapter = createMemoryAdapter({ 'docs/notes.md': 'base' });
+    const store = createCollaborationStore({
+      adapter: async () => adapter,
+      persistence: { load: async () => null, append: async () => {}, replace: async () => {}, baseline: async () => {} },
+      delayMs: (scope) => scope === 'slow' ? 2500 : 1000,
+    });
+    const room = collaborationRoomName('slow', 'doc:notes');
+    const doc = await store.load(room);
+    doc.getText('content').insert(4, ' typed');
+    store.project(room, doc);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await adapter.read('docs/notes.md')).toBe('base');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await adapter.read('docs/notes.md')).toBe('base typed');
+  });
+
   it('release projects what changed while a projection was in flight', async () => {
     vi.useFakeTimers();
     let unblock!: () => void;

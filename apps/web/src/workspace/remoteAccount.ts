@@ -76,6 +76,8 @@ export async function switchAccount(): Promise<void> {
 const dropEndedInvite = () => fetch('/api/remote/session?leave=1').catch(() => null);
 
 /** Out of a share that ended, or of a link this account cannot open, back to this account's own workspace. */
+/** The ended-invite screen was shown: the server forgets the invite of someone signed in. */
+export const sawEndedInvite = () => void fetch('/api/remote/session?seen=1').catch(() => null);
 export async function leaveShare(): Promise<void> {
   await dropEndedInvite();
   location.assign(appUrl());

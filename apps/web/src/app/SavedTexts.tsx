@@ -7,7 +7,7 @@ import { authorOf, hasSavedText, textsOf } from '../workspace/unsent';
  * What was typed here and never reached the workspace, to be copied by who typed it. Only the server says who that is,
  * asked now: the tab may have changed hands. Signed out, it only says that there is something.
  */
-export function SavedTexts({ apiBase = '/api' }: { apiBase?: string }) {
+export function SavedTexts({ apiBase = '/api', onShown }: { apiBase?: string; onShown?: (texts: number) => void }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ author?: string } | null>(null);
   const waiting = hasSavedText();
@@ -20,6 +20,9 @@ export function SavedTexts({ apiBase = '/api' }: { apiBase?: string }) {
       .then((author) => { if (on) setAsked({ author }); });
     return () => { on = false; };
   }, [apiBase, waiting]);
+  // After the answer: whoever acts on it may drop the cookie that told the server who is asking.
+  const shown = !waiting ? 0 : asked && (asked.author ? textsOf(asked.author).length : 0);
+  useEffect(() => { if (shown !== null) onShown?.(shown); }, [shown, onShown]);
   if (!asked) return null;
   if (!asked.author) return <p>{uiText("Há texto não enviado guardado neste navegador. Entre com a mesma conta que o digitou para recuperá-lo.")}</p>;
   return textsOf(asked.author).map(({ key, item, text, title }) => {

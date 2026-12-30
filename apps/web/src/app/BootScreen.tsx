@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { uiText } from '../i18n';
@@ -11,7 +11,7 @@ import { POP } from '../ui/motion';
 import { Toast } from '../ui/Toast';
 import { bootWorkspace, reopenFolder, switchToBrowserStorage } from '../workspace/boot';
 import type { BootExits, BootPhase } from '../workspace/boot';
-import { leaveShare, returnToCloud, signOut, switchAccount } from '../workspace/remoteAccount';
+import { leaveShare, returnToCloud, sawEndedInvite, signOut, switchAccount } from '../workspace/remoteAccount';
 import { hasSavedText } from '../workspace/unsent';
 import { showToast } from '../ui/uiStore';
 import { appUrl } from '../ui/urls';
@@ -21,6 +21,12 @@ const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => (
 
 /** Shown until the workspace is open: loading, the "Reabrir pasta" banner (spec §11) or a failure. */
 export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready' }> }) {
+  const [keptInView, setKeptInView] = useState(false);
+  const denied = phase.kind === 'failed' && !!phase.denied;
+  const shown = useCallback((texts: number) => { setKeptInView(texts > 0); if (denied) sawEndedInvite(); }, [denied]);
+  const leave = () => {
+    if (!keptInView || window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) void leaveShare();
+  };
   return (
     <div className="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center">
       <div className="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">
@@ -33,10 +39,10 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
         {phase.kind === 'failed' && (
           <m.div role="alert" className="sk-float flex flex-col items-center gap-4 rounded-[18px] p-6" {...POP}>
             <p className="text-danger">{phase.message}</p>
-            <SavedTexts />
+            <SavedTexts onShown={shown} />
             {phase.denied && (
               <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={() => void leaveShare()}>{uiText("Ir para o meu workspace")}</Button>
+                <Button variant="primary" onClick={leave}>{uiText("Ir para o meu workspace")}</Button>
                 <Button onClick={() => void switchAccount().catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)))}>{uiText("Entrar com outra conta")}</Button>
               </div>
             )}

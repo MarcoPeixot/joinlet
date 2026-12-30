@@ -379,7 +379,10 @@ export function createHostedBackend(
       if (error instanceof HostedError) {
         noteError(res, error);
         // The dead cookie stays until its holder leaves: it is how the server still knows who typed in that visit.
-        if (error.code === "invite_ended" && req.path === "/api/remote/session" && req.query.leave !== undefined)
+        // `seen`: the screen was shown; someone signed in gets their own workspace on the next visit.
+        const account = heldCookie(req.headers.cookie, "joinlet_session");
+        const done = req.query.leave !== undefined || (req.query.seen !== undefined && !!account && !!auth.webSession(account));
+        if (error.code === "invite_ended" && req.path === "/api/remote/session" && done)
           res.clearCookie("joinlet_guest", { path: "/" });
         const member = req.path === "/api/remote/session" ? whoIs(req.headers.cookie) : undefined;
         return res.status(error.status).json({

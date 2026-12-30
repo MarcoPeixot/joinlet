@@ -207,6 +207,37 @@ test('a guest whose invite is revoked keeps the typed text to copy, also after a
   await owner.close();
 });
 
+test('someone signed in sees a revoked invite once, is asked before leaving kept text, and then gets their own workspace', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const owner = await browser.newContext(), host = await signedIn(owner);
+  await openDoc(host);
+  const invite = (await share(owner, '/api/share/invites', { name: 'Convidado', role: 'edit', ttl: '24h' })).invites[0]!;
+  const { context, page } = await visitor(browser, seed.outsider);
+  await page.goto(invite.url);
+  await item(page, 'Plano').click();
+  await expect(editor(page)).toContainText('base', { timeout: 20_000 });
+  await page.routeWebSocket(/\/api\/collaboration/, (socket) => { const server = socket.connectToServer(); socket.onMessage(() => {}); server.onMessage((message) => socket.send(message)); });
+  await page.reload();
+  await editor(page).click();
+  await page.keyboard.type('de quem tem conta ');
+  await share(owner, '/api/share/invites/revoke', { id: invite.id });
+  await expect(page.getByRole('alertdialog', { name: 'Acesso encerrado' })).toContainText('convite foi revogado', { timeout: 45_000 });
+  const forgotten = page.waitForResponse((response) => response.url().includes('/api/remote/session?seen=1'));
+  await page.reload();
+  await expect(keptText(page)).toHaveValue(/de quem tem conta/, { timeout: 20_000 });
+  await forgotten;
+  let asked = '';
+  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
+  await page.getByRole('button', { name: 'Ir para o meu workspace' }).click();
+  expect(asked).toContain('Copie antes o texto não enviado');
+  await expect(keptText(page)).toHaveValue(/de quem tem conta/);
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('convite', { exact: false })).toHaveCount(0);
+  await context.close();
+  await owner.close();
+});
+
 test('a link this account cannot open says so in the screen language and offers a way out', async ({ browser }) => {
   const context = await browser.newContext();
   await context.addCookies([{ name: 'joinlet_session', value: seed.outsider, url: origin }]);
