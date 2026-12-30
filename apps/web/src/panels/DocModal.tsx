@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
 import { markdownTitle } from '@strukt/workspace';
 import { BookOpen, Copy, Download, FilePlus2 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -53,7 +54,7 @@ export function DocModal() {
     >
       <div className="min-h-40 overflow-y-auto px-7 py-6">
         {status === 'loading' && <p className="sk-shimmer font-medium">{uiText("Escrevendo a documentação…")}</p>}
-        {status === 'error' && <p className="text-danger">{error}</p>}
+        {status === 'error' && <p className="text-danger"><ErrorText text={error ?? ''} /></p>}
         {status === 'ready' && <article className="sk-markdown" dangerouslySetInnerHTML={{ __html: html }} />}
       </div>
     </Modal>

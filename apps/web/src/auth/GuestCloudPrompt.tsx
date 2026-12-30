@@ -1,10 +1,11 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { Button } from '../ui/Button';
 import { showToast } from '../ui/uiStore';
 import { signInToCloud } from '../workspace/boot';
 
 export function CloudSignIn() {
-  return <Button onClick={() => void signInToCloud().catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</Button>;
+  return <Button onClick={() => void signInToCloud().catch(error => showToast(errorText(error)))}>{uiText('Entrar na conta')}</Button>;
 }
 
 export function GuestCloudPrompt() {

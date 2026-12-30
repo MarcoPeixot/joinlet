@@ -1,7 +1,9 @@
-import { StorageConflict, commentsPath, createMemoryAdapter, parseComments, printComments } from '@strukt/workspace';
+import { StorageConflict, StorageRefused, commentsPath, createMemoryAdapter, parseComments, printComments } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { describe, expect, it, vi } from 'vitest';
 import type { Who } from './identity';
+import { createOutbox } from './outbox';
+import { identifyNavigation } from '../workspace/navigation';
 import { createCommentsStore } from './store';
 import type { CommentTarget, CommentsDeps } from './store';
 
@@ -286,5 +288,239 @@ describe('mentions for you', () => {
     bia.comments.attach(MAPA);
     await settled();
     expect(Object.values(bia.state().summary).map((entry) => entry.mentions)).toEqual([0, 0]);
+  });
+});
+
+describe('a reload before the comment was written', () => {
+  const kept = (adapter: StorageAdapter, storage: Storage) => {
+    const outbox = createOutbox(() => adapter, () => storage, () => ANA.owner);
+    return outbox.list(outbox.slot(MAPA)!);
+  };
+  const memory = (): Storage => {
+    const items = new Map<string, string>();
+    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k) } as Storage;
+  };
+  const open = (adapter: StorageAdapter, storage: Storage) => {
+    const session = setup(adapter, ANA, { outbox: createOutbox(() => adapter, () => storage, () => ANA.owner) });
+    session.comments.attach(MAPA);
+    return session;
+  };
+
+  it('sends it again when the item is opened, once, and then forgets it', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    // The page that goes away: its write never finishes.
+    const stuck = identifyNavigation({ ...files, write: () => new Promise<void>(() => {}) }, 'w1');
+    const before = open(stuck, storage);
+    await settled();
+    void before.comments.createThread(node(), 'Sobre a API');
+    await settled();
+    expect(await files.read(PATH)).toBeNull();
+
+    const after = open(identifyNavigation({ ...files }, 'w1'), storage);
+    await settled();
+    expect(parseComments(await files.read(PATH), 'diagram').file.threads.map((t) => t.messages[0]!.text)).toEqual(['Sobre a API']);
+    expect(after.state().file.threads).toHaveLength(1);
+    expect(kept(stuck, storage)).toEqual([]);
+  });
+
+  it('never carries it to another workspace', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const before = open(identifyNavigation({ ...files, write: () => new Promise<void>(() => {}) }, 'w1'), storage);
+    await settled();
+    void before.comments.createThread(node(), 'Só do primeiro');
+    const other = createMemoryAdapter();
+    open(identifyNavigation(other, 'w2'), storage);
+    await settled();
+    expect(await other.read(PATH)).toBeNull();
+  });
+
+  /** A workspace whose writes fail with `down.error` while it is set. */
+  const flaky = (files: StorageAdapter) => {
+    const down: { error: Error | null } = { error: null };
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { if (down.error) throw down.error; await files.write(path, text); } }, 'w1');
+    return { adapter, down };
+  };
+  const texts = async (files: StorageAdapter) => parseComments(await files.read(PATH), 'diagram').file.threads.flatMap((t) => t.messages.map((m) => m.text));
+
+  it('keeps the copy when there was no answer, and drops it when the host refuses for good', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const first = open(adapter, storage);
+    await settled();
+    for (const error of [new TypeError('Failed to fetch'), new Error('503')]) {
+      down.error = error;
+      expect(await first.comments.createThread(node(error.name), error.name)).toBe(false);
+    }
+    down.error = new StorageRefused('Este convite só pode acrescentar.');
+    expect(await first.comments.createThread(node('x'), 'recusado')).toBe(false);
+    // Opened again while still down: the failed resend keeps the copies too.
+    down.error = new TypeError('Failed to fetch');
+    open(adapter, storage);
+    await settled();
+    expect(kept(adapter, storage)).toHaveLength(2);
+    down.error = null;
+    open(adapter, storage);
+    await settled();
+    expect(await texts(files)).toEqual(['TypeError', 'Error']);
+    expect(kept(adapter, storage)).toEqual([]);
+  });
+
+  it('keeps a resend that fails after the person moved to another item', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    let fail = () => {};
+    const adapter = identifyNavigation({ ...files, write: () => new Promise<void>((_, reject) => { fail = () => reject(new TypeError('abort')); }) }, 'w1');
+    const first = open(adapter, storage);
+    await settled();
+    void first.comments.createThread(node(), 'Sobre a API');
+    await settled();
+    first.comments.attach({ kind: 'doc', slug: 'notas' });
+    fail();
+    await settled();
+    expect(kept(adapter, storage)).toHaveLength(1);
+  });
+
+  it('is only seen and sent by the person who wrote it', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const as = (who: Who) => {
+      const session = setup(adapter, who, { outbox: createOutbox(() => adapter, () => storage, () => who.owner) });
+      session.comments.attach(MAPA);
+      return session;
+    };
+    const ana = as(ANA);
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await ana.comments.createThread(node(), 'Da Ana');
+    down.error = null;
+    const bia = as(BIA);
+    await settled();
+    expect(await files.read(PATH)).toBeNull();
+    expect(bia.state().file.threads).toEqual([]);
+    as(ANA);
+    await settled();
+    expect(await texts(files)).toEqual(['Da Ana']);
+  });
+
+  it('never writes twice what is sent again from the box, or after a reload', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    let down = true;
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { if (down) throw new TypeError('Failed to fetch'); await files.write(path, text); } }, 'w1');
+    const session = open(adapter, storage);
+    await settled();
+    expect(await session.comments.createThread(node(), 'Primeira versão')).toBe(false);
+    expect(await session.comments.createThread(node(), 'Primeira versão')).toBe(false);
+    expect(kept(adapter, storage)).toHaveLength(1);
+    down = false;
+    expect(await session.comments.createThread(node(), 'Com um acerto')).toBe(true);
+    expect(await texts(files)).toEqual(['Com um acerto']);
+    open(adapter, storage);
+    await settled();
+    expect(await texts(files)).toEqual(['Com um acerto']);
+
+    // A reply, sent again from a new box after a reload, with the same words.
+    const id = session.state().file.threads[0]!.id;
+    down = true;
+    await session.comments.reply(id, 'Resposta');
+    const after = open(adapter, storage);
+    await settled();
+    down = false;
+    after.comments.open(id);
+    await after.comments.reply(id, 'Resposta');
+    expect(await texts(files)).toEqual(['Com um acerto', 'Resposta']);
+  });
+
+  /** Writes reach the file, but no answer comes back while `down`. */
+  const unanswered = (files: StorageAdapter) => {
+    const down = { is: true };
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { await files.write(path, text); if (down.is) throw new TypeError('Failed to fetch'); } }, 'w1');
+    return { adapter, down };
+  };
+
+  it('never turns what may be published into an edit of something else', async () => {
+    const files = createMemoryAdapter();
+    const { adapter, down } = unanswered(files);
+    const session = open(adapter, memory());
+    await settled();
+    await session.comments.createThread(node(), 'Primeiro assunto', 'box');
+    down.is = false;
+    expect(await session.comments.createThread(node(), 'Outro assunto', 'box')).toBe(true);
+    expect(await texts(files)).toEqual(['Primeiro assunto', 'Outro assunto']);
+  });
+
+  it('tells the box when what it sent is found in the file, and then keeps nothing', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter } = unanswered(files);
+    const session = open(adapter, storage);
+    await settled();
+    expect(await session.comments.createThread(node(), 'Chegou', 'box')).toBe(false);
+    await settled();
+    expect(session.state().arrived).toEqual({ box: 'Chegou' });
+    expect(kept(adapter, storage)).toEqual([]);
+  });
+
+  it('gives up what a box could not send when the box is emptied, and only that', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const session = open(adapter, storage);
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.createThread(node('a'), 'fica', 'one');
+    await session.comments.createThread(node('b'), 'desisti', 'two');
+    session.comments.discard('two');
+    down.error = null;
+    open(adapter, storage);
+    await settled();
+    expect(await texts(files)).toEqual(['fica']);
+  });
+
+  it.each([['drops', true], ['sends', false]])('%s a kept removal of a conversation, depending on whether someone else answered since', async (_, answer) => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const session = open(adapter, storage);
+    await settled();
+    await session.comments.createThread(node(), 'Conversa');
+    const id = session.state().file.threads[0]!.id;
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.deleteThread(id);
+    if (answer) {
+      const bia = setup(files, BIA);
+      bia.comments.attach(MAPA);
+      await settled();
+      await bia.comments.reply(id, 'Espera');
+    }
+    down.error = null;
+    const again = open(adapter, storage);
+    await settled();
+    expect(parseComments(await files.read(PATH), 'diagram').file.threads[0]!.deleted !== undefined).toBe(!answer);
+    expect(again.notes.some((note) => note.includes('não foi excluída'))).toBe(answer);
+    expect(kept(adapter, storage)).toEqual([]);
+  });
+
+  it('keeps a reply to a conversation that has not been written yet', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    let writes = 0;
+    // Only the conversation's own write fails; the reply's finds no conversation and has nothing to write.
+    const adapter = identifyNavigation({ ...files, write: async (path: string, text: string) => { if (++writes === 1) throw new TypeError('Failed to fetch'); await files.write(path, text); } }, 'w1');
+    const session = open(adapter, storage);
+    await settled();
+    const started = session.comments.createThread(node(), 'Conversa');
+    const id = session.state().file.threads[0]!.id;
+    const replied = session.comments.reply(id, 'Resposta');
+    await Promise.all([started, replied]);
+    expect(kept(adapter, storage)).toHaveLength(2);
+    open(adapter, storage);
+    await settled();
+    expect(await texts(files)).toEqual(['Conversa', 'Resposta']);
+    expect(kept(adapter, storage)).toEqual([]);
   });
 });

@@ -197,8 +197,11 @@ test('what a closed tab left unsent is delivered by the tab still open, before i
   await a.close();
   await start();
   await expect(b.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(1, { timeout: 45_000 });
-  await expect.poll(() => saved(b, 'docs/plano.md'), { timeout: 10_000 }).toContain('da aba B.');
-  const text = await saved(b, 'docs/plano.md');
-  expect([once(text, 'da aba A.'), once(text, 'da aba B.')]).toEqual([1, 1]);
+  // "Salvo" can come before the file is written (the server holds the text): wait for the file instead of reading it
+  // once. Loss or duplication still fails. #55 closes this window in the server.
+  await expect.poll(async () => {
+    const text = await saved(b, 'docs/plano.md');
+    return [once(text, 'da aba A.'), once(text, 'da aba B.')];
+  }, { timeout: 5_000 }).toEqual([1, 1]);
   await context.close();
 });

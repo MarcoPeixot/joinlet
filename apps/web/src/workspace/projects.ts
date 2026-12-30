@@ -1,5 +1,6 @@
 import { assertBetaGrowth } from '@strukt/workspace';
-import { systemMessage, uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
+import { uiText } from '../i18n';
 import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';
 import { workspace } from './appWorkspace';
 import { catalogStore, LEGACY_WORKSPACE, loadCatalog, updateCatalog } from './catalog';
@@ -26,7 +27,7 @@ async function changeCloudProject(change:()=>Promise<void>) {
   finally{catalogStore.setState({busy:false});}
 }
 
-const reason = (error: unknown) => systemMessage(error instanceof Error ? error.message : String(error));
+const reason = (error: unknown) => errorText(error);
 
 export async function resetProjectContext(root = ''): Promise<void> {
   const { githubStore } = await import('../github/session');
