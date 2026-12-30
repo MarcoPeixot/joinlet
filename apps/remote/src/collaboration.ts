@@ -14,6 +14,7 @@ import { openGithubWorkspace } from './githubWorkspace';
 import { HostedError } from './hostedStore';
 import type { createRemoteAuth } from './auth';
 import type { HostedBackend } from './hosted';
+import { errorInfo, logEvent } from './requestLog';
 
 const vanishedWorkspace = (repo: string): StorageAdapter => ({
   kind: 'folder', label: `Joinlet: ${repo}`, read: async () => null, list: async () => [],
@@ -34,6 +35,7 @@ export function createRemoteCollaboration(
   let publishingProjection=false;
   const watchedRooms=new Map<string,{workspace:string;revision:number;peers:number;lastActive:number}>();
   let rooms: ReturnType<typeof createCollaborationRooms>;
+  const saveFailed = (error: unknown) => logEvent('save', { event: 'collaboration_save_failed', ...errorInfo(error) });
   const store = createCollaborationStore({
     persistence,
     async adapter(repo) {
@@ -49,7 +51,7 @@ export function createRemoteCollaboration(
       const github = await auth.githubForGrant(grant, true);
       return openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
     },
-    onError: (room, error) => void rooms.error(room, error),
+    onError: (room, error) => { saveFailed(error); void rooms.error(room, error); },
     onProjected: (room,paths) => {
       void rooms.projected(room);
       if(!hosted||!paths.length)return;
@@ -57,7 +59,8 @@ export function createRemoteCollaboration(
       publishingProjection=true;try{for(const path of paths)hosted.notify(watched.workspace,path);}finally{publishingProjection=false;}
     },
     onGone: (room) => void rooms.gone(room),
-    onRepair: (room, repairs) => console.warn(`Colaboração: diagrama reparado no documento compartilhado (${room}): ${repairs.map((repair) => `${repair.kind} ${JSON.stringify(repair.id.slice(0, 80))}`).join(', ')}.`),
+    // Room and element ids carry titles: only how many and of which kind.
+    onRepair: (_room, repairs) => logEvent('repair', { event: 'collaboration_repair', repairs: repairs.length, kinds: [...new Set(repairs.map((repair) => repair.kind))] }),
     delayMs: 2500,
   });
   rooms = createCollaborationRooms(store);
@@ -77,6 +80,12 @@ export function createRemoteCollaboration(
   hosted?.onAccessChanged(()=>{for(const [socket,valid]of accessChecks)if(!valid())socket.close(4401);});
   let shuttingDown = false;
   const allowedOrigin = new URL(options.publicUrl).origin;
+
+  // 1000, 1001 and 1005 are ordinary endings (tab closed or moved on); during shutdown every socket is cut.
+  function logClose(code: number, durationMs: number, error: unknown): void {
+    if (shuttingDown || [1000, 1001, 1005].includes(code)) return;
+    logEvent(`ws ${code}`, { event: 'live_connection_closed', route: '/api/collaboration', code, durationMs: Math.round(durationMs), requestId: randomUUID(), ...(error === undefined ? {} : errorInfo(error)) });
+  }
 
   function reject(socket: Duplex, status: number): void {
     socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : 'Forbidden'}\r\nConnection: close\r\n\r\n`);
@@ -113,6 +122,11 @@ export function createRemoteCollaboration(
           catch { websocket.close(4429, 'Beta participant limit reached.'); }
         }, 15_000);
         heartbeat.unref();
+        const opened = performance.now();
+        let failure: unknown;
+        const failed = (error: unknown) => { failure = error; websocket.close(1011); };
+        // Without a listener a protocol error (oversized message…) would be thrown and take the process down.
+        websocket.on('error', (error) => { failure = error; });
         const peer = {
           id: randomUUID(),
           readOnly: cloud ? cloud.role !== 'edit' : false,
@@ -123,12 +137,17 @@ export function createRemoteCollaboration(
           websocket.on('message', (data: RawData, isBinary: boolean) => {
             if (!valid()) return websocket.close(4401);
             if (!isBinary) return websocket.close(1003);
-            rooms.receive(room, peer, new Uint8Array(data as Buffer)).catch(() => websocket.close(1011));
+            rooms.receive(room, peer, new Uint8Array(data as Buffer)).catch(failed);
           });
-        }).catch(() => websocket.close(1011));
-        websocket.on('close', () => { clearInterval(heartbeat); accessChecks.delete(websocket); const watched=watchedRooms.get(room);if(watched){watched.peers--;watched.lastActive=Date.now();} rooms.leave(room, peer).catch(() => {}); });
+        }).catch(failed);
+        websocket.on('close', (code: number) => { logClose(code, performance.now() - opened, failure); clearInterval(heartbeat); accessChecks.delete(websocket); const watched=watchedRooms.get(room);if(watched){watched.peers--;watched.lastActive=Date.now();} rooms.leave(room, peer).catch(saveFailed); });
       });
-    } catch (error) { reject(socket, error instanceof BetaLimitError ? 429 : 403); }
+    } catch (error) {
+      const status = error instanceof BetaLimitError ? 429 : 403;
+      // Refusals are expected; anything else is a fault of ours that the client only sees as a refusal.
+      if (!(error instanceof BetaLimitError || error instanceof HostedError)) logEvent('upgrade', { event: 'live_connection_refused', route: '/api/collaboration', status, ...errorInfo(error) });
+      reject(socket, status);
+    }
   }
 
   return { upgrade, async shutdown() {
