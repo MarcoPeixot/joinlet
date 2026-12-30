@@ -388,7 +388,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try {
       const github = await auth.githubForGrant(grant);
       auth.beta.presence(grant.repo).touch(String(github.userId));
-      return res.json({ repo: grant.repo, csrf: grant.csrf, mcpUrl: auth.resource, beta: auth.beta.status(github.userId, grant.repo) });
+      return res.json({ repo: grant.repo, csrf: grant.csrf, mcpUrl: auth.resource, account: `gh:${github.userId}`, beta: auth.beta.status(github.userId, grant.repo) });
     } catch (error) { return res.status(error instanceof BetaLimitError ? 403 : 401).json(error instanceof BetaLimitError ? error.toJSON() : { error: 'Sign in again to connect your workspace.' }); }
   });
 

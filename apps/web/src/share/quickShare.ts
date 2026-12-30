@@ -1,5 +1,6 @@
 import { readFiles, parseCommentsPath } from '@strukt/workspace';
-import { uiText, systemMessage } from '../i18n';
+import { errorText } from '../i18n/errors';
+import { uiText } from '../i18n';
 import { flushCodeEdits } from '../code/registry';
 import { workspace } from '../workspace/appWorkspace';
 import { catalogStore } from '../workspace/catalog';
@@ -48,7 +49,7 @@ export async function releaseCollaborationLink(external = true): Promise<void> {
     if (external && status.active && !status.tunnel.active) accepted(await shareClient.startTunnel({ ttl: '24h' }));
     await shareStore.getState().refresh();
   } catch (error) {
-    shareStore.setState({ error: systemMessage(error instanceof Error ? error.message : String(error)) });
+    shareStore.setState({ error: errorText(error) });
   } finally { shareStore.setState({ busy: false }); }
 }
 
