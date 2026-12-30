@@ -151,7 +151,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/diffStage.test.ts:3`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/check.test.ts:3`
 - vitest — `apps/cli/src/args.test.ts:1`
-- yaml — `apps/cli/src/releaseWorkflow.test.ts:4`
+- yaml — `apps/cli/src/releaseWorkflow.test.ts:6`
 
 ### @strukt/mcp
 
@@ -407,6 +407,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Limitações sintáticas
 
 - apps/web/e2e/chat-experience.spec.ts: Dynamic or unresolved reference at line 65, column 33.
+- apps/web/e2e/visual.spec.ts: Dynamic or unresolved reference at line 145, column 38.
 - apps/web/src/ai/draft.test.ts: Invalid syntax at line 109.
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 17.
