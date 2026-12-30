@@ -1,6 +1,6 @@
 import { withAccessPlan } from '@strukt/workspace/access-context';
 import { BETA_PLAN } from '@strukt/workspace';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fakeRunner } from '@strukt/git/testing';
@@ -351,6 +351,54 @@ describe('gitPublish and gitPrStatus', { timeout: 30_000 }, () => {
     expect([await read('apagar.md'), await read('antigo.md'), await read('solto.md')]).toEqual(['publicado\n', 'mudado de novo\n', 'meu\n']);
     expect(repo.git('log', '-1', '--format=%s')).toBe('docs(arch): Nota');
     expect(status(repo)).toEqual(['?? .arch/docs/solto.md', 'M .arch/docs/antigo.md']);
+  });
+
+  /** The same PR published several times (one commit on top of the other), then merged, then changed again. */
+  const publishedTimes = async (times: number) => {
+    const { repo } = await merged();
+    let branch = '';
+    for (let n = 1; n <= times; n++) {
+      repo.write('.arch/docs/apagar.md', `v${n}\n`);
+      // Only in the first publication, so later commits of the PR do not touch it.
+      if (n === 1) repo.write('.arch/docs/antigo.md', 'publicado\n');
+      const done = await gitPublish(repo.runner, { dir: repo.dir, title: 'Nota' });
+      expect(done).toMatchObject({ ok: true, ...(branch ? { branch } : {}) });
+      branch = done.ok ? done.branch : '';
+    }
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', branch);
+    repo.prs[0]!.state = 'MERGED';
+    repo.write('.arch/docs/apagar.md', 'novo\n');
+    const read = (file: string) => readFile(join(repo.dir, '.arch/docs', file), 'utf8');
+    return { repo, read };
+  };
+
+  for (const times of [2, 3]) {
+    it(`pulls after a PR of ${times} publications, keeping the newer edit and a file taken back`, async () => {
+      const { repo, read } = await publishedTimes(times);
+      repo.git('checkout', '--', '.arch/docs/antigo.md');
+      expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+      expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['novo\n', 'publicado\n']);
+      expect(status(repo)).toEqual(['M .arch/docs/apagar.md']);
+    });
+  }
+
+  it('still refuses after several publications when someone else changed the file', async () => {
+    const { repo, read } = await publishedTimes(2);
+    const other = join(repo.home, 'colega');
+    repo.sh(repo.home, 'clone', '-q', repo.origin, other);
+    await writeFile(join(other, '.arch/docs/apagar.md'), 'colega\n');
+    repo.sh(other, '-c', 'user.name=Colega', '-c', 'user.email=colega@example.test', 'commit', '-qam', 'colega');
+    repo.sh(other, 'push', '-q', 'origin', 'main');
+    expect(await pull(repo.runner, repo.dir)).toMatchObject({ ok: false, error: expect.stringContaining('mudanças locais') });
+    expect(await read('apagar.md')).toBe('novo\n');
+  });
+
+  it('pulls a merged change that only made a file executable', async () => {
+    const { repo, publishAndMerge } = await merged();
+    await chmod(join(repo.dir, '.arch/docs/apagar.md'), 0o755);
+    await publishAndMerge();
+    expect(await pull(repo.runner, repo.dir)).toEqual({ ok: true });
+    expect(status(repo)).toEqual([]);
   });
 
   it('never turns a revert a colleague made into a change of the person', async () => {
