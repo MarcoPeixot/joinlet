@@ -6,6 +6,7 @@ import type { ItemKind } from './manifest';
 import { perspectivesPath } from './perspectives';
 import { uniqueSlug } from './slug';
 import { writeBatch } from './repository/transaction';
+import { StorageConflict } from './storage';
 import type { StorageAdapter } from './storage';
 import { loadWorkspace, workspaceFiles } from './workspace';
 import type { WorkspaceData } from './workspace';
@@ -48,6 +49,12 @@ async function entriesOf(adapter: Reader): Promise<TrashEntry[]> {
 
 export async function listTrash(adapter: Reader): Promise<TrashEntry[]> {
   return (await entriesOf(adapter)).filter((entry) => !expired(entry));
+}
+
+/** A missing item file under a name the trash holds: the name is not free, though a guest is not told why. */
+export async function trashedName(adapter: Reader, path: string): Promise<boolean> {
+  const [, list, slug] = /^(docs|diagrams|sketches)\/([^/.]+)\./.exec(path) ?? [];
+  return !!slug && await adapter.read(path) === null && (await listTrash(adapter)).some((entry) => ITEM_LIST[entry.kind] === list && entry.slug === slug);
 }
 
 /** Removes what is past `TRASH_DAYS`, or everything. */
@@ -112,6 +119,9 @@ async function passOn(adapter: StorageAdapter, lines: Board['connections']): Pro
 
 /** Brings an item back; a name taken in the meantime gets another one. Returns the slug, or `null` when it is gone. */
 export async function restoreTrash(adapter: StorageAdapter, id: string): Promise<{ kind: ItemKind; slug: string } | null> {
+  const meta = `${TRASH_DIR}/${id}/item.json`;
+  // Read before the list: whoever restores first changes it, and everyone else's write below is refused.
+  const listed = await adapter.read(meta);
   const entry = (await listTrash(adapter)).find((found) => found.id === id);
   const loaded = entry && await loadWorkspace(adapter);
   if (!entry || !loaded) return null;
@@ -147,7 +157,14 @@ export async function restoreTrash(adapter: StorageAdapter, id: string): Promise
     if (path !== MANIFEST_PATH && /^(diagrams|docs|sketches)\//.test(path)) continue;
     if (before[path] !== after[path]) changes.push({ path, text: after[path]!, expected: await adapter.read(path) });
   }
-  await writeBatch(adapter, changes);
+  // Last, so a write that fails on the way keeps the entry. Emptied, not removed: removing what is gone counts as done.
+  changes.push({ path: meta, text: '', expected: listed });
+  try {
+    await writeBatch(adapter, changes);
+  } catch (error) {
+    if (error instanceof StorageConflict && !(await listTrash(adapter)).some((found) => found.id === id)) return null;
+    throw error;
+  }
   await removeEntry(adapter, id);
   await passOn(adapter, waiting);
   return { kind: entry.kind, slug };
