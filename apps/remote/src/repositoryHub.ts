@@ -209,8 +209,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   }));
   router.post('/api/repository-connector/reply',protect((req,res)=>{
     const c=connector(req),id=req.body?.id;
-    if(typeof id!=='string'||!queue.commands(c.id).some(command=>command.id===id))throw Error('Unknown connector request.');
-    db.query('INSERT OR REPLACE INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(id,c.id,values.seal(JSON.stringify(req.body.result),`repository-reply:${c.id}`),now());queue.ack(c.id,id);res.json({ok:true});
+    const command=typeof id==='string'?queue.commands(c.id).find(command=>command.id===id):undefined;
+    if(!command)throw Error('Unknown connector request.');
+    // Kept only while somebody waits for it (`askConnector`, two minutes at most): a restart or an older server leaves rows behind.
+    db.query('DELETE FROM repository_replies WHERE created<?').run(now()-600_000);
+    if(/^(source_|inspect$)/.test(JSON.parse(command.data).type))db.query('INSERT OR REPLACE INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(id,c.id,values.seal(JSON.stringify(req.body.result),`repository-reply:${c.id}`),now());
+    queue.ack(c.id,command.id);res.json({ok:true});
   }));
   // Changes only the named fields, in one statement: writing the whole record back could bring a disconnected token back. `null` removes a field.
   const patchData=(id:string,change:Record<string,unknown>)=>{db.query('UPDATE repository_connections SET data=json_patch(data,?) WHERE id=?').run(JSON.stringify(change),id);};
