@@ -1,3 +1,4 @@
+import { lineLocator } from '@strukt/core';
 import type { Span } from '@strukt/core';
 
 /** A parsed JSON value with the source span of every value and key (for line/column diagnostics). */
@@ -33,17 +34,19 @@ class JsonError extends Error {
   }
 }
 
+/** 1-based line/column of any character index of `text`; reuse it when there is more than one to find. */
+export function positionFinder(text: string): (index: number) => { line: number; column: number } {
+  const locate = lineLocator(text);
+  return (index) => {
+    const end = Math.min(index, text.length);
+    const { line, lineStart } = locate(end);
+    return { line, column: Math.max(1, end - lineStart + 1) };
+  };
+}
+
 /** 1-based line/column of a character index. */
 export function positionOf(text: string, index: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  for (let i = 0; i < index && i < text.length; i++) {
-    if (text[i] === '\n') {
-      line++;
-      lineStart = i + 1;
-    }
-  }
-  return { line, column: Math.max(1, Math.min(index, text.length) - lineStart + 1) };
+  return positionFinder(text)(index);
 }
 
 class Scanner {
