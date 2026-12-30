@@ -39,7 +39,7 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
    * clash, what is on screen is written and the disk's version is kept aside, for the person to choose. Comments and
    * versions have their own rules and are never merged here.
    */
-  async function merge(changes: Change[], refused: unknown, send: (merged: Change[]) => Promise<unknown>): Promise<void> {
+  async function merge(changes: Change[], refused: unknown, send: (merged: Change[]) => Promise<unknown>, attempt = 1): Promise<void> {
     if (!(refused instanceof StorageConflict) || !changes.every((change) => isWatchedPath(change.path))) throw refused;
     const disks = new Map<string, string | null>();
     const settled = await Promise.all(changes.map(async (change) => {
@@ -53,7 +53,13 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     if (!settled.some((file) => file.met)) throw refused;
     // A document that is gone from the disk and its list is not written back.
     const written = settled.filter(({ change, next }) => change.text === null || next !== null);
-    if (written.length) await send(written.map(({ change, next, met }) => (met ? { path: change.path, text: next, expected: disks.get(change.path)! } : change)));
+    try {
+      if (written.length) await send(written.map(({ change, next, met }) => (met ? { path: change.path, text: next, expected: disks.get(change.path)! } : change)));
+    } catch (error) {
+      // Written again from outside between the read and this send: meet it once more, a few times.
+      if (attempt === 3) throw error;
+      return merge(changes, error, send, attempt + 1);
+    }
     const joined: string[] = [];
     for (const { change, next, copy, met } of settled) {
       if (copy) tell(change.path, next === null ? '' : change.text!, next ?? '', copy);

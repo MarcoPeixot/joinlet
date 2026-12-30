@@ -103,4 +103,26 @@ describe('createRepositoryAdapter with two windows', () => {
     expect(disk.has('docs/a.md')).toBe(false);
     expect(copies(disk, 'docs/a.md')).toEqual([2, 3, 4].map((i) => doc(`digitado ${i}`)));
   });
+
+  it('meets the disk again when it is written between the read and the resend, keeping one copy of each text', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const disk = new Map([['docs/a.md', doc('um')]]);
+    engine(disk);
+    const served = globalThis.fetch;
+    let outside: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = init && JSON.parse(String(init.body)) as { path: string };
+      if (body?.path === 'docs/a.md' && outside.length) disk.set('docs/a.md', outside.shift()!);
+      return served(url, init);
+    });
+    const adapter = createRepositoryAdapter('/again');
+    await adapter.read('docs/a.md');
+    outside = [doc('de fora'), doc('de fora')];
+    await adapter.write('docs/a.md', doc('meu'));
+    expect(disk.get('docs/a.md')).toBe(doc('meu'));
+    expect(copies(disk, 'docs/a.md')).toEqual([doc('de fora')]);
+    outside = [1, 2, 3, 4].map((i) => doc(`fora ${i}`));
+    await expect(adapter.write('docs/a.md', doc('meu 2'))).rejects.toThrow('mudou');
+  });
 });
