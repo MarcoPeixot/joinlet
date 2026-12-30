@@ -2691,7 +2691,7 @@
         "contains": "post('/api/repository-connector/update'",
         "line": 112,
         "path": "apps/server/src/connector.ts",
-        "snippet": "417acadd"
+        "snippet": "2e4a1864"
       }
     ],
     "edge:Connector→Local": [
@@ -2727,7 +2727,7 @@
       },
       {
         "contains": "path==='/api/repository-connector/analyze'",
-        "line": 90,
+        "line": 88,
         "path": "apps/server/src/connector.ts",
         "snippet": "d1a9af12"
       },

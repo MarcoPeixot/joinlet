@@ -22,3 +22,23 @@ export async function retryWhileBusy(send: () => Promise<Response>, signal: Abor
     if (signal.aborted) return response;
   }
 }
+
+/**
+ * The upload given up on. It is not sent again by every waiting command, but by itself after a minute, then further
+ * apart (up to 15 minutes): a cloud edit must not stay unconfirmed until somebody touches the folder.
+ */
+export function createGivenUp(again: () => void) {
+  let sending: string | undefined, wait = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => { clearTimeout(timer); sending = undefined; wait = 0; };
+  return {
+    clear,
+    get active() { return wait > 0; },
+    holds: (next: string) => next === sending,
+    failed(next: string) {
+      clearTimeout(timer);
+      sending = next;
+      wait = Math.min(wait * 2 || 60_000, 15 * 60_000);
+      timer = setTimeout(() => { sending = undefined; again(); }, wait);
+    },
+  };
+}

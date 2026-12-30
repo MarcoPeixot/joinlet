@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { retryWhileBusy } from './connectorRetry';
+import { createGivenUp, retryWhileBusy } from './connectorRetry';
 
 afterEach(() => vi.useRealTimers());
 const answer = (status: number, after?: string) => new Response(null, { status, headers: after ? { 'retry-after': after } : {} });
@@ -30,4 +30,22 @@ describe('the connector when the server says not now', () => {
     const waiting = retryWhileBusy(async () => answer(503, '300'), stop.signal, () => stop.abort());
     expect((await waiting).status).toBe(503);
   });
+});
+
+it('sends what it gave up on again by itself, after a minute and then further apart', async () => {
+  vi.useFakeTimers();
+  const again = vi.fn(), givenUp = createGivenUp(again);
+  givenUp.failed('a');
+  expect(givenUp.holds('a')).toBe(true);
+  expect(givenUp.holds('b')).toBe(false);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(again).toHaveBeenCalledTimes(1);
+  expect(givenUp.holds('a')).toBe(false);
+  givenUp.failed('a');
+  await vi.advanceTimersByTimeAsync(119_000);
+  expect(again).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(again).toHaveBeenCalledTimes(2);
+  givenUp.clear();
+  expect(givenUp.active).toBe(false);
 });
