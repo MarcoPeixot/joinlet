@@ -203,7 +203,7 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
       // a line, live, theirs goes first: right after ours is where the person's cursor is, and it would split a word.
       const ownLine = (!start || from[start - 1] === '\n') && (start === from.length || from[start] === '\n');
       if (ownLine) merged = join(a, b, behind, a.endsWith('\n') ? '' : '\n');
-      else merged = behind || a.endsWith('\n') ? join(a, b, behind, '') : join(b, a, false, '');
+      else merged = a.endsWith('\n') || (behind && !b.endsWith('\n')) ? join(a, b, behind, '') : join(b, a, behind, '');
     } else {
       // At one place, what is only inserted goes before what replaces or removes, whole lines first, whichever side it is.
       const rank = (change: Change) => change.end > change.start ? 2 : change.add[change.add.length - 1] === '\n' ? 0 : 1;

@@ -49,6 +49,9 @@ describe('mergeTexts', () => {
     expect(mergeTexts(base, one, other)).toBe(expected);
     expect(mergeTexts(base, other, one)).toBe(expected);
   });
+  it.each([false, true])('keeps a whole line the file inserted before the line typed into, behind: %s', (behind) => {
+    expect(mergeTexts('l1.\nl2.\n', 'l1.\nhoje l2.\n', 'l1.\n## Título\nl2.\n', behind)).toBe('l1.\n## Título\nhoje l2.\n');
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
