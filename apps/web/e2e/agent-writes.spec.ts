@@ -223,3 +223,65 @@ test('restoring does not stop someone typing in another document', async ({ page
   await page.keyboard.type(' depois');
   await expect.poll(async () => (await call('get_doc', { slug: 'atual' })).text, { timeout: 20_000 }).toContain('depois');
 });
+
+/** A cloud workspace with about 2 KB left, and `Cheia` open with text that no longer fits in it. */
+async function fullWorkspace(page: Page) {
+  await signUp(page);
+  const call = await agent(page);
+  expect((await call('write_doc', { title: 'Cheia', markdown: '# Cheia\n\ninicio \n' })).error).toBe(false);
+  const cloud = await files(page);
+  const post = async (path: string, bytes: number) => (await page.request.post(`${origin}/api/remote/workspace`, {
+    headers: { 'x-strukt-csrf': cloud.csrf, origin }, data: { repo: cloud.repo, path, text: 'x'.repeat(bytes), expected: null },
+  })).status();
+  for (let i = 0; i < 26; i++) expect(await post(`docs/peso-${i}.md`, 999_000)).toBe(200);
+  // What is left after that is a little under 241 KB: fill it in halving steps.
+  for (let bytes = 128_000, i = 0; bytes >= 1_000; bytes = Math.floor(bytes / 2), i++) await post(`docs/resto-${i}.md`, bytes);
+  await page.reload();
+  await row(page, 'Cheia').click();
+  const editor = page.locator('.cm-content');
+  await editor.getByText('inicio').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(`${'nao cabe '.repeat(600)}FIM`);
+  await expect(page.getByRole('status', { name: 'Falha ao gravar as mudanças no host.' })).toBeVisible({ timeout: 20_000 });
+  expect(await cloud.read('docs/cheia.md')).not.toContain('FIM');
+  const free = async () => {
+    const response = await page.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': cloud.csrf, origin }, data: { repo: cloud.repo, path: 'docs/peso-0.md', remove: true, expected: 'x'.repeat(999_000) } });
+    expect(response.status()).toBe(200);
+  };
+  return { call, cloud, editor, free };
+}
+
+test('full workspace: what an agent deletes keeps the text that never fit, and comes back once there is room', async ({ page }) => {
+  const { call, cloud, editor, free } = await fullWorkspace(page);
+  const removed = await call('delete_item', { kind: 'doc', slug: 'cheia' });
+  expect(removed.error, removed.text).toBe(false);
+  const copy = (await cloud.trash()).find((path) => path.endsWith('docs/cheia.md'))!;
+  expect(await cloud.read(copy)).toContain('FIM');
+  const restore = nav(page).getByRole('button', { name: 'Restaurar Cheia', exact: true });
+  await restore.click();
+  await expect(page.getByText('Não foi possível restaurar. Tente de novo.')).toBeVisible();
+  expect(await cloud.read(copy)).toContain('FIM');
+  await free();
+  await restore.click();
+  await expect.poll(() => cloud.read('docs/cheia.md')).toContain('FIM');
+  await row(page, 'Cheia').click();
+  await expect(editor).toContainText('FIM');
+});
+
+test('full workspace: deleting on screen and undoing keeps the text that never fit', async ({ page }) => {
+  const { cloud, editor, free } = await fullWorkspace(page);
+  await row(page, 'Cheia').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Excluir' }).click();
+  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Excluir' });
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  await expect(row(page, 'Cheia')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Desfazer' }).click();
+  await expect(row(page, 'Cheia')).toBeVisible();
+  await free();
+  await row(page, 'Cheia').click();
+  await expect(editor).toContainText('FIM');
+  await page.reload();
+  await row(page, 'Cheia').click();
+  await expect(editor).toContainText('FIM');
+  expect(await cloud.read('docs/cheia.md')).toContain('FIM');
+});
