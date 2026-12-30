@@ -1,7 +1,9 @@
 import { Building2, Check, Upload } from 'lucide-react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useEffect, useRef, useState } from 'react';
 import type { Manifest } from '@strukt/workspace';
-import { systemMessage, uiText } from '../i18n';
+import { uiText } from '../i18n';
 import { useDiagram } from '../state/appStore';
 import { Button } from '../ui/Button';
 import { inputClass } from '../ui/controls';
@@ -52,7 +54,7 @@ function WorkspaceForm({ initial }: { initial: Manifest }) {
       if (state.save !== 'saved') throw new Error(state.saveError ?? uiText('As alterações ainda não foram salvas. Tente novamente.'));
       const next = state.data!.manifest;
       setBase(next); setName(next.name); setDescription(next.description ?? ''); setSaved(true);
-    } catch (cause) { setError(systemMessage(cause instanceof Error ? cause.message : String(cause))); }
+    } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   }
   return <form className="flex flex-col gap-6" onSubmit={event => { event.preventDefault(); void save(); }} onChange={() => setSaved(false)}>
@@ -76,7 +78,7 @@ function WorkspaceForm({ initial }: { initial: Manifest }) {
           const request = ++upload.current;
           setError(''); setBusy(true);
           try { const value = await readWorkspaceLogo(file); if (request === upload.current) { setLogo(value); setSaved(false); } }
-          catch (cause) { if (request === upload.current) setError(systemMessage(cause instanceof Error ? cause.message : String(cause))); }
+          catch (cause) { if (request === upload.current) setError(errorText(cause)); }
           finally { if (request === upload.current) setBusy(false); }
         }} />
       </div>
@@ -89,7 +91,7 @@ function WorkspaceForm({ initial }: { initial: Manifest }) {
       </label>
     </fieldset>
     <p className="text-caption text-muted">{uiText('Essas informações pertencem a este workspace e acompanham sua exportação.')}</p>
-    {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
     <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
       <Button type="submit" variant="primary" disabled={locked || busy || !name.trim() || (!dirty && !error)}>{busy ? uiText('Salvando…') : uiText('Salvar alterações')}</Button>
       {dirty && <Button disabled={busy} variant="ghost" onClick={() => { setName(base.name); setDescription(base.description ?? ''); setLogo(base.logo ?? null); setError(''); setSaved(false); }}>{uiText('Descartar alterações')}</Button>}

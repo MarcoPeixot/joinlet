@@ -1,4 +1,5 @@
 import { AnimatePresence, m } from 'motion/react';
+import { ErrorText } from './ErrorText';
 import { useEffect, useRef } from 'react';
 import { SPRING } from './motion';
 import type { ToastAction } from './uiStore';
@@ -7,7 +8,7 @@ import { pauseToast, resumeToast, runToastAction, uiStore, useUi } from './uiSto
 export function ToastBody({ message, action, actionRef }: { message: string; action: ToastAction | null; actionRef?: React.Ref<HTMLButtonElement> }) {
   return (
     <>
-      <span>{message}</span>
+      <span><ErrorText text={message} /></span>
       {action && (
         <button ref={actionRef} type="button" className="-my-1 rounded-full px-2 py-1 font-semibold underline underline-offset-2 hover:opacity-80" onClick={runToastAction}>
           {action.label}

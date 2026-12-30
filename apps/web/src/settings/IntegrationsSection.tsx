@@ -1,4 +1,6 @@
 import { IntegrationIcon } from '../integrations/IntegrationIcon';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import type { IntegrationBrand } from '../integrations/IntegrationIcon';
 import { uiText } from '../i18n';
 import { Check, ExternalLink, KeyRound, LoaderCircle, ServerOff, X } from 'lucide-react';
@@ -258,7 +260,7 @@ function PublishGroup({ view }: { view: IntegrationsView }) {
       const res = await integrationsApi.publish({ target, title, markdown, ...(svg ? { svg, svgName: `${diagram}.svg` } : {}) });
       setOutcome(res.ok ? { ok: true, message: uiText("Publicado no {0}.", [target === 'notion' ? 'Notion' : 'Confluence']), url: res.value.url, warnings: res.value.warnings } : { ok: false, message: res.error });
     } catch (cause) {
-      setOutcome({ ok: false, message: cause instanceof Error ? cause.message : uiText("Não foi possível publicar.") });
+      setOutcome({ ok: false, message: errorText(cause) });
     } finally {
       setBusy(null);
     }
@@ -292,7 +294,7 @@ function PublishGroup({ view }: { view: IntegrationsView }) {
         </div>
         {outcome && (
           <div role="status" className={`flex flex-col gap-1 text-caption ${outcome.ok ? 'text-(--sk-diff-added)' : 'text-danger'}`}>
-            <span className="flex items-start gap-1.5">{outcome.ok ? <Check size={13} className="mt-0.5 flex-none" /> : <X size={13} className="mt-0.5 flex-none" />}{outcome.message}</span>
+            <span className="flex items-start gap-1.5">{outcome.ok ? <Check size={13} className="mt-0.5 flex-none" /> : <X size={13} className="mt-0.5 flex-none" />}<span><ErrorText text={outcome.message} /></span></span>
             {link && <a className="inline-flex items-center gap-1 text-accent hover:underline" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} />{uiText("Abrir a página")}</a>}
             {outcome.warnings?.map((warning) => <span key={warning} className="text-muted">{uiText("Aviso:")} {warning}</span>)}
           </div>

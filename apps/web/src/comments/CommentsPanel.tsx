@@ -1,4 +1,6 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { own } from '@strukt/core';
 import { liveThreads } from '@strukt/workspace';
 import type { CommentThread } from '@strukt/workspace';
@@ -62,7 +64,7 @@ function WhoAmI() {
   if (!who.named) return null;
   const save = () => {
     try { setCommentName(name); setEditing(false); setProblem(null); }
-    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+    catch (error) { setProblem(errorText(error)); }
   };
   return (
     <div className="flex flex-col gap-1.5 border-b border-line px-3.5 py-2">
@@ -80,7 +82,7 @@ function WhoAmI() {
           <IconButton label={uiText("Mudar meu nome")} iconSize={12} onClick={() => { setName(who.name); setEditing(true); }}><Pencil /></IconButton>
         </div>
       )}
-      {problem && <p role="alert" className="text-caption text-danger">{problem}</p>}
+      {problem && <p role="alert" className="text-caption text-danger"><ErrorText text={problem} /></p>}
     </div>
   );
 }
