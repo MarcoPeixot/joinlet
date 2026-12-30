@@ -191,6 +191,26 @@ try {
     assert.equal(repo.published('docs/notas.md'), DOC('Notas', 'preso'));
   }
 
+  // The agent token is revoked, or the repository disconnected, while a publication writes: neither comes back.
+  for (const gone of ['token', 'connection'] as const) {
+    const repo = await connect({}, { 'docs/notas.md': DOC('Notas') });
+    await repo.publish();
+    assert.equal((await repo.request(`/api/repositories/${repo.id}/mcp`, {})).status, 200);
+    const owner = repo.remote().repositories.queue.get(repo.id)!.owner;
+    let fired = false;
+    repo.github.before(/\/git\/trees$/, () => {
+      fired = true;
+      if (gone === 'token') assert.ok(repo.remote().repositories.revokeAgentToken(owner, `repository:${repo.id}`));
+      else repo.remote().repositories.queue.remove(repo.id);
+    });
+    await repo.edit('docs/notas.md', DOC('Notas', gone));
+    await repo.run().catch((error) => { if (gone === 'token') throw error; });
+    assert.ok(fired);
+    const left = repo.remote().repositories.queue.get(repo.id);
+    if (gone === 'token') assert.equal(JSON.parse(left!.data).mcp, undefined);
+    else assert.equal(left, null);
+  }
+
   // The server restarts with a publication still waiting.
   {
     const repo = await connect({}, { 'docs/notas.md': DOC('Notas') });

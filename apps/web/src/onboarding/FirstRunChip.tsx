@@ -40,7 +40,7 @@ export function FirstRunChip() {
     <div
       role="status"
       aria-label={uiText("Primeiro acesso")}
-      className="sk-float pointer-events-auto absolute left-1/2 top-[calc(var(--sk-chrome-bottom,var(--sk-header-height))+12px)] z-20 max-sm:top-[calc(var(--sk-header-height)+72px)] flex w-max max-w-[calc(100%-136px)] max-sm:max-w-[calc(100%-24px)] sm:max-w-[calc(100%-9rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-0.5 gap-y-1 rounded-panel py-1 pl-3 pr-1 text-caption"
+      className="sk-float pointer-events-auto absolute left-1/2 top-[calc(var(--sk-chrome-bottom,var(--sk-header-height))+12px)] z-20 max-sm:top-[calc(var(--sk-header-height)+72px)] flex w-max max-w-[calc(100%-136px)] max-sm:max-w-[calc(100%-16px)] sm:max-w-[calc(100%-9rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-0.5 gap-y-1 rounded-panel py-1 pl-3 pr-1 text-caption"
     >
       <Sparkles size={13} className="mr-1 text-accent max-sm:hidden" aria-hidden />
       {/* Short enough on a phone to keep the note on one line. */}
