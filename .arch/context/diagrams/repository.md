@@ -588,13 +588,13 @@
 - `repo_d4ff4b28356bed`: `packages/workspace/src/beta.ts#L1` — trecho esperado: `import { parseManifest } from './manifest';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/board.ts#L1` — trecho esperado: `import { RESERVED_NAME, own } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaboration.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationBudget.ts#L1` — trecho esperado: `import { CollaborationRefusal } from './collaborationSanitize';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationEntry.ts#L1` — trecho esperado: `export * from './collaboration';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationFiles.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationPresence.ts#L1` — trecho esperado: `/**`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationRoom.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSanitize.ts#L1` — trecho esperado: `import { CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DEFAULT_STYLE, DIRECTIONS, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, own, validParents } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSqlite.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationStore.ts#L1` — trecho esperado: `import { writeBatch } from './repository/transaction';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L3` — trecho esperado: `'node:fs/promises'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L4` — trecho esperado: `'node:path'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/health.ts#L1` — trecho esperado: `import { open, readFile, realpath, stat } from 'node:fs/promises';`
