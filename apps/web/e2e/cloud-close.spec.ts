@@ -124,4 +124,68 @@ for (const latency of [0, 400]) test.describe(`${latency} ms network`, () => {
     await expect(nav(again)).toBeVisible();
     await expect(async () => check(again, await stored(again))).toPass({ timeout: 6000 });
   });
+
+  const leaveNow = async (page: Page, how: 'close' | 'F5') => {
+    let again = page;
+    if (how === 'F5') { page.on('dialog', dialog => void dialog.accept()); await page.reload(); }
+    else { again = await page.context().newPage(); await page.close(); await again.goto(`${origin}/app/?lang=pt-BR`); }
+    await expect(nav(again)).toBeVisible();
+    return again;
+  };
+  const KINDS = { documento: 'docs', diagrama: 'diagrams', sketch: 'sketches' } as const;
+  const listed = async (page: Page, kind: keyof typeof KINDS) => titles((await stored(page)).manifest[KINDS[kind]]).sort();
+
+  for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) for (const how of ['stay', 'F5'] as const) test(`a ${kind} whose creation was applied but never answered is one item (${how})`, async ({ page }) => {
+    await signUp(page);
+    let lost = false;
+    await page.route(url => url.pathname === '/api/remote/workspace', async route => {
+      if (lost || route.request().method() !== 'POST') return route.fallback();
+      lost = true;
+      await route.fetch();
+      await route.abort();
+    });
+    await name(page, `Novo ${kind}`, `Nome do ${kind}`, 'Perdido');
+    await expect.poll(() => lost).toBe(true);
+    const again = how === 'F5' ? await leaveNow(page, 'F5') : page;
+    await expect(row(again, 'Perdido')).toHaveCount(1);
+    await saved(again);
+    await again.waitForTimeout(2000);
+    expect(await listed(again, kind)).toEqual(['Perdido']);
+  });
+
+  for (const gap of [0, 150, 600]) test(`two documents created ${gap} ms apart both survive closing the tab`, async ({ page }) => {
+    await signUp(page);
+    await name(page, 'Novo documento', 'Nome do documento', 'Um');
+    await page.waitForTimeout(gap);
+    await name(page, 'Novo documento', 'Nome do documento', 'Dois');
+    const again = await leaveNow(page, 'close');
+    await expect.poll(() => listed(again, 'documento')).toEqual(['Dois', 'Um']);
+  });
+
+  test('a document created right after somebody else changed the list survives closing the tab', async ({ page }) => {
+    test.setTimeout(60_000);
+    await signUp(page);
+    const session = await (await page.request.get(`${origin}/api/remote/session`)).json() as { repo: string; csrf: string };
+    const before = (await stored(page)).files['strukt.json']!, next = JSON.parse(before);
+    next.docs.push({ slug: 'deles', title: 'Deles' });
+    const response = await page.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': session.csrf, origin }, data: { repo: session.repo, changes: [{ path: 'strukt.json', text: JSON.stringify(next, null, 2) + '\n', expected: before }, { path: 'docs/deles.md', text: '# Deles\n', expected: null }] } });
+    expect(response.status()).toBe(200);
+    await expect(row(page, 'Deles')).toBeVisible({ timeout: 30_000 });
+    await name(page, 'Novo documento', 'Nome do documento', 'Meu');
+    const again = await leaveNow(page, 'close');
+    await expect.poll(() => listed(again, 'documento')).toEqual(['Deles', 'Meu']);
+  });
+
+  test('the screen says it is saving while a creation is on its way', async ({ page }) => {
+    await signUp(page);
+    await saved(page);
+    let release = () => {};
+    const held = new Promise<void>(done => { release = done; });
+    await page.route(url => url.pathname === '/api/remote/workspace', async route => { if (route.request().method() === 'POST') await held; await route.fallback(); });
+    await name(page, 'Novo documento', 'Nome do documento', 'Lento');
+    await expect(page.getByRole('status', { name: /^Salvando/ })).toBeVisible();
+    release();
+    await expect(row(page, 'Lento')).toBeVisible();
+    await saved(page);
+  });
 });

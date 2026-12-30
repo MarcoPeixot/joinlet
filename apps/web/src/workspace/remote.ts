@@ -145,14 +145,25 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     const manifest = sent.find((change) => change.path === MANIFEST_PATH)!;
     const stored = async (file: string) => (await request(`${endpoint}&path=${encodeURIComponent(file)}`)).text as string | null;
     let merged: { base: string | null } | undefined;
+    // The host adds the item to its list as it is now, and applies one id once: a lost answer is simply asked again.
+    const create = { path, id: crypto.randomUUID() };
+    let lost = 0;
     manifestWrites++;
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          await post('/api/remote/workspace', { changes: sent, merges: true });
+          const answer = await post('/api/remote/workspace', { changes: sent, merges: true, create });
+          if (typeof answer.manifest === 'string' && answer.manifest !== manifest.text) {
+            merged ??= { base: manifest.expected };
+            manifest.text = answer.manifest;
+          }
           break;
         } catch (error) {
-          if (!(error instanceof StorageConflict) || attempt >= MANIFEST_RETRIES) throw error;
+          if (!(error instanceof StorageConflict)) {
+            if (lost++ < 2) { attempt--; continue; }
+            throw error;
+          }
+          if (attempt >= MANIFEST_RETRIES) throw error;
           const theirs = await stored(MANIFEST_PATH);
           if (theirs === manifest.expected || await stored(path) !== null) throw error;
           merged ??= { base: manifest.expected };
