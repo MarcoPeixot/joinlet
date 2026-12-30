@@ -54,7 +54,7 @@ main() {
   work=$(mktemp -d "$home/.download.XXXXXX")
   pid= tty_state=
   trap 'stop_check; rm -rf "$work"' EXIT
-  trap 'exit 130' INT TERM
+  trap "trap '' HUP INT TERM; exit 130" HUP INT TERM
 
   asset=joinlet-$os-$arch.tar.gz
   version= waited=0

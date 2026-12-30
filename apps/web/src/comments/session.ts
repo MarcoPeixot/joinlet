@@ -10,6 +10,7 @@ import { collaborationViewState } from '../workspace/collaborationView';
 import { browserEnvironment, renameWho, resolveWho } from './identity';
 import type { Who } from './identity';
 import { mentionCandidates, rememberPeople, remembered } from './people';
+import { createOutbox } from './outbox';
 import { createCommentsStore } from './store';
 import type { CommentsState, CommentTarget } from './store';
 
@@ -75,6 +76,8 @@ export const comments = createCommentsStore({
     },
   },
   names: () => currentCandidates().map((person) => person.name),
+  // The person as the session names them: a guest or a Cloud account by `member`, a GitHub repository by `account`.
+  outbox: createOutbox(() => workspace.storage(), local, () => { const session = collaborationSession(); return session?.member ?? session?.account; }),
 });
 
 export function useComments<T>(selector: (state: CommentsState) => T): T {
