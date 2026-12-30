@@ -206,9 +206,11 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       for(const[path,text]of texts)if(uploaded.get(path)!==text)files[path]=text;
       if(stable)for(const path of uploaded.keys())if(!texts.has(path)&&!scan.isLeftOut(path))files[path]=null;
       for(const path of recheck)if(!scan.isLeftOut(path))files[path]=scan.texts.get(path)??null;
-      const sending=JSON.stringify([lastStatus.phase,files,[...scan.leftOut]]);
+      const pending=pendingList(scan.leftOut,lastStatus.pending??[]);
+      // With the pending list, so that a file newly left out is told even after giving up on this upload.
+      const sending=JSON.stringify([lastStatus.phase,files,pending]);
       if(givenUp.holds(sending))return;
-      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending:pendingList(scan.leftOut,lastStatus.pending??[])},files,ack}).catch(error=>{if(!stopped&&(error instanceof GaveUp||givenUp.active))givenUp.failed(sending);throw error;});
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending},files,ack}).catch(error=>{if(!stopped&&(error instanceof GaveUp||givenUp.active))givenUp.failed(sending);throw error;});
       givenUp.clear();
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
