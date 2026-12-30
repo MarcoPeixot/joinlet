@@ -1,6 +1,7 @@
 import { uiText } from '../i18n';
 import { own } from '@strukt/core';
-import { diagramSlugOf, docSlugOf, removeComments, removeVersions } from '@strukt/workspace';
+import { printDiagramJson } from '@strukt/json';
+import { diagramSlugOf, docSlugOf, removeComments, diagramPath, docPath, removeVersions, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
 import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
@@ -79,6 +80,8 @@ async function finalizeDelete(entry: PendingDelete): Promise<void> {
   if (workspace.storage() !== entry.storage) return;
   const data = workspace.store.getState().data;
   if (!data || (entry.kind === 'diagram' ? own(data.diagrams, entry.slug) : own(data.docs, entry.slug)) !== undefined) return;
+  // Someone else may have created an item with this name since: its history is not ours to remove.
+  if (await entry.storage.read(entry.kind === 'diagram' ? diagramPath(entry.slug) : docPath(entry.slug)).catch(() => null) !== null) return;
   try {
     if (entry.kind === 'diagram') await removeVersions(entry.storage, entry.slug);
   } catch {
@@ -97,12 +100,16 @@ function finalizeAll(): void {
   for (const entry of entries) void finalizeDelete(entry);
 }
 
-function offerUndo(): void {
+/** What a person would call the item's content, to tell whether the host had something this tab did not show. */
+const bodyOf = (snapshot: ItemSnapshot) => typeof snapshot.content === 'string' ? snapshot.content : printDiagramJson(snapshot.content.model);
+
+function offerUndo(changed = false): void {
   const top = pending[pending.length - 1];
   if (!top) return;
   const id = ++offerId;
   const label = pending.length > 1 ? uiText("Desfazer ({0})", [pending.length]) : uiText("Desfazer");
-  showToast(uiText("{0} “{1}” excluído", [capitalize(ITEM_LABELS[top.kind].one), top.snapshot.title]), {
+  const deleted = uiText("{0} “{1}” excluído", [capitalize(ITEM_LABELS[top.kind].one), top.snapshot.title]);
+  showToast(changed ? `${deleted}. ${uiText("Tinha mudanças de outra pessoa: Desfazer traz essa versão.")}` : deleted, {
     label,
     run: () => undoDelete(),
     onExpire: () => { if (id === offerId) finalizeAll(); },
@@ -144,6 +151,8 @@ export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
   if (!workspace.store.getState().data) return;
   const storage = workspace.storage();
   const fromKeyboard = lastInputWasKeyboard;
+  const before = workspace.store.getState().data!;
+  const seen = snapshotItem(before, kind, slug);
   let snapshot: ItemSnapshot | null;
   try {
     snapshot = await workspace.remove(kind, slug);
@@ -153,7 +162,7 @@ export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
   }
   if (!snapshot) return;
   pending.push({ kind, slug, snapshot, storage });
-  offerUndo();
+  offerUndo(!!seen && bodyOf(seen) !== bodyOf(snapshot));
   if (fromKeyboard) focusToastAction();
 }
 

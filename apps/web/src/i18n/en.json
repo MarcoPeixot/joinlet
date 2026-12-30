@@ -3198,5 +3198,7 @@
   "Para manter a pasta sincronizada sozinha, use o conector do Joinlet (precisa estar instalado):": "To keep the folder in sync on its own, use the Joinlet connector (it must be installed):",
   "Abra um workspace antes de escolher a pasta.": "Open a workspace before choosing the folder.",
   "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
-  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder."
+  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder.",
+  "Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.": "Someone else changed the same part of {0}. Their version was saved: copy yours and reload the page.",
+  "Tinha mudanças de outra pessoa: Desfazer traz essa versão.": "It had someone else's changes: Undo brings that version back."
 }
