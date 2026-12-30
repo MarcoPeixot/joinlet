@@ -20,6 +20,7 @@ registerTranslations({
   'A outra versão de {0} está guardada.': 'The other version of {0} is kept.',
   'Voltar para a outra versão': 'Go back to the other version',
   'Fechar': 'Close',
+  'O conflito em {0} já foi resolvido em outra tela. Ficou assim:': 'The conflict in {0} was already resolved on another screen. This is how it ended up:',
   'O arquivo mudou depois da escolha, então ela não foi desfeita.': 'The file changed after the choice, so it was not undone.',
   'Mudanças feitas no Joinlet ainda não chegaram à pasta. Veja o terminal do "joinlet connect": ele diz o que impede. Se ele estiver parado, rode o comando de novo.': 'Changes made in Joinlet have not reached the folder yet. Check the "joinlet connect" terminal: it says what is in the way. If it stopped, run the command again.',
   'A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.': 'The folder analysis failed and synchronization is stopped. Check the terminal; Synchronize, in the Repository panel, tries again.',
@@ -33,6 +34,7 @@ registerTranslations({
 
 type Connection = RepositoryStatus & { kind?: 'local' | 'github'; conflicts?: string[]; discarded?: string[]; stuck?: boolean };
 type Versions = { path: string; cloud: string | null; folder: string | null; version: string; whole: boolean };
+type Resolved = { id: string; path: string; text: string | null };
 const INTERVAL = 5000;
 
 async function call(path: string, body?: unknown) {
@@ -51,6 +53,7 @@ export function RepositorySyncNotice() {
   const retry = useRef(saveFailed);
   retry.current = saveFailed;
   const [closed, setClosed] = useState<string[]>([]);
+  const [resolved, setResolved] = useState<Resolved[]>([]);
   const [busyPort] = useState(() => new URLSearchParams(location.search).get('busy-port'));
 
   useEffect(() => {
@@ -88,11 +91,18 @@ export function RepositorySyncNotice() {
   const conflicted = connections.flatMap((c) => (c.conflicts ?? []).map((path) => ({ id: c.id, path })));
   const undoable = connections.flatMap((c) => (c.discarded ?? []).map((path) => ({ id: c.id, path }))).filter(({ id, path }) => !closed.includes(id + path));
   const update = (c: Connection) => { setFailed(false); setConnections((all) => all.map((x) => (x.id === c.id ? c : x))); };
-  if (!messages.size && !conflicted.length && !undoable.length) return null;
+  if (!messages.size && !conflicted.length && !undoable.length && !resolved.length) return null;
   return (
     <div role="status" aria-live="polite" className="sk-float absolute left-1/2 top-[60px] z-30 flex max-h-[60vh] w-[min(560px,92vw)] -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg px-3 py-2 text-caption">
       {[...messages].map((message) => <p key={message} className="flex items-start gap-2"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-danger" />{message}</p>)}
-      {conflicted.map(({ id, path }) => <Conflict key={id + path} id={id} path={path} onFail={() => setFailed(true)} onDone={update} />)}
+      {conflicted.map(({ id, path }) => <Conflict key={id + path} id={id} path={path} onFail={() => setFailed(true)} onDone={update} onResolved={(text) => { setFailed(false); setResolved((all) => [...all.filter((r) => r.id + r.path !== id + path), { id, path, text }]); }} />)}
+      {resolved.map((r) => (
+        <div key={r.id + r.path} className="flex flex-col gap-1 border-t border-line pt-2">
+          <p>{uiText('O conflito em {0} já foi resolvido em outra tela. Ficou assim:', [`.arch/${r.path}`])}</p>
+          <pre className="max-h-32 overflow-auto rounded-control bg-panel-2 p-2 font-mono">{r.text ?? uiText('(apagado)')}</pre>
+          <button type="button" className={`${button} self-start`} onClick={() => setResolved((all) => all.filter((x) => x !== r))}>{uiText('Fechar')}</button>
+        </div>
+      ))}
       {undoable.map(({ id, path }) => <Discarded key={id + path} id={id} path={path} onDone={update} onClose={() => setClosed((all) => [...all, id + path])} />)}
       {failed && <p role="alert" className="text-danger">{uiText('Não foi possível resolver o conflito. Tente de novo.')}</p>}
     </div>
@@ -102,25 +112,28 @@ export function RepositorySyncNotice() {
 const button = 'rounded-control border border-line px-2 py-1 font-medium hover:border-accent disabled:opacity-50';
 
 /** The choice is only offered next to the two versions it decides between. */
-function Conflict({ id, path, onDone, onFail }: { id: string; path: string; onDone(connection: Connection): void; onFail(): void }) {
+function Conflict({ id, path, onDone, onFail, onResolved }: { id: string; path: string; onDone(connection: Connection): void; onFail(): void; onResolved(text: string | null): void }) {
   const [versions, setVersions] = useState<Versions | null>(null);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const url = `/api/repositories/${encodeURIComponent(id)}/conflicts`;
+  // Someone else chose first: that is not a failure.
+  const refused = (error: unknown) => {
+    const { status, body } = error as { status?: number; body?: Versions & { text: string | null } };
+    if (status === 410 && body) onResolved(body.text);
+    else if (status === 409 && body?.version) { setVersions(body); setChanged(true); }
+    else onFail();
+  };
   const choose = async (choice: 'cloud' | 'folder') => {
     setBusy(true);
     try { onDone(await call(url, { path, choice, version: versions!.version }) as Connection); }
-    catch (error) {
-      const { status, body } = error as { status?: number; body?: Versions };
-      if (status === 409 && body?.version) { setVersions(body); setChanged(true); }
-      else onFail();
-    }
+    catch (error) { refused(error); }
     finally { setBusy(false); }
   };
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-2">
       <p>{uiText('A pasta e o Joinlet mudaram o mesmo ponto de {0}. As duas versões estão guardadas; veja-as e escolha qual vale.', [`.arch/${path}`])}</p>
-      <details onToggle={(event) => { if (event.currentTarget.open) void call(`${url}?path=${encodeURIComponent(path)}`).then((v) => setVersions(v as Versions)).catch(onFail); }}>
+      <details onToggle={(event) => { if (event.currentTarget.open) void call(`${url}?path=${encodeURIComponent(path)}`).then((v) => setVersions(v as Versions)).catch(refused); }}>
         <summary className="cursor-pointer">{uiText('Ver as duas versões e escolher')}</summary>
         {versions && <>
           {([['No Joinlet', versions.cloud], ['Na pasta', versions.folder]] as const).map(([title, text]) => (

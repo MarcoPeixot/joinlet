@@ -39,6 +39,27 @@ async function once(run: number) {
     throw Error(`run ${run}: ${what}. State: ${JSON.stringify(await state())}\n${output.slice(-1500)}`);
   };
   const synced = async () => { const s = await state(); return !!s && s.pendingWrites === 0 && s.phase === 'paused'; };
+  /** Every item is listed and has its file, both in the Joinlet and in the folder. */
+  const allListed = async (when: string, slugs: string[]) => {
+    const fileOf = (slug: string) => slug.startsWith('doc-') ? `docs/${slug}.md` : `diagrams/${slug}.strukt.json`;
+    const listed = (text: string | null) => { const m = JSON.parse(text ?? '{}') as { docs?: { slug: string }[]; diagrams?: { slug: string }[] }; return [...(m.docs ?? []), ...(m.diagrams ?? [])].map((e) => e.slug); };
+    const disk = (path: string) => readFile(join(root, '.arch', path), 'utf8').catch(() => null);
+    const missing = async () => {
+      const cloud = listed(await storage.read('strukt.json')), folder = listed(await disk('strukt.json')), out: string[] = [];
+      for (const slug of slugs) {
+        if (!cloud.includes(slug)) out.push(`${slug} not listed in the Joinlet`);
+        if (!folder.includes(slug)) out.push(`${slug} not listed in the folder`);
+        if ((await storage.read(fileOf(slug))) === null) out.push(`${slug} has no file in the Joinlet`);
+        // A file waiting for a choice stays as the folder has it until then.
+        if ((await disk(fileOf(slug))) === null && !(await state())!.conflicts.includes(fileOf(slug))) out.push(`${slug} has no file in the folder`);
+      }
+      return out;
+    };
+    const end = Date.now() + 30_000;
+    let left = await missing();
+    while (left.length && Date.now() < end) { await new Promise((done) => setTimeout(done, 300)); left = await missing(); }
+    assert.deepEqual(left, [], `run ${run}, ${when}`);
+  };
   try {
     start(((await (await request('/api/connectors/pairing', {})).json()) as { code: string }).code);
     await wait('first synchronization', synced);
@@ -60,9 +81,8 @@ async function once(run: number) {
     await wait('not settled after reconnecting', settled, 45_000);
     await new Promise((done) => setTimeout(done, 3000));
     await wait('unsettled again', settled, 45_000);
-    // Nothing is deleted from the Joinlet. (The list of items follows the folder's strukt.json, as before.)
-    for (let n = 1; n <= 6; n++) assert(await storage.read(`docs/doc-${n}.md`), `run ${run}: doc-${n} left the Joinlet`);
-    for (let n = 1; n <= 7; n++) assert(await storage.read(`diagrams/agent-${n}.strukt.json`), `run ${run}: agent-${n} left the Joinlet`);
+    const everything = [...[1, 2, 3, 4, 5, 6].map((n) => `doc-${n}`), ...[1, 2, 3, 4, 5, 6, 7].map((n) => `agent-${n}`)];
+    await allListed('after the older checkout', everything);
     assert.match((await storage.read('docs/doc-1.md'))!, /Edited in the Joinlet/);
     const final = (await state())!;
     // The choice the screen offers ends the matter: the edit reaches the folder.
@@ -72,8 +92,23 @@ async function once(run: number) {
     }
     await wait('synchronized after the choice', async () => { const s = (await state())!; return s.pendingWrites === 0 && !s.conflicts.length; });
     assert.match(await readFile(join(root, '.arch', 'docs', 'doc-1.md'), 'utf8'), /Edited in the Joinlet/);
+    // The other direction: items created while the connector is off, then `git checkout --force` back to the newer commit.
+    await allListed('after the choice', everything);
+    git('checkout', '-q', '-b', 'work'); git('add', '-A'); git('commit', '-qm', 'all items');
+    await stop();
+    const list = JSON.parse((await storage.read('strukt.json'))!) as { docs: { slug: string; title: string }[] };
+    for (const n of [7, 8]) { list.docs.push({ slug: `doc-${n}`, title: `Doc ${n}` }); await save(`docs/doc-${n}.md`, `# Doc ${n}\n`); }
+    await save('strukt.json', JSON.stringify(list, null, 2) + '\n');
+    git('checkout', '-q', '--force', '-b', 'old', 'HEAD~1');
+    start();
+    await allListed('older commit again', [...everything, 'doc-7', 'doc-8']);
+    await stop();
+    git('checkout', '-q', '--force', 'work');
+    start();
+    await allListed('after git checkout --force', [...everything, 'doc-7', 'doc-8']);
+    await wait('synchronized', async () => { const s = (await state())!; return s.pendingWrites === 0 && !s.conflicts.length; });
     // Switching branches with the connector running: the Joinlet follows the folder, and switching back restores it.
-    git('checkout', '-q', '-b', 'work'); git('add', '-A'); git('commit', '-qm', 'third');
+    git('add', '-A'); git('commit', '-qm', 'third', '--allow-empty');
     git('checkout', '-q', '-b', 'other');
     await writeFile(join(root, '.arch', 'docs', 'only-here.md'), '# Only on this branch\n');
     git('add', '-A'); git('commit', '-qm', 'branch doc');

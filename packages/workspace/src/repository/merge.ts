@@ -31,7 +31,7 @@ function keyed(list: Json): Map<string, Json> | null {
   return map;
 }
 
-function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, state: { conflict: boolean }): Json {
+function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, state: { conflict: boolean; names?: boolean }): Json {
   if (same(cloud, folder)) return cloud;
   if (same(cloud, base)) return folder;
   if (same(folder, base)) return cloud;
@@ -50,9 +50,11 @@ function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, st
     if (b && c && f) return [...new Set([...c.keys(), ...f.keys()])]
       .map((key) => mergeValue(b.get(key), c.get(key), f.get(key), prefer, state))
       .filter((value) => value !== undefined);
-    // Entries without an identity (evidence references, folder names): when both only added, keep both additions.
+    // Entries without an identity (evidence references, the manifest's folder names): when both only added, keep both
+    // additions. Any other list of plain values is one value: `[10,20]` and `[10,30]` are two answers, not three items.
+    const joinable = [...cloud, ...folder].every((v) => isObject(v) || (state.names && typeof v === 'string'));
     const [was, ours, theirs] = [Array.isArray(base) ? base : [], cloud, folder].map((list) => list.map((v) => JSON.stringify(sorted(v))));
-    if (was!.every((item) => ours!.includes(item) && theirs!.includes(item))) return [...cloud, ...folder.filter((_, n) => !ours!.includes(theirs![n]!))];
+    if (joinable && was!.every((item) => ours!.includes(item) && theirs!.includes(item))) return [...cloud, ...folder.filter((_, n) => !ours!.includes(theirs![n]!))];
   }
   state.conflict = true;
   return prefer === 'cloud' ? cloud : folder;
@@ -115,7 +117,7 @@ export function mergeFile(path: string, base: string | null, cloud: string | nul
   const layout = path.endsWith('.layout.json');
   if (path.endsWith('.json')) {
     try {
-      const state = { conflict: false };
+      const state = { conflict: false, names: path === 'strukt.json' };
       const value = mergeValue(base === null ? undefined : JSON.parse(base), JSON.parse(cloud), JSON.parse(folder), layout ? 'cloud' : prefer, state);
       let text = JSON.stringify(value, null, 2) + '\n';
       if (path.endsWith('.strukt.json')) {
