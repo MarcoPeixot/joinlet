@@ -59,6 +59,8 @@ async function openDoc(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.press('ControlOrMeta+ArrowDown');
 }
+// The save indicator only: a plain 'Salvo' also matches the notice "Workspace salvo no Joinlet Cloud…".
+const savedSign = (page: Page) => page.getByRole('status').filter({ hasText: /^Salvo$/ });
 const once = (text: string, part: string) => text.split(part).length - 1;
 
 test('typing across a server restart reaches the server, and the screen never claims otherwise', async ({ browser }) => {
@@ -176,11 +178,12 @@ test('a server that cannot write for a while costs nothing typed offline', async
   await openDoc(page);
   await stop();
   await page.keyboard.type('trabalho offline');
-  await start();
+  // Before the server is back: the tab reconnects on its own and could be accepted first.
   sql("CREATE TRIGGER full BEFORE INSERT ON collaboration_updates BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  await start();
   await page.waitForTimeout(8_000);
   await expect(editor(page)).toContainText('trabalho offline');
-  await expect(page.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(0);
+  await expect(savedSign(page)).toHaveCount(0);
   sql('DROP TRIGGER full');
   await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 45_000 }).toContain('trabalho offline');
   await context.close();
@@ -196,7 +199,7 @@ test('what a closed tab left unsent is delivered by the tab still open, before i
   await b.keyboard.type('da aba B. ');
   await a.close();
   await start();
-  await expect(b.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(1, { timeout: 45_000 });
+  await expect(savedSign(b)).toHaveCount(1, { timeout: 45_000 });
   // "Salvo" can come before the file is written (the server holds the text): wait for the file instead of reading it
   // once. Loss or duplication still fails. #55 closes this window in the server.
   await expect.poll(async () => {
