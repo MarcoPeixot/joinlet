@@ -24,7 +24,7 @@ for (const [width, theme] of [[1680, 'dark'], [390, 'dark'], [1680, 'light']] as
     await panel.getByRole('button', { name: 'Enviar', exact: true }).click();
     await page.waitForFunction(() => typeof (window as unknown as { searchEvent?: unknown }).searchEvent === 'function');
     await page.evaluate(() => (window as unknown as { searchEvent: (event: unknown) => void }).searchEvent({ search: { query: 'site:postgresql.org documentation', status: 'searching' } }));
-    await expect(panel.getByText('Pesquisando na web…', { exact: true })).toBeVisible();
+    await expect(panel.getByText('Jo está pesquisando', { exact: true })).toBeVisible();
     await expect(panel.getByText('site:postgresql.org documentation', { exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Parar', exact: true })).toBeVisible();
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -39,7 +39,7 @@ for (const [width, theme] of [[1680, 'dark'], [390, 'dark'], [1680, 'light']] as
     const source = panel.getByRole('link', { name: 'documentação oficial', exact: true });
     await expect(source).toHaveAttribute('href', 'https://www.postgresql.org/docs/');
     await expect(source).toHaveAttribute('target', '_blank');
-    await expect(panel.getByText('Pesquisando na web…', { exact: true })).toHaveCount(0);
+    await expect(panel.getByText('Jo está pesquisando', { exact: true })).toHaveCount(0);
     await page.reload();
     if (!await panel.isVisible()) await page.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
     await expect(source).toHaveAttribute('href', 'https://www.postgresql.org/docs/');

@@ -11,6 +11,7 @@ async function projects(page: Page) {
 async function create(page: Page, name: string) {
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Novo workspace', exact: true });
+  await dialog.getByRole('tab', { name: 'Neste navegador' }).click();
   await dialog.getByRole('textbox', { name: 'Nome do workspace' }).fill(name);
   await dialog.getByRole('button', { name: 'Criar workspace' }).click();
   await expect(dialog).toHaveCount(0);
@@ -149,6 +150,7 @@ test('an invalid JSON buffer survives a refused switch, and returning to the edi
   await projects(page);
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Novo workspace', exact: true });
+  await dialog.getByRole('tab', { name: 'Neste navegador' }).click();
   await dialog.getByRole('textbox', { name: 'Nome do workspace' }).fill('Bloqueado');
   await dialog.getByRole('button', { name: 'Criar workspace' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Corrija o JSON');
@@ -165,6 +167,7 @@ test('the project list and create form work on mobile and cancel without adding 
   await projects(page);
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Novo workspace', exact: true });
+  await dialog.getByRole('tab', { name: 'Neste navegador' }).click();
   await expect(dialog.getByRole('button', { name: 'Criar workspace' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
