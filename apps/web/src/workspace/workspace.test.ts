@@ -461,6 +461,7 @@ describe('workspace', () => {
         const query = new URL(url, 'http://host').searchParams;
         if (!init?.body) {
           if (query.has('all')) return reply({ files: [...files.keys()], contents: Object.fromEntries(files), revision: 1 });
+          if (query.has('copies')) return reply({ files: [...files.keys()].filter((name) => name.startsWith('.joinlet-disco/')) });
           const path = query.get('path');
           return reply(path === null ? { files: [...files.keys()], stamps: {} } : { text: files.get(path) ?? null });
         }
@@ -510,15 +511,15 @@ describe('workspace', () => {
       expect(box.find((entry) => entry.item === 'file:docs/notas.md')?.text).toBe('um meu\n\ndois\n');
     });
 
-    it('no motor local, que não tem caixa: nada é trocado e nenhum lado é gravado por cima', async () => {
+    it('no motor local: fica o que está na tela e a versão do disco é guardada', async () => {
       const files = host();
       const { workspace, doc } = await meet(createRepositoryAdapter('/repo'), files);
-      await expect(workspace.reload()).rejects.toThrow('nada foi trocado');
-      expect(workspace.store.getState().data!.docs[doc]).toBe('um meu\n\ndois\n');
+      await workspace.reload();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(files.get('docs/notas.md')).toBe('um do colega\n\ndois\n');
-      expect(files.get('diagrams/visao-geral.strukt.json')).toBe(colleagues);
-      expect(workspace.store.getState().save).toBe('error');
+      expect(workspace.store.getState().data!.docs[doc]).toBe('um meu\n\ndois\n');
+      expect(files.get('docs/notas.md')).toBe('um meu\n\ndois\n');
+      expect([...files].find(([path]) => path.startsWith('.joinlet-disco/docs/notas.md.'))?.[1]).toBe('um do colega\n\ndois\n');
+      expect(workspace.store.getState().save).toBe('saved');
     });
 
     it('a document deleted there while typed here goes to the box instead of coming back off the list', async () => {
