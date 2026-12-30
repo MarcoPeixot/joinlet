@@ -346,3 +346,24 @@ describe('two guests of the local host saving the board', () => {
     expect((JSON.parse(held) as { cards: { id: string }[] }).cards.map((card) => card.id).sort()).toEqual(['do-ana', 'do-cris']);
   });
 });
+
+it.each(['lan', 'cloud'] as const)('two people changing one sketch element never stop the save (%s)', async (mode) => {
+  const scene = (...elements: [string, number][]) => JSON.stringify({ elements: elements.map(([id, version]) => ({ id, version })) });
+  const path = 'sketches/s.excalidraw';
+  let held = scene(['a', 1]);
+  vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return json({ text: held });
+    const body = JSON.parse(String(init.body)) as { text?: string; expected?: string; changes?: { text: string; expected: string }[] };
+    const change = body.changes?.[0] ?? (body as { text: string; expected: string });
+    if (change.expected !== held) return json({ error: 'conflito' }, 409);
+    held = change.text;
+    return json({ ok: true, revision: 1 });
+  });
+  const cris = createRemoteAdapter({ repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode });
+  await cris.read(path);
+  const save = (text: string, expected: string) => mode === 'cloud' ? cris.batch!([{ path, text, expected }]) : cris.write(path, text);
+  held = scene(['a', 3], ['ana', 1]);
+  await save(scene(['a', 2], ['cris', 1]), scene(['a', 1]));
+  await save(scene(['a', 2], ['cris', 2]), scene(['a', 2], ['cris', 1]));
+  expect((JSON.parse(held) as { elements: { id: string; version: number }[] }).elements.map((e) => [e.id, e.version])).toEqual([['a', 3], ['ana', 1], ['cris', 2]]);
+});

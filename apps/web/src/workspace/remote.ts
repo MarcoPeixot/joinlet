@@ -5,7 +5,7 @@ import { systemMessage, uiText, getLocale } from '../i18n';
 import { BOARD_PATH, MANIFEST_PATH, StorageConflict, StorageRefused, isTrashPath } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded, checkSession } from './accessEnded';
-import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
+import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, mergeSketchTexts, type NoteCopy } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
 
 export interface RemoteSession {
@@ -82,6 +82,7 @@ const MANIFEST_RETRIES = 3;
 
 /** Files that are one item: two tabs creating the same one are two different items, never something to merge. */
 const ITEM_FILE = /^(diagrams|docs|sketches)\//;
+const SKETCH_FILE = /^sketches\/.*\.excalidraw$/;
 
 export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const api = session.apiBase ?? '/api';
@@ -275,27 +276,29 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   };
   const read = async (path: string) => remember(path, (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null);
   /**
-   * On the local network every guest also writes the Overview. The same rule as the cloud batch: what someone else
+   * On the local network every guest also writes the Overview and the sketches. The same rule as the cloud batch: what someone else
    * added is kept, merged from the text this guest last had.
    */
-  const writeBoard = async (text: string): Promise<void> => {
+  const writeShared = async (path: string, text: string): Promise<void> => {
     for (let attempt = 0; ; attempt++) {
-      const server = baseline.get(BOARD_PATH) ?? null;
-      const mine = diverged.get(BOARD_PATH)?.app ?? server;
-      const sent = server === mine || server === null ? text : mergeJsonTexts(mine, text, server);
-      if (sent === null) throw new StorageConflict(uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.", [BOARD_PATH]));
+      const server = baseline.get(path) ?? null;
+      const mine = diverged.get(path)?.app ?? server;
+      const sent = server === mine || server === null ? text : (path === BOARD_PATH ? mergeJsonTexts : mergeSketchTexts)(mine, text, server);
+      if (sent === null) throw new StorageConflict(uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.", [path]));
       try {
-        await post('/api/remote/workspace', { path: BOARD_PATH, text: sent, expected: server });
-        baseline.set(BOARD_PATH, sent);
-        if (sent === text) diverged.delete(BOARD_PATH);
-        else diverged.set(BOARD_PATH, { app: text, server: sent });
-        if (!knownFiles.includes(BOARD_PATH)) knownFiles.push(BOARD_PATH);
+        await post('/api/remote/workspace', { path, text: sent, expected: server });
+        baseline.set(path, sent);
+        if (sent === text) diverged.delete(path);
+        else diverged.set(path, { app: text, server: sent });
+        if (!knownFiles.includes(path)) knownFiles.push(path);
         return;
       } catch (error) {
         if (!(error instanceof StorageConflict) || attempt >= MANIFEST_RETRIES) throw error;
-        const theirs = (await request(`${endpoint}&path=${encodeURIComponent(BOARD_PATH)}`)).text as string | null;
-        if (!diverged.has(BOARD_PATH) && server !== null) diverged.set(BOARD_PATH, { app: server, server });
-        baseline.set(BOARD_PATH, theirs);
+        const theirs = (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
+        // A sketch this tab never had, or that was deleted meanwhile, is not the same one to merge into.
+        if (path !== BOARD_PATH && (server === null || theirs === null)) throw error;
+        if (!diverged.has(path) && server !== null) diverged.set(path, { app: server, server });
+        baseline.set(path, theirs);
       }
     }
   };
@@ -331,7 +334,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
       if (blocked(path)) return;
       if (path === MANIFEST_PATH) return writeManifest(text);
-      if (path === BOARD_PATH && session.mode === 'lan') return writeBoard(text);
+      if (session.mode === 'lan' && (path === BOARD_PATH || SKETCH_FILE.test(path))) return writeShared(path, text);
       await post('/api/remote/workspace', { path, text, ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}) });
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);
@@ -346,7 +349,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       const conflicted: string[] = [];
       const copies: NoteCopy[] = [];
       const merge = (path: string, base: string | null, mine: string, theirs: string) => {
-        if (path !== BOARD_PATH) return mergeJsonTexts(base, mine, theirs);
+        if (path !== BOARD_PATH) return (SKETCH_FILE.test(path) ? mergeSketchTexts : mergeJsonTexts)(base, mine, theirs);
         const merged = mergeBoardTexts(base, mine, theirs);
         if (merged) copies.push(...merged.copies);
         return merged?.text ?? null;

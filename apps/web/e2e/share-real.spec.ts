@@ -152,3 +152,39 @@ test('the audit says who joined with which role and what they wrote and were ref
   await w.context.close();
   await r.context.close();
 });
+
+test('two guests drawing in one sketch at the same time both end up saved', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const a = await guest(browser, (await invite('Ana', 'edit', '24h')).url);
+  const b = await guest(browser, (await invite('Bia', 'edit', '24h')).url);
+  await sidebar(a.page).getByRole('button', { name: 'Novo sketch' }).click();
+  await a.page.getByRole('textbox', { name: /sketch/i }).fill('Juntos');
+  await a.page.keyboard.press('Enter');
+  await sidebar(b.page).getByRole('button', { name: 'Juntos', exact: true }).click({ timeout: 30_000 });
+  const drawFor = async (page: Page, left: number) => {
+    await page.route('**/api/**', async (route) => { await new Promise((done) => setTimeout(done, 400)); await route.fallback().catch(() => {}); });
+    await page.locator('.excalidraw [data-testid="toolbar-freedraw"]').click({ force: true });
+    const box = (await page.locator('.excalidraw canvas.interactive').boundingBox())!;
+    const end = Date.now() + 10_000;
+    let strokes = 0;
+    for (; Date.now() < end; strokes++) {
+      const x = box.x + left * box.width + (strokes % 8) * 12, y = box.y + box.height * 0.35 + Math.floor(strokes / 8) * 14;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 8, y + 8, { steps: 2 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    }
+    return strokes;
+  };
+  const [first, second] = await Promise.all([drawFor(a.page, 0.25), drawFor(b.page, 0.6)]);
+  const stored = async () => (await a.page.evaluate(async () => {
+    const { repo } = await (await fetch('/api/remote/session')).json() as { repo: string };
+    return (await (await fetch(`/api/remote/workspace?repo=${encodeURIComponent(repo)}&path=sketches%2Fjuntos.excalidraw`)).json() as { text: string }).text;
+  }));
+  await expect.poll(async () => (JSON.parse(await stored()) as { elements: unknown[] }).elements.length, { timeout: 30_000 }).toBe(first + second);
+  for (const { page } of [a, b]) await expect(page.getByRole('status').filter({ hasText: 'Salvo' }).first()).toBeAttached({ timeout: 15_000 });
+  await a.context.close();
+  await b.context.close();
+});
+
