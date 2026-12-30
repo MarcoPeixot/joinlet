@@ -32,6 +32,7 @@ test('deleting a diagram offers "Desfazer" and undoing restores title and nodes'
   // The new diagram opens a moment later: a node added before that lands in the one being left.
   await expect(node(page, 'Kafka')).toHaveCount(0);
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Stripe');
   await page.keyboard.press('Enter');
   await expect(node(page, 'Stripe')).toBeVisible();

@@ -22,6 +22,7 @@ test('two diagrams, a doc linked to a node and the Overview survive a reload', a
   await create(page, 'diagrama', 'Pagamentos');
   await expect(page.locator('.react-flow__node')).toHaveCount(0);
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Stripe');
   await page.keyboard.press('Enter');
   await expect(node(page, 'Stripe')).toBeVisible();

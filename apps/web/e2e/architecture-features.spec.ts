@@ -42,7 +42,10 @@ test('drill-down and shared entities connect two diagrams', async ({ page }) => 
   await sidebar.getByRole('button', { name: 'Novo diagrama' }).click();
   await page.getByRole('textbox', { name: 'Nome do diagrama' }).fill('Detalhes');
   await page.keyboard.press('Enter');
+  // The new diagram opens a moment later: a node added before that lands in the one being left.
+  await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toHaveCount(0);
   await page.getByRole('button', { name: /Adicionar nó/ }).first().click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Interna');
   await page.keyboard.press('Enter');
   await page.locator('.react-flow__node[data-id="Interna"]').click();

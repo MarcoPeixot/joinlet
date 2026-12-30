@@ -72,6 +72,7 @@ test('automatically generates and updates agent context without a manual dialog'
   expect(await readFile(page, 'context/ARCHITECTURE.md')).toContain(`\`\`\`json\n${json!.trimEnd()}\n\`\`\``);
 
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Stripe');
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await readFile(page, 'context/ARCHITECTURE.md')) ?? '').toContain('| `Stripe` | nó |');
