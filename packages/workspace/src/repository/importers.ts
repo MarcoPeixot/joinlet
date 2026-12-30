@@ -5,7 +5,7 @@ import { parseSources, printSources, matchesInclude } from '../sources';
 import { parseSyncState, printSyncState } from '../syncState';
 import { addItem } from '../workspace';
 import type { WorkspaceData } from '../workspace';
-import { mergeIntoDiagram } from '../syncMerge';
+import { mergeIntoDiagram, unionModels } from '../syncMerge';
 import { applyOps } from '@strukt/core';
 import { reconcileBoard } from '../board';
 import { slugify, uniqueSlug } from '../slug';
@@ -33,7 +33,7 @@ function availableSourceId(preferred: string, taken: ReadonlySet<string>): strin
 }
 
 /** Discover only formats with a matching importer; arbitrary YAML is not treated as Kubernetes. */
-export async function synchronizeDiscoveredSources(texts: Map<string,string>, data: WorkspaceData, before: Map<string,string|null>) {
+export async function synchronizeDiscoveredSources(texts: Map<string,string>, data: WorkspaceData, before: Map<string,string|null>, partial = false) {
   const discovered=new Map<SourceKind,string[]>();
   for(const [path,text]of texts){
     let kind:SourceKind|undefined;
@@ -88,13 +88,14 @@ export async function synchronizeDiscoveredSources(texts: Map<string,string>, da
       data=addSourceDiagram(data,source.diagram);
     }
     const snapshot=data.diagrams[source.diagram]!,base=state.state.sources[source.id]?.base;
-    const merged=mergeIntoDiagram(snapshot.model,imported.model,base,source.mode),applied=applyOps(snapshot.model,merged.ops);
+    const found=partial&&base?unionModels([imported.model,base]):imported.model;
+    const merged=mergeIntoDiagram(snapshot.model,found,base,source.mode),applied=applyOps(snapshot.model,merged.ops);
     if(!applied.ok)throw Error(applied.error.message);
     pending.push(...merged.notes.map(note=>note.message));
     const nodes=Object.keys(snapshot.layout.nodes).length?{...snapshot.layout.nodes}:await autoLayout(applied.model);let i=0;
     for(const id of applied.model.order)if(!nodes[id]){nodes[id]={x:(i%4)*300,y:Math.floor(i/4)*180};i++;}
     data={...data,diagrams:{...data.diagrams,[source.diagram]:{model:applied.model,layout:{...snapshot.layout,nodes}}}};
-    state.state.sources[source.id]={diagram:source.diagram,base:imported.model};
+    state.state.sources[source.id]={diagram:source.diagram,base:found};
   }
   const files:Record<string,string>={};if(sources.length){files['sources.json']=printSources(sources);files['sync.json']=printSyncState(state.state);}
   return {data,files,pending};

@@ -1,6 +1,7 @@
 export * from './slug';
 export * from './json';
 export * from './manifest';
+export * from './trash';
 export * from './folders';
 export * from './diagram';
 export * from './links';

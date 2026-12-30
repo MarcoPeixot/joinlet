@@ -59,9 +59,9 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 - **Hono** (ícone): `apps/server/package.json:25`, `apps/server/src/app.ts:1`
 - **MCP**: `apps/server/package.json:14`, `apps/server/src/app.ts:26`
 - **TypeScript**: `apps/server/src/agentRunner.ts:1`, `apps/server/src/agentSetup.ts:1`, `apps/server/src/anthropic.ts:1`, `apps/server/src/app.ts:1`, `apps/server/src/audit.ts:1`
-- **Bun**: `apps/server/src/collaborationHost.ts:7`, `apps/server/src/collaborationHost.ts:8`, `apps/server/src/connector.ts:1`, `apps/server/src/shareStack.ts:1`, `apps/server/src/shareStack.ts:11`
+- **Bun**: `apps/server/src/collaborationHost.ts:8`, `apps/server/src/collaborationHost.ts:9`, `apps/server/src/connector.ts:1`, `apps/server/src/shareStack.ts:1`, `apps/server/src/shareStack.ts:11`
 - **Node.js**: `apps/server/src/agentRunner.ts:3`, `apps/server/src/agentRunner.ts:4`, `apps/server/src/agentRunner.ts:5`, `apps/server/src/agentRunner.ts:6`, `apps/server/src/agentRunner.ts:7`
-- **SQLite**: `apps/server/src/collaborationHost.ts:7`
+- **SQLite**: `apps/server/src/collaborationHost.ts:8`
 
 ### strukt-vscode — `apps/vscode`
 
@@ -97,7 +97,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 ### @strukt/layout — `packages/layout`
 
-- **TypeScript** (ícone): `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`, `packages/layout/src/eraserRouter.ts:1`
+- **TypeScript** (ícone): `packages/layout/src/arrange.ts:1`, `packages/layout/src/canvasFrames.ts:1`, `packages/layout/src/composition.ts:1`, `packages/layout/src/compositionRoutes.ts:1`, `packages/layout/src/elk.ts:1`
 
 ### @strukt/ops — `packages/ops`
 
@@ -106,7 +106,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 ### @strukt/workspace — `packages/workspace`
 
 - **TypeScript** (ícone): `packages/workspace/src/accessContext.ts:1`, `packages/workspace/src/agentHarness.ts:1`, `packages/workspace/src/assistants.ts:1`, `packages/workspace/src/assistantsBuiltin.ts:1`, `packages/workspace/src/assistantsParse.ts:1`
-- **Node.js**: `packages/workspace/src/accessContext.ts:1`, `packages/workspace/src/fs.ts:3`, `packages/workspace/src/fs.ts:4`, `packages/workspace/src/health.ts:1`, `packages/workspace/src/health.ts:2`
+- **Node.js**: `packages/workspace/src/accessContext.ts:1`, `packages/workspace/src/fs.ts:3`, `packages/workspace/src/fs.ts:4`, `packages/workspace/src/fs.ts:5`, `packages/workspace/src/health.ts:1`
 
 ### scripts — `scripts`
 
@@ -178,12 +178,12 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 #### Desenvolvimento
 
-- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:4`
-- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:7`
+- @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:5`
+- @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:8`
 - @strukt/core — `packages/core` — `apps/mcp/src/perspectives.test.ts:1`
 - @strukt/git — `packages/git` — `apps/mcp/src/github.test.ts:3`
 - @strukt/json — `packages/json` — `apps/mcp/src/perspectives.test.ts:2`
-- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:9`
+- @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:1`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:2`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:1`
 - vitest — `apps/mcp/src/comments.test.ts:3`
@@ -217,7 +217,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Desenvolvimento
 
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/githubWorkspace.test.ts:1`
-- express — `apps/remote/src/webHosting.test.ts:3`
+- express — `apps/remote/src/largeBody.test.ts:1`
 - vitest — `apps/remote/src/accountDeletion.test.ts:2`
 
 ### @strukt/server
@@ -417,8 +417,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 186.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 98.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 187.
 
 ### @strukt/core
 
@@ -508,20 +508,20 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Produção (imports estáticos)
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:1`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:1`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:1`
 - elkjs — `packages/layout/src/elk.ts:26`
 
 #### Tipos
 
 - @eraserlabs/layout — `packages/layout/src/eraserRouter.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.ts:2`
 - elkjs — `packages/layout/src/elk.ts:3`
 
 #### Desenvolvimento
 
-- @strukt/core — `packages/core` — `packages/layout/src/composition.test.ts:2`
-- @strukt/core — `packages/core` — `packages/layout/src/canvasFrames.test.ts:1`
-- vitest — `packages/layout/src/canvasFrames.test.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:2`
+- @strukt/core — `packages/core` — `packages/layout/src/arrange.test.ts:1`
+- vitest — `packages/layout/src/arrange.test.ts:3`
 
 ### @strukt/ops
 
@@ -554,7 +554,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `packages/workspace/src/board.ts:1`
 - @strukt/dsl — `packages/dsl` — `packages/workspace/src/diagram.ts:3`
 - @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:2`
-- @strukt/layout — `packages/layout` — `packages/workspace/src/repository/importers.ts:1`
+- @strukt/layout — `packages/layout` — `packages/workspace/src/collaboration.ts:3`
 - #parser-assets — `packages/workspace/src/repository/syntax.ts:3`
 - fflate — `packages/workspace/src/zip.ts:2`
 - ignore — `packages/workspace/src/repository/reader.ts:1`

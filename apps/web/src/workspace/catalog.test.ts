@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locationLabel } from './catalog';
+import { LEGACY_WORKSPACE, locationLabel, workspaceCount } from './catalog';
 import { parseCatalog } from './catalogStorage';
 
 const entry = { id: 'a', name: 'NORA', location: { kind: 'browser' as const, namespace: 'a' }, createdAt: 1, lastOpenedAt: 2 };
@@ -26,4 +26,11 @@ describe('workspace catalog', () => {
     expect(locationLabel(entry.location)).toBe('Neste navegador');
     expect(locationLabel({ kind: 'repository', root: '/repo' })).toBe('/repo/.arch');
   });
+});
+
+it('the old browser workspace does not take the place of a folder', () => {
+  const entry = (id: string, kind: string) => ({ id, location: { kind } }) as unknown as Parameters<typeof workspaceCount>[0][number];
+  expect(workspaceCount([entry(LEGACY_WORKSPACE, 'indexeddb')])).toBe(1);
+  expect(workspaceCount([entry(LEGACY_WORKSPACE, 'indexeddb'), entry('p', 'folder')])).toBe(1);
+  expect(workspaceCount([entry('a', 'browser'), entry('p', 'folder')])).toBe(2);
 });

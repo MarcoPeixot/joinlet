@@ -505,6 +505,47 @@ describe('a reload before the comment was written', () => {
     expect(kept(adapter, storage)).toEqual([]);
   });
 
+  it.each([['already published', false], ['still waiting', true]])('keeps the conversation the asker then answered, the answer %s', async (_, waiting) => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const { adapter, down } = flaky(files);
+    const session = open(adapter, storage);
+    await settled();
+    await session.comments.createThread(node(), 'Conversa');
+    const id = session.state().file.threads[0]!.id;
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.deleteThread(id);
+    if (!waiting) down.error = null;
+    await session.comments.reply(id, 'Mudei de ideia');
+    down.error = null;
+    open(adapter, storage);
+    await settled();
+    const thread = parseComments(await files.read(PATH), 'diagram').file.threads[0]!;
+    expect(thread.deleted).toBeUndefined();
+    expect(thread.messages.map((m) => m.text)).toEqual(['Conversa', 'Mudei de ideia']);
+    expect(kept(adapter, storage)).toEqual([]);
+  });
+
+  it('says that the kept copy gives way to what the box sends next', async () => {
+    const { adapter, down } = flaky(createMemoryAdapter());
+    const session = open(adapter, memory());
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.createThread(node(), 'A');
+    expect(session.notes.at(-1)).toContain('a menos que você apague o texto da caixa ou envie outro no lugar');
+  });
+
+  it.each([['a Cloud guest', 'g:abc', true], ['anyone else', 'u:1', false]])('tells %s how long the kept copy lasts', async (_, owner, limited) => {
+    const { adapter, down } = flaky(createMemoryAdapter());
+    const storage = memory();
+    const session = setup(adapter, { ...ANA, owner }, { outbox: createOutbox(() => adapter, () => storage) });
+    session.comments.attach(MAPA);
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.createThread(node(), 'A');
+    expect(session.notes.at(-1)!.includes('24 horas')).toBe(limited);
+  });
+
   it('keeps a reply to a conversation that has not been written yet', async () => {
     const files = createMemoryAdapter();
     const storage = memory();

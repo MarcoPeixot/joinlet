@@ -365,3 +365,128 @@ test('undo brings the item back when someone else wrote it while it was being de
   await reload(page);
   await expect(row(page, 'Ata')).toBeVisible();
 });
+
+test('typing in a document while the cloud reads the workspace again loses nothing and keeps the focus', async ({ page }) => {
+  test.setTimeout(90_000);
+  let changed = false, reading = 0, read = 0;
+  await page.route('**/api/repositories', (route) => route.fulfill({ json: { connections: changed ? [{ id: 'c', kind: 'github', phase: 'ready', updatedWorkspace: 'now' }] : [] } }));
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, async (route) => {
+    if (!changed) return route.continue();
+    reading++;
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 5000));
+    await route.fulfill({ response });
+    read++;
+  });
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('notas', 'Notas', 'base\n');
+  await reload(page);
+  await row(page, 'Notas').click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await expect(editor).toContainText('base');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await cloud.add('colega', 'Do colega', 'x\n');
+  changed = true;
+  await expect.poll(() => reading, { timeout: 15_000 }).toBeGreaterThan(0);
+  const typed: string[] = [];
+  while (!read) { typed.push(`t${typed.length};`); await page.keyboard.type(typed.at(-1)!, { delay: 60 }); }
+  await expect(row(page, 'Do colega')).toBeVisible();
+  typed.push('depois.');
+  await page.keyboard.type('depois.');
+  await expect(editor).toContainText(typed.join(''));
+  await expect(editor).toBeFocused();
+  await expect.poll(() => cloud.read('docs/notas.md'), { timeout: 20_000 }).toContain(typed.join(''));
+});
+
+test('naming a new diagram and dragging a node while the cloud reads the workspace again keeps both', async ({ page }) => {
+  test.setTimeout(120_000);
+  let round = 0, reading = 0, read = 0;
+  await page.route('**/api/repositories', (route) => route.fulfill({ json: { connections: round ? [{ id: 'c', kind: 'github', phase: 'ready', updatedWorkspace: `v${round}` }] : [] } }));
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, async (route) => {
+    if (!round) return route.continue();
+    reading++;
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 5000));
+    await route.fulfill({ response });
+    read++;
+  });
+  await signUp(page);
+  const cloud = await host(page);
+  /** A colleague writes, and the answer to the re-read it causes is held back. */
+  const reread = async (slug: string, title: string) => {
+    const before = reading;
+    await cloud.add(slug, title, 'x\n');
+    round++;
+    await expect.poll(() => reading, { timeout: 30_000 }).toBeGreaterThan(before);
+  };
+
+  await reread('um', 'Colega um');
+  await nav(page).getByRole('button', { name: 'Novo diagrama', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Nome do diagrama', exact: true });
+  await name.fill('');
+  await name.pressSequentially('Feito durante a releitura', { delay: 250 });
+  expect(read, 'the first answer arrived while the name was being typed').toBeGreaterThan(0);
+  await expect(name).toHaveValue('Feito durante a releitura');
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Feito durante a releitura')).toBeVisible();
+  await expect(row(page, 'Colega um')).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await page.keyboard.type('Arrastado');
+  await page.keyboard.press('Enter');
+  const node = page.locator('.react-flow__node').filter({ hasText: 'Arrastado' });
+  const at = () => node.evaluate((e) => { const m = new DOMMatrix(getComputedStyle(e).transform); return { x: Math.round(m.m41), y: Math.round(m.m42) }; });
+  await page.waitForTimeout(5000);
+  const box = (await node.boundingBox())!, x = box.x + box.width / 2, y = box.y + 14;
+  await reread('dois', 'Colega dois');
+  const answered = read;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 40, { steps: 10 });
+  const held = await at();
+  await expect.poll(() => read, { timeout: 15_000 }).toBeGreaterThan(answered);
+  await page.waitForTimeout(1000);
+  expect(await at(), 'the node stays under the pointer').toEqual(held);
+  await page.mouse.move(x + 120, y + 80, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(1000);
+  const dropped = await at();
+  expect(dropped.x).toBeGreaterThan(held.x);
+  await expect(row(page, 'Colega dois')).toBeVisible({ timeout: 40_000 });
+  await page.waitForTimeout(3000);
+  expect(await at()).toEqual(dropped);
+  round = 0; // the page loads again as usual
+  await reload(page);
+  await row(page, 'Feito durante a releitura').click();
+  await expect.poll(at).toEqual(dropped);
+});
+
+test('opening something else while a new diagram is still being saved stays there', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('notas', 'Notas', 'base\n');
+  await reload(page);
+  let held = 0, sent = 0;
+  await page.route('**/api/remote/workspace', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    held++;
+    await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+    sent++;
+  });
+  await nav(page).getByRole('button', { name: 'Novo diagrama', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Nome do diagrama', exact: true });
+  await name.fill('Rede lenta');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Rede lenta')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Notas').click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await expect(editor).toContainText('base');
+  expect(held).toBeGreaterThan(0);
+  await expect.poll(async () => sent === held && (await cloud.manifest()).diagrams.some((d) => d.title === 'Rede lenta'), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(1000);
+  await expect(editor).toContainText('base');
+});

@@ -1,6 +1,6 @@
 import { uiText } from '../i18n';
-import { canvasFrameOf, computeRects, contains, EMPTY_GROUP_SIZE, ICON_NODE_SIZE, SHAPE_SIZES, defaultSize, descendantsOf, sharedParent, topLevel, uniqueName } from '@strukt/core';
-import type { ComponentPreset, DiagramOp, DiagramStyle, ID, PropPatch, Shape } from '@strukt/core';
+import { canvasFrameOf, computeRects, contains, EMPTY_GROUP_SIZE, ICON_NODE_SIZE, SHAPE_SIZES, defaultSize, descendantsOf, isAncestor, nearestFreeSpot, sharedParent, topLevel, uniqueName, visualBox } from '@strukt/core';
+import type { ComponentPreset, DiagramOp, DiagramStyle, ID, PropPatch, Rect, Shape, Size } from '@strukt/core';
 import { diagramStore } from '../state/appStore';
 import { uiStore } from '../ui/uiStore';
 import { collaborationSession } from '../workspace/boot';
@@ -28,12 +28,23 @@ function framePlacement(point: Point): { parentId?: string; point: Point } {
   return { parentId, point: bounds && !contains(bounds, point) ? { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 } : point };
 }
 
+/** Top-left for a new box of `size` centred on `point`, moved to the nearest spot that covers nothing. */
+function freeAt(point: Point, size: Size, parentId?: string): Point {
+  const { model, layout } = diagramStore.getState();
+  // The frame it goes into (and the frames around that one) are where it may land.
+  const occupied = Object.entries(computeRects(model, layout))
+    .filter(([id]) => id !== parentId && !(parentId && isAncestor(model, id, parentId)))
+    .map(([id, rect]: [string, Rect]) => visualBox(model.elements[id]!, rect));
+  const spot = nearestFreeSpot({ x: point.x - size.w / 2, y: point.y - size.h / 2 }, size, occupied);
+  return { x: Math.round(spot.x), y: Math.round(spot.y) };
+}
+
 export function addNodeAt(point: Point, kind: 'shape' | 'icon'): void {
   const placed = framePlacement(point); point = placed.point;
   const { id, label } = newElementIdentity(kind === 'icon' ? uiText("Serviço") : uiText("Nó"));
   const size = kind === 'icon' ? ICON_NODE_SIZE : SHAPE_SIZES.rectangle;
   const op: DiagramOp = kind === 'icon' ? { op: 'add_node', id, label, parentId: placed.parentId, icon: 'server' } : { op: 'add_node', id, label, parentId: placed.parentId };
-  const position = { x: Math.round(point.x - size.w / 2), y: Math.round(point.y - size.h / 2) };
+  const position = freeAt(point, size, placed.parentId);
   if (diagramStore.getState().apply([op], { [id]: position })) focus(id);
 }
 
@@ -45,7 +56,7 @@ export function addComponentAt(point: Point, preset: ComponentPreset): void {
     : { op: 'add_node', id, label, parentId: placed.parentId, shape: preset.shape, icon: preset.icon, color: preset.color, tech: preset.tech, presentation: preset.presentation, layoutRole: preset.layoutRole, fields: preset.fields ? structuredClone(preset.fields) : undefined };
   const size = defaultSize({ ...op, kind: preset.kind === 'group' ? 'group' : 'node' });
   const w = preset.width ?? size.w, h = preset.height ?? size.h;
-  const position = { x: Math.round(point.x - w / 2), y: Math.round(point.y - h / 2), ...(preset.width ? { w } : {}), ...(preset.height ? { h } : {}) };
+  const position = { ...freeAt(point, { w, h }, placed.parentId), ...(preset.width ? { w } : {}), ...(preset.height ? { h } : {}) };
   const ops: DiagramOp[] = [op];
   if (preset.description) ops.push({ op: 'update', id, set: { description: preset.description } });
   if (preset.kind === 'group' && preset.tech) ops.push({ op: 'update', id, set: { tech: preset.tech } });
@@ -63,7 +74,7 @@ export function groupSelectionOrCreate(point: Point): void {
   ];
   const positions = members.length
     ? {}
-    : { [id]: { x: Math.round(point.x - EMPTY_GROUP_SIZE.w / 2), y: Math.round(point.y - EMPTY_GROUP_SIZE.h / 2) } };
+    : { [id]: freeAt(point, EMPTY_GROUP_SIZE) };
   if (state.apply(ops, positions)) focus(id);
 }
 

@@ -46,3 +46,16 @@ test('the analysis turns a picked folder into a diagram', async () => {
   expect(Object.keys(result.files)).toContain('diagrams/repository.strukt.json');
   expect(result.status.total).toBeGreaterThan(0);
 });
+
+test('a subfolder that cannot be read is named and the rest is still listed', async () => {
+  const root = folder({ 'src/a.ts': 'export {}', 'privado/x.ts': 'export {}' });
+  const open = root.values.bind(root);
+  root.values = async function* () {
+    for await (const entry of open()) yield entry.name === 'privado' && entry.kind === 'directory'
+      ? { ...entry, values: () => { throw new DOMException('no', 'NotAllowedError'); } }
+      : entry;
+  };
+  const reader = folderReader(root);
+  expect((await reader.list()).map((entry) => entry.path)).toEqual(['src/a.ts']);
+  expect(reader.unreadable).toEqual(['privado/']);
+});

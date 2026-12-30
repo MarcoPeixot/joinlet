@@ -78,7 +78,7 @@ describe('invite registry', () => {
     expect(registry.revoke('nada')).toBe(false);
     expect(registry.revoke(invite.id)).toBe(true);
     expect(registry.revoke(invite.id)).toBe(false);
-    expect(registry.resolve(invite.token)).toEqual({ status: 'dead', reason: 'revoked', name: 'Ana' });
+    expect(registry.resolve(invite.token)).toEqual({ status: 'dead', reason: 'revoked', name: 'Ana', id: invite.id });
     expect(registry.isLive(invite.id)).toBe(false);
     expect(registry.list()).toEqual([]);
     expect(events.filter((event) => event.type === 'revoke')).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('invite registry', () => {
     advance(INVITE_TTLS['1h'] - 1);
     expect(registry.resolve(invite.token).status).toBe('live');
     advance(1);
-    expect(registry.resolve(invite.token)).toEqual({ status: 'dead', reason: 'expired', name: 'Ana' });
+    expect(registry.resolve(invite.token)).toEqual({ status: 'dead', reason: 'expired', name: 'Ana', id: invite.id });
     expect(registry.resolve(invite.token).status).toBe('dead');
     expect(events.filter((event) => event.type === 'expire').map((event) => event.invite.name)).toEqual(['Ana']);
     expect(registry.list()).toEqual([]);

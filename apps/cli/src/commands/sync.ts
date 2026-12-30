@@ -8,6 +8,7 @@ import { SYNC_PATH, planSync, renderSyncReport } from '@strukt/workspace/sync';
 import type { DiagramSyncPlan, SyncPlan } from '@strukt/workspace/sync';
 import type { CliArgs } from '../args';
 import type { CliIo } from '../io';
+import { folderProblem } from '../../../server/src/terminal';
 
 const ARCHITECTURE_PATH = 'context/ARCHITECTURE.md';
 
@@ -59,6 +60,8 @@ export const AI_NOTICE = 'Provedor de IA configurado: os arquivos alterados do c
  * nothing and exits 1 when something would change. Only `.arch/` is written (through the confined adapter).
  */
 export async function runSync(args: CliArgs, io: CliIo): Promise<number> {
+  const problem = await folderProblem(args.dir);
+  if (problem) { io.err(problem); return 2; }
   if(!args.check){const location=await findArchDir(args.dir);if(location)await createFsAdapter(location.archDir).recover();}
   const opened = await openWorkspaceAt(args.dir);
   if (!opened) {

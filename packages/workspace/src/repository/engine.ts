@@ -13,7 +13,7 @@ import { withSnippet } from '../evidence';
 import type { EvidenceIndex } from '../evidence';
 import { stableStringify } from '../json';
 import { contextFiles } from '../context';
-import { mergeIntoDiagram } from '../syncMerge';
+import { mergeIntoDiagram, unionModels } from '../syncMerge';
 import { matchGlob, parseSources } from '../sources';
 import { digest, sourcePath } from './sourceRules';
 import { DEFAULT_REPOSITORY_CONFIG, REPOSITORY_CONFIG, REPOSITORY_STATE, RepositoryProviderNotConfigured } from './contracts';
@@ -79,15 +79,21 @@ export class RepositoryEngine {
     config.locale ??= options.locale ?? 'en';
     const analyzer = config.ai ? this.analyzer : undefined;
     const loaded = await loadWorkspace(createMemoryAdapter(Object.fromEntries([...beforeFiles].filter((e): e is [string,string] => e[1] !== null))));
-    if (loaded?.warnings.length) throw Error(`Architecture needs repair: ${loaded.warnings.join('; ')}`);
+    // A listed item with no file waits, named in `pending`: it is not invented, and the rest of the repository goes on.
+    const missing = loaded?.missing ?? [];
+    if (loaded && loaded.warnings.length > (missing.length ? 1 : 0)) throw Error(`Architecture needs repair: ${loaded.warnings.join('; ')}`);
     if (!loaded && beforeFiles.size) throw Error('The existing .arch directory has no valid manifest. Its files were preserved.');
     let data = loaded?.data ?? newWorkspace(options.name ?? 'Repository');
     const portuguese = config.locale === 'pt-BR';
     const presentation = { diagramTitle: `${portuguese ? 'Visão geral' : 'Overview'} — ${data.manifest.name}`, documentTitle: `${portuguese ? 'Arquitetura' : 'Architecture'} — ${data.manifest.name}` };
     status.initialized = !loaded;
     const entries = await this.reader.list(), revision = await this.reader.revision();
+    // What could not be read says nothing about having been removed.
+    const partial = !!this.reader.unreadable?.length;
     const selected = entries.filter(e => sourcePath(e.path) && config.include.some(p => matchGlob(p, e.path)) && !config.exclude.some(p => matchGlob(p, e.path)) && (CODE.test(e.path) || DOC.test(e.path) || INPUT.test(e.path)));
     status.total = selected.length; status.metrics.files = entries.length;
+    // The agent instruction files are written by Joinlet itself: alone they are not a project.
+    status.problem = selected.some(e => !/^(AGENTS|CLAUDE)\.md$/.test(e.path)) ? null : 'no_code';
     const texts = new Map<string, string>();
     let bytes = 0;
     for (const entry of selected) {
@@ -203,6 +209,7 @@ export class RepositoryEngine {
     }
     if (previous) data.manifest.diagrams = data.manifest.diagrams.map(d => d.slug === config.diagram && d.title === (previous.presentation?.diagramTitle ?? 'Repository') ? { ...d, title: presentation.diagramTitle } : d);
     const snapshot = data.diagrams[config.diagram]!, base = previous ? parseDiagramJson(JSON.stringify(previous.base)).model : undefined;
+    if (partial && base) model.model = unionModels([model.model, base]);
     const merged = mergeIntoDiagram(snapshot.model, model.model, base, 'merge');
     for (const note of merged.notes) status.pending.push(note.message);
     const applied = applyOps(snapshot.model, merged.ops);
@@ -221,7 +228,7 @@ export class RepositoryEngine {
     }
     const owned = previous?.evidence[config.diagram] ?? {};
     const currentEvidence = data.evidence![config.diagram] ?? {};
-    for (const id of Object.keys(owned)) if (!evidence[config.diagram]![id] && stableStringify(currentEvidence[id] ?? []) === stableStringify(owned[id])) delete currentEvidence[id];
+    for (const id of Object.keys(owned)) if (!partial && !evidence[config.diagram]![id] && stableStringify(currentEvidence[id] ?? []) === stableStringify(owned[id])) delete currentEvidence[id];
     for (const [id, refs] of Object.entries(evidence[config.diagram]!)) {
       if (currentEvidence[id] && owned[id] && stableStringify(currentEvidence[id]) !== stableStringify(owned[id])) { status.pending.push(`Manually edited evidence preserved: ${id}`); continue; }
       currentEvidence[id] = refs;
@@ -233,20 +240,28 @@ export class RepositoryEngine {
     const documentText = `# ${presentation.documentTitle}\n\n${provenance}\n\n${overview ? `## ${portuguese ? 'Contexto do projeto' : 'Project context'}\n\n${overview}\n\n${portuguese ? 'Fonte' : 'Source'}: \`${readme![0]}\`\n\n` : ''}## ${portuguese ? 'Módulos' : 'Modules'}\n\n${view.modules.map(f => `- ${f.label}${f.path?' — `'+f.path+'`':''}`).join('\n')}\n\n${view.mode==='modules'?(portuguese?'A visão geral mostra os módulos do projeto; o detalhe das bibliotecas está listado abaixo.':'The overview shows project modules; library details are listed below.')+'\n\n':''}${technologyDocumentation(facts,portuguese)}${dependencyDocumentation(facts,portuguese)}\n## ${portuguese ? 'Documentação encontrada' : 'Source documentation'}\n\n${readmes.join('\n') || (portuguese ? 'Nenhum README encontrado.' : 'No README found.')}\n`;
     let docSlug = previous?.document.slug;
     if (!docSlug) { const added = addItem(data, 'doc', 'Repository architecture', documentText); data = added.data; docSlug = added.slug; }
+    else if (partial) { /* the list of modules would be short of what could not be read */ }
     else if (data.docs[docSlug] === previous!.document.text) data = { ...data, docs: { ...data.docs, [docSlug]: documentText } };
     else if (data.docs[docSlug] !== documentText) status.pending.push('Repository architecture document was edited manually; generated update requires review.');
     data.manifest.docs = data.manifest.docs.map(d => d.slug === docSlug && d.title === (previous?.presentation?.documentTitle ?? 'Repository architecture') ? { ...d, title: presentation.documentTitle } : d);
     status.proposals=[...new Map(status.proposals.map(proposal=>[proposal.id,{...proposal,revision}])).values()];
-    const state: ManagedState = { ...(refined?{structure:'v2' as const}:{}), ...(overviewDone?{overview:OVERVIEW_VERSION}:{}), extractionVersion:EXTRACTION_VERSION,technologyChoices,presentation:{...presentation,view:view.mode},layouts:placement.layouts,generatedLayouts:placement.generatedLayouts, proposals:status.proposals, ...(analyzer&&!options.check?{analysisIdentity,analysisFiles}:oldState?.analysisIdentity?{analysisIdentity:oldState.analysisIdentity,analysisFiles:oldState.analysisFiles}:{}), ...(aiComplete ? {analysisFingerprint:fingerprint} : oldState?.analysisFingerprint ? {analysisFingerprint:oldState.analysisFingerprint} : {}), labels:Object.fromEntries(facts.map(f=>[f.id,{source:plainLabels.get(f.id)!,analysis:f.label,...(labelRefs[f.id]?{refs:labelRefs[f.id]}:{})}])), version: 1, diagram: config.diagram, base: JSON.parse(printDiagramJson(model.model)), document: { slug: docSlug, text: documentText }, evidence };
-    const imported = await synchronizeDiscoveredSources(texts, data, beforeFiles);
+    const state: ManagedState = { ...(refined?{structure:'v2' as const}:{}), ...(overviewDone?{overview:OVERVIEW_VERSION}:{}), extractionVersion:EXTRACTION_VERSION,technologyChoices,presentation:{...presentation,view:view.mode},layouts:placement.layouts,generatedLayouts:placement.generatedLayouts, proposals:status.proposals, ...(analyzer&&!options.check?{analysisIdentity,analysisFiles}:oldState?.analysisIdentity?{analysisIdentity:oldState.analysisIdentity,analysisFiles:oldState.analysisFiles}:{}), ...(aiComplete ? {analysisFingerprint:fingerprint} : oldState?.analysisFingerprint ? {analysisFingerprint:oldState.analysisFingerprint} : {}), labels:Object.fromEntries(facts.map(f=>[f.id,{source:plainLabels.get(f.id)!,analysis:f.label,...(labelRefs[f.id]?{refs:labelRefs[f.id]}:{})}])), version: 1, diagram: config.diagram, base: JSON.parse(printDiagramJson(model.model)), document: partial && previous ? previous.document : { slug: docSlug, text: documentText }, evidence: partial ? { [config.diagram]: { ...owned, ...evidence[config.diagram] } } : evidence };
+    const imported = await synchronizeDiscoveredSources(texts, data, beforeFiles, partial);
     data = imported.data; status.pending.push(...imported.pending);
     const generated=[...new Set([config.diagram,...parseSources(imported.files['sources.json']??null).sources.map(source=>source.diagram)])];
     const folders=organizeRepositoryItems(data,generated,docSlug,oldState?.knowledge,portuguese);
     const connected=connectRepositoryKnowledge(data,projected.documents,oldState?.knowledge,config.diagram,docSlug,portuguese,readme?.[0]);
+    const links = data.board.connections;
     data=connected.data;status.pending.push(...connected.pending);
-    state.knowledge={documents:projected.documents,connections:connected.connections,folders};
+    if (partial) data.board.connections = [...data.board.connections, ...links.filter(link => !data.board.connections.some(c => c.id === link.id))];
+    state.knowledge={documents:projected.documents,connections:partial?{...oldState?.knowledge?.connections,...connected.connections}:connected.connections,folders};
     status.knowledge={documents:Object.keys(projected.documents).filter(path=>texts.has(path)).length,connections:Object.values(connected.connections).filter(edge=>data.board.connections.some(c=>(c.from===edge.from&&c.to===edge.to)||(c.to===edge.from&&c.from===edge.to))).length};
     const files: Record<string, string> = { ...imported.files, ...workspaceFiles(data), [REPOSITORY_CONFIG]: stableStringify(config), [REPOSITORY_STATE]: stableStringify(state), ...contextFiles(data) };
+    for (const path of missing) {
+      delete files[path];
+      if (path.endsWith('.strukt.json')) delete files[path.replace(/\.strukt\.json$/, '.layout.json')];
+      status.pending.push(`Listed item without content: ${path}`);
+    }
     const changed = Object.keys(files).filter(path => files[path] !== (beforeFiles.get(path) ?? null)).sort();
     status.phase = 'sync'; emit();
     // Re-list stat metadata before applying: code changed during a network/AI await invalidates the result.

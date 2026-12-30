@@ -167,6 +167,11 @@ try {
   assert.equal((restored.query('SELECT owner FROM beta_workspaces WHERE repo = ?').get('org/backup') as { owner: string }).owner, '43');
   restored.close();
   assert((await readFile(snapshot)).length > 0);
+  // GitHub mode, signed in: a write above 1 MB is read after the body arrives, still inside the request.
+  const login = remote.auth.startWebLogin(), githubWeb = await remote.auth.finishWebLogin('code', new URL(login.url).searchParams.get('state')!, login.verifier);
+  assert.ok(remote.auth.selectWebRepo(githubWeb.token, githubWeb.githubSession!, githubWeb.repo ?? null, 'org/project'));
+  const large = await request('/api/remote/workspace', { method: 'POST', headers: { cookie: `joinlet_session=${githubWeb.token}`, 'x-strukt-csrf': githubWeb.csrf, 'content-type': 'application/json' }, body: JSON.stringify({ repo: 'org/project', writes: [{ path: 'docs/a.md', text: 'a'.repeat(700_000) }, { path: 'docs/b.md', text: 'b'.repeat(700_000) }] }) });
+  assert.equal(large.status, 200, await large.clone().text());
   remote.drain();
   assert.equal((await request('/ready')).status, 503);
   assert.equal((await request('/health')).status, 200);

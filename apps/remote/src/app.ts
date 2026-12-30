@@ -20,6 +20,7 @@ import type { RemoteAuthOptions } from './auth';
 import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from './githubWorkspace';
 import { createHostedBackend } from './hosted';
 import { buildFiles, webHosting } from './webHosting';
+import { largeBodies, refuseTooManyNodes } from './largeBody';
 import { accountDirectory } from './accountDirectory';
 import { noteError, requestLog } from './requestLog';
 
@@ -55,10 +56,18 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   app.use(hosting.gate);
   app.use((_req, _res, next) => withAccessPlan(auth.accessPlan, next));
   app.set('trust proxy', options.trustProxyHops ?? 1);
-  app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
-  app.use('/api/repository-connector', express.json({ limit: '22mb' }));
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
+  // Nothing is inflated: no version of the app or the connector compresses, and a few KB must not become megabytes.
+  app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb', inflate: false }));
+  // Above 1 MB only for who is already known: a whole workspace (25 MB, plus the text it replaces) from someone signed
+  // in, a folder snapshot from a connected connector. `repositories` exists by the first request.
+  const large = largeBodies();
+  app.use(['/api/remote/import', '/api/remote/workspace'], large(64 * 1024 * 1024, (req) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session'), session = token ? auth.webSession(token) : null;
+    return session ? `account:${session.userId}` : null;
+  }));
+  app.use('/api/repository-connector', large(64 * 1024 * 1024, (req) => repositories.connectorAccount(req)));
+  app.use(express.json({ limit: '1mb', inflate: false, verify: refuseTooManyNodes }));
+  app.use(express.urlencoded({ extended: false, limit: '16kb', inflate: false }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
   app.get('/ready', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -201,7 +210,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const plan = auth.beta.accountPlan(session.userId);
     setRequestPlans(plan, plan);
     // A new account gets its first workspace here; a session editing a GitHub repository is not given one.
-    const workspaces = hosted.store.listWorkspaces(session.userId, !session.repo);
+    const workspaces = hosted.store.listWorkspaces(session.userId, !session.repo, req.headers['accept-language']);
     const choice = workspaces.length
       ? `<form method="post" action="/mcp/consent" class="flex w-full flex-col gap-4">${hidden}<input type="hidden" name="csrf" value="${html(session.csrf)}"><label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label>${view.decide(t('Autorizar', 'Authorize'))}</form>`
       : `<p class="${TEXT}">${t('Esta conta ainda não tem workspace no Joinlet Cloud.', 'This account has no Joinlet Cloud workspace yet.')}</p>${deny}`;
@@ -230,27 +239,53 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   // `joinlet connect`: the person signed in here lets the computer that opened this page sync one folder with one
   // workspace. The code can only go to 127.0.0.1 of the same machine and needs the process's PKCE verifier.
   const computerRequest = (input: Record<string, unknown>) => {
-    const { port, state, challenge, name, locale } = input;
+    const { port, state, challenge, name, locale, remote } = input;
     if (typeof port !== 'string' || !/^[1-9]\d{3,4}$/.test(port) || Number(port) > 65535) return null;
     if (typeof state !== 'string' || !/^[\w-]{16,128}$/.test(state) || typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) return null;
     if (typeof name !== 'string' || !name.trim() || name.length > 120 || /[\x00-\x1f]/.test(name)) return null;
-    return { port, state, challenge, name: name.trim(), locale: locale === 'pt-BR' ? 'pt-BR' : 'en' };
+    return { port, state, challenge, name: name.trim(), locale: locale === 'pt-BR' ? 'pt-BR' : 'en', ...(typeof remote === 'string' && /^[a-f0-9]{64}$/.test(remote) ? { remote } : {}) };
   };
   const COMPUTER_TITLE = 'Conectar este computador';
   const invalidComputer = `<p class="${TEXT}">Rode joinlet connect de novo no terminal.</p>`;
-  app.get('/connect', (req, res) => {
+  /**
+   * Which workspaces were drawn from a folder in the browser, and which of them from this same Git repository. Only the
+   * repository proves it is the same project; a folder name alone never preselects anything.
+   */
+  const drawnFrom = async (workspaces: { id: string; name: string }[], remote: string | undefined) => {
+    const drawn = new Set<string>();
+    let same: string | undefined;
+    for (const w of workspaces) {
+      const storage = hosted.store.adapter(w.id);
+      if ((await storage.read('repository-state.json')) === null) continue;
+      drawn.add(w.id);
+      let recorded: unknown;
+      try { recorded = JSON.parse((await storage.read('repository.json')) ?? '{}').remote; } catch { continue; }
+      if (remote && recorded === remote) same ??= w.id;
+    }
+    return { drawn, same };
+  };
+  app.get('/connect', async (req, res) => {
     const request = computerRequest(req.query as Record<string, unknown>);
     if (!request) return sendConsent(res, 400, 'Pedido inválido', invalidComputer);
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
     const intro = `<p class="${TEXT}">O <code>joinlet</code> neste computador quer sincronizar a pasta <strong class="text-ink">${html(request.name)}</strong> com um workspace. A arquitetura e os documentos da pasta vão para o workspace; com um provedor de IA configurado na conta, arquivos do código também são enviados para análise. Autorize apenas se você acabou de rodar <code>joinlet connect</code>.</p>`;
     if (!session) return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="${html(req.originalUrl)}">Já entrei, continuar</a></div>`);
-    const existing = hosted.store.listWorkspaces(session.userId, false)
+    const all = hosted.store.listWorkspaces(session.userId, false);
+    const { drawn, same } = await drawnFrom(all.filter((w) => !repositories.queue.forWorkspace(w.id)), request.remote);
+    const t = (pt: string, en: string) => (request.locale === 'pt-BR' ? pt : en);
+    const existing = all
       .map((w) => repositories.queue.forWorkspace(w.id)
         ? `<option value="${html(w.id)}" disabled>${html(w.name)} (já conectado)</option>`
-        : `<option value="${html(w.id)}">${html(w.name)}</option>`).join('');
+        : `<option value="${html(w.id)}"${w.id === same ? ' selected' : ''}>${html(w.name)}${drawn.has(w.id) ? t(' (desenhado de uma pasta)', ' (drawn from a folder)') : ''}</option>`).join('');
+    const effects = [
+      ...(same ? [t('O workspace marcado foi desenhado a partir deste mesmo repositório Git.', 'The selected workspace was drawn from this same Git repository.')] : []),
+      t('Novo workspace: recebe a arquitetura e os documentos desta pasta. Nada de outro workspace é gravado nela.', 'New workspace: receives this folder\u2019s architecture and documents. Nothing from another workspace is written into it.'),
+      t('Workspace “desenhado de uma pasta”: os dois se juntam. Os documentos e diagramas dele são gravados em .arch/ nesta pasta, e os da pasta vão para a nuvem. Onde os dois mudaram o mesmo ponto, você escolhe na tela (se a pasta ainda não tem .arch/, vale o do workspace).', 'A workspace “drawn from a folder”: the two are joined. Its documents and diagrams are written into .arch/ in this folder, and the folder\u2019s go to the cloud. Where both changed the same place, you choose on screen (if the folder has no .arch/ yet, the workspace\u2019s wins).'),
+      t('Outro workspace existente: os arquivos desta pasta substituem os de mesmo nome na nuvem, inclusive a lista de diagramas e documentos.', 'Any other existing workspace: this folder\u2019s files replace the ones with the same name in the cloud, including the list of diagrams and documents.'),
+    ].map((text) => `<p class="text-caption text-muted">${text}</p>`).join('');
     const hidden = Object.entries({ ...request, csrf: session.csrf }).map(([key, value]) => `<input type="hidden" name="${key}" value="${html(value)}">`).join('');
-    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label><p class="text-caption text-muted">Em um workspace existente, o conteúdo passa a ser o da pasta.</p><button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
+    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label>${effects}<button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
   });
   app.post('/connect', (req, res) => {
     const token = cookie(req.headers.cookie, 'joinlet_session');
@@ -337,7 +372,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         const loaded = await loadWorkspace(adapter);
         if (!loaded) return res.status(409).json({ error: 'O workspace do Joinlet Cloud está inválido.' });
         const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async (path) => [path, await adapter.read(path)] as const)));
-        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false, readOnly });
+        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk, agent: (req as { auth?: { clientId?: string } }).auth?.clientId, scope: `${reached.userId}:${reached.workspace}`, sealItem: (kind, slug) => hosted.seal(reached.workspace, `${kind}:${slug}`) }, { githubTools: false, readOnly, hosted: true });
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);
         res.on('close', () => { void transport.close(); void server.close(); });
@@ -364,9 +399,10 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const ws: McpWorkspace = {
         root: `https://github.com/${grant.repo}`, archDir: `${grant.repo}/.arch`, adapter,
         data, warnings: loaded?.warnings ?? [], disk,
+        agent: (req as { auth?: { clientId?: string } }).auth?.clientId, scope: `${grant.userId}:${grant.repo}`,
         ...(!loaded && readOnly ? { missing: NO_ARCHITECTURE } : {}),
       };
-      const server = createStruktServer(ws, { githubTools: false, readOnly });
+      const server = createStruktServer(ws, { githubTools: false, readOnly, hosted: true });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);
       res.on('close', () => { void transport.close(); void server.close(); });

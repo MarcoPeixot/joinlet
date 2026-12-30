@@ -124,43 +124,47 @@ async function authorization(name: string) {
   return { url, redirect, token };
 }
 
-test('a signed-out person creates an account on the way, gives read-only access and disconnects it in Settings', async ({ page }) => {
-  test.setTimeout(90_000);
-  page.setDefaultTimeout(20_000);
-  const agent = await authorization('Agente só leitura');
-  // The agent's own loopback address: the browser only has to reach it.
-  let callback: URL | undefined;
-  await page.route(`${agent.redirect}*`, route => { callback = new URL(route.request().url()); return route.fulfill({ body: 'ok' }); });
+// The account is born in the browser's language, whatever this machine's is.
+test.describe('in Portuguese', () => {
+  test.use({ locale: 'pt-BR' });
+  test('a signed-out person creates an account on the way, gives read-only access and disconnects it in Settings', async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(20_000);
+    const agent = await authorization('Agente só leitura');
+    // The agent's own loopback address: the browser only has to reach it.
+    let callback: URL | undefined;
+    await page.route(`${agent.redirect}*`, route => { callback = new URL(route.request().url()); return route.fulfill({ body: 'ok' }); });
 
-  await page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
-  await page.goto(agent.url);
-  await page.getByRole('link', { name: 'Entrar no Joinlet' }).click();
-  await expect(page.getByRole('heading', { name: 'Entre para autorizar o agente' })).toBeVisible();
-  await page.getByRole('button', { name: 'Criar uma conta' }).click();
-  await page.getByLabel('E-mail', { exact: true }).fill('new-person@example.test');
-  await page.getByLabel('Senha', { exact: true }).fill('synthetic!pass');
-  await page.getByLabel('Confirmar senha', { exact: true }).fill('synthetic!pass');
-  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+    await page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+    await page.goto(agent.url);
+    await page.getByRole('link', { name: 'Entrar no Joinlet' }).click();
+    await expect(page.getByRole('heading', { name: 'Entre para autorizar o agente' })).toBeVisible();
+    await page.getByRole('button', { name: 'Criar uma conta' }).click();
+    await page.getByLabel('E-mail', { exact: true }).fill('new-person@example.test');
+    await page.getByLabel('Senha', { exact: true }).fill('synthetic!pass');
+    await page.getByLabel('Confirmar senha', { exact: true }).fill('synthetic!pass');
+    await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
 
-  await expect(page.getByRole('heading', { name: 'Autorizar agente no Joinlet' })).toBeVisible();
-  await page.getByLabel('Somente leitura').check();
-  await page.getByRole('button', { name: 'Autorizar' }).click();
-  await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy();
-  const tokens = await agent.token(callback!.searchParams.get('code')!);
-  expect(tokens.scope).toBe('strukt:read');
-  const call = () => fetch(`${origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
-  const tools = await (await call()).text();
-  expect(tools).toContain('list_diagrams');
-  expect(tools).not.toContain('"write_doc"');
+    await expect(page.getByRole('heading', { name: 'Autorizar agente no Joinlet' })).toBeVisible();
+    await page.getByLabel('Somente leitura').check();
+    await page.getByRole('button', { name: 'Autorizar' }).click();
+    await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy();
+    const tokens = await agent.token(callback!.searchParams.get('code')!);
+    expect(tokens.scope).toBe('strukt:read');
+    const call = () => fetch(`${origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
+    const tools = await (await call()).text();
+    expect(tools).toContain('list_diagrams');
+    expect(tools).not.toContain('"write_doc"');
 
-  await page.goto(`${origin}/app/?lang=pt-BR`);
-  await page.getByRole('button', { name: 'Configurações (⌘,)' }).click();
-  const row = page.getByRole('region', { name: 'Agentes conectados' }).getByRole('listitem', { name: 'Agente só leitura' });
-  await expect(row).toContainText('My workspace · Somente leitura');
-  await expect(row).toContainText('Último uso em');
-  await row.getByRole('button', { name: 'Desconectar' }).click();
-  await expect(page.getByText('Nenhum agente tem acesso à sua conta.')).toBeVisible();
-  expect((await call()).status).toBe(401);
+    await page.goto(`${origin}/app/?lang=pt-BR`);
+    await page.getByRole('button', { name: 'Configurações (⌘,)' }).click();
+    const row = page.getByRole('region', { name: 'Agentes conectados' }).getByRole('listitem', { name: 'Agente só leitura' });
+    await expect(row).toContainText('Meu workspace · Somente leitura');
+    await expect(row).toContainText('Último uso em');
+    await row.getByRole('button', { name: 'Desconectar' }).click();
+    await expect(page.getByText('Nenhum agente tem acesso à sua conta.')).toBeVisible();
+    expect((await call()).status).toBe(401);
+  });
 });
 
 test('refusing tells the agent right away', async ({ page }) => {

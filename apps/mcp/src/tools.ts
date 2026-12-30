@@ -1,13 +1,13 @@
 import { COMPONENT_LIBRARIES, COMPONENT_PRESETS } from '@strukt/core/catalog';
 import { catalogMatches } from '@strukt/core';
 import { randomUUID } from 'node:crypto';
-import { BASIC_SHAPES, applyOps, computeRects, defaultSize, emptyModel, labelBox, labelLines, nodeVariant, own, shapeGeometry, syncLayout, visualBox, tableSize, participantSize } from '@strukt/core';
+import { BASIC_SHAPES, applyOps, computeRects, defaultSize, emptyModel, labelBox, labelLines, mergeText, nodeVariant, own, shapeGeometry, syncLayout, visualBox, tableSize, participantSize } from '@strukt/core';
 import { CLOUD_COMPONENT_PRESETS } from '@strukt/core/cloud';
 import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
-import { autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
+import { arrangeSimple, autoLayout, compositionOps, fitsFullLayout, suggestComposition, sequenceMessages } from '@strukt/layout';
 import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
-import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
+import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, removeItem, putInTrash, listTrash, ITEM_LIST, docPath, StorageConflict, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
 import { readRepositoryFile } from '@strukt/workspace/health';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { diagramSummary, flush, refresh, save, withDiagram, writeContext } from './workspace';
 import type { McpWorkspace } from './workspace';
 import { DIAGRAM_UI_URI } from './view';
+import { baseOf, diagramClash, remember, revisionOf, sawTitle } from './reads';
 
 const LIMITS = { doc: 200_000, json: 200_000, ops: 500, query: 200, title: 200, message: 500, evidenceRefs: 20, evidencePath: 500, evidenceContains: 200, evidenceLine: 10_000_000 };
 
@@ -44,8 +45,35 @@ function closestId(ids: readonly string[], wanted: string): string | undefined {
   return best && best.d <= Math.max(2, Math.floor(lower.length / 3)) ? best.id : undefined;
 }
 
+const isConflict = (error: unknown) => error instanceof StorageConflict || (error instanceof Error && /Workspace changed|changed/i.test(error.message) && (error as { status?: number }).status === 409);
+
+/** Every write starts from a fresh read, so one that met another writer is simply done again. */
+export function writing<A>(handler: (args: A) => Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>) {
+  return async (args: A) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await handler(args); }
+      catch (error) {
+        if (isConflict(error) && attempt < 3) continue;
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    }
+  };
+}
+
+const docTitle = (ws: McpWorkspace, slug: string) => ws.data.manifest.docs.find((entry) => entry.slug === slug)?.title ?? slug;
+const docSlugs = (ws: McpWorkspace) => ws.data.manifest.docs.map((d) => d.slug).join(', ') || '(nenhum)';
+const trashed = async (ws: McpWorkspace, kind: 'doc' | 'diagram') => (await listTrash(ws.adapter)).filter((entry) => entry.kind === kind).map((entry) => entry.slug);
+const noDoc = (ws: McpWorkspace, slug: string) => `Documento "${slug}" não existe. Disponíveis: ${docSlugs(ws)}.`;
+/** A refused write hands back what is there now, so the next call can be right without another read. */
+const current = (ws: McpWorkspace, slug: string, why: string) => {
+  const text = own(ws.data.docs, slug)!, revision = remember(ws, `doc:${slug}`, text, docTitle(ws, slug));
+  return fail(`${why} Nada foi gravado. Aplique sua mudança sobre o texto atual abaixo (use edit_doc para mudar só um trecho, ou write_doc com revision: "${revision}").\n\nrevision: ${revision}\n--- texto atual ---\n${text}`);
+};
+
 /** A failed global layout must not be presented as a finished diagram. */
 async function layoutOf(model: Parameters<typeof autoLayout>[0]) {
+  // The full layout of a large or dense diagram takes minutes and gigabytes.
+  if (!fitsFullLayout(model)) return arrangeSimple(model, { nodes: {}, edges: {} });
   try {
     return await autoLayout(model);
   } catch (error) {
@@ -61,13 +89,22 @@ function readabilityNotes(model: Parameters<typeof autoLayout>[0]): string {
 }
 
 /** Applies AI ops to a diagram in the workspace and saves; returns the touched paths. */
-async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[]): Promise<{ ok: true; touched: string[] } | { ok: false; error: string }> {
+async function plannedDiagram(snapshot: McpWorkspace['data']['diagrams'][string], ops: DiagramOp[], hosted: boolean) {
+  // What has no position is shown arranged: keep it exactly there, so adding something moves nothing on screen.
+  const current = { ...snapshot.layout, nodes: { ...arrangeSimple(snapshot.model, snapshot.layout), ...snapshot.layout.nodes } };
+  const plan = planSnapshot(snapshot.model, current, ops, hosted);
+  if (!plan.ok) return plan;
+  let layout = plan.planned.layout;
+  if (plan.planned.autoLayout) layout = syncLayout(current, plan.planned.model, ops, await layoutOf(plan.planned.model));
+  return { ok: true as const, planned: { model: plan.planned.model, layout } };
+}
+
+async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[], hosted: boolean): Promise<{ ok: true; touched: string[] } | { ok: false; error: string }> {
   const snapshot = own(ws.data.diagrams, slug);
   if (!snapshot) return { ok: false, error: notFound(ws, slug) };
-  const plan = planSnapshot(snapshot.model, snapshot.layout, ops);
+  const plan = await plannedDiagram(snapshot, ops, hosted);
   if (!plan.ok) return { ok: false, error: plan.error };
-  let layout = plan.planned.layout;
-  if (plan.planned.autoLayout) layout = syncLayout(snapshot.layout, plan.planned.model, ops, await layoutOf(plan.planned.model));
+  const layout = plan.planned.layout;
   const before = ws.data;
   withDiagram(ws, slug, { model: plan.planned.model, layout });
   let flows = ws.data.flows;
@@ -141,7 +178,7 @@ async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[
   return { ok: true, touched: await save(ws, before) };
 }
 
-export function registerTools(server: McpServer, ws: McpWorkspace): void {
+export function registerTools(server: McpServer, ws: McpWorkspace, hosted = false): void {
   server.registerTool('compose_diagram', {
     title: 'Compor cena de arquitetura',
     description: 'Compõe arquitetura com grupos compactos em colunas, cards alinhados e entradas/serviços compartilhados, ou camadas em cenas sem grupos. Não altera ids/relações/evidências; tabelas/participantes preservam sua apresentação. entry/shared aceitam ids de nós ou grupos de topo; omitidos, sugestões estruturais são usadas e devolvidas.',
@@ -258,6 +295,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       lines.push('', 'Documentos:');
       if (!manifest.docs.length) lines.push('  (nenhum)');
       for (const { slug, title } of manifest.docs) lines.push(`  ${slug} — "${title}"`);
+      if (manifest.sketches.length) lines.push('', 'Rascunhos:', ...manifest.sketches.map(({ slug, title }) => `  ${slug} — "${title}"`));
       return ok(lines.join('\n'));
     },
   );
@@ -273,7 +311,9 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       await refresh(ws);
       const snapshot = own(ws.data.diagrams, diagram);
       if (!snapshot) return fail(notFound(ws, diagram));
-      return ok(`${diagramSummary(diagram, ws.data)}\n\n${printDiagramJson(snapshot.model)}`);
+      const json = printDiagramJson(snapshot.model);
+      const revision = remember(ws, `diagram:${diagram}`, json, ws.data.manifest.diagrams.find((entry) => entry.slug === diagram)?.title ?? diagram);
+      return ok(`${diagramSummary(diagram, ws.data)}\nrevision: ${revision}\n\n${json}`);
     },
   );
 
@@ -374,14 +414,15 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
     'get_doc',
     {
       title: 'Ler documento',
-      description: 'Devolve o Markdown de um documento do workspace.',
+      description: 'Devolve o Markdown de um documento e, em um bloco separado, a revision lida (passe-a em write_doc). A linha revision não faz parte do documento.',
       inputSchema: { slug: z.string().describe('Slug do documento (veja list_diagrams).') },
     },
     async ({ slug }) => {
       await refresh(ws);
       const markdown = own(ws.data.docs, slug);
       if (markdown === undefined) return fail(`Documento "${slug}" não existe. Disponíveis: ${ws.data.manifest.docs.map((d) => d.slug).join(', ') || '(nenhum)'}.`);
-      return ok(markdown);
+      const revision = remember(ws, `doc:${slug}`, markdown, docTitle(ws, slug));
+      return { content: [{ type: 'text' as const, text: markdown }, { type: 'text' as const, text: `revision: ${revision}` }] };
     },
   );
 
@@ -525,10 +566,12 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       let nodes;
       try { nodes = source?.positions && !composition ? source.positions : await layoutOf(model); }
       catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
-      const { data, slug } = addItem(ws.data, 'diagram', title, { model, layout: { nodes, edges: {} } });
+      const { data, slug } = addItem(ws.data, 'diagram', title, { model, layout: { nodes, edges: {} } }, await trashed(ws, 'diagram'));
       ws.data = data;
       const touched = await save(ws, before);
-      return ok(`Diagrama "${slug}" criado. ${diagramSummary(slug, ws.data)}${readabilityNotes(model)}\nArquivos: ${touched.join(', ')}`);
+      // The whole diagram is what the agent just sent: it may go on changing it.
+      const revision = remember(ws, `diagram:${slug}`, printDiagramJson(ws.data.diagrams[slug]!.model), title);
+      return ok(`Diagrama "${slug}" criado. ${diagramSummary(slug, ws.data)}${readabilityNotes(model)}\nrevision: ${revision}\nArquivos: ${touched.join(', ')}`);
     },
   );
 
@@ -542,20 +585,33 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
         diagram: z.string().describe('Slug do diagrama a editar.'),
         ops: z.array(z.unknown()).min(1).max(LIMITS.ops).describe(`Operações, aplicadas em ordem e de forma atômica; cada item é {op, ...campos} (* obrigatório): ${opSignatures()}`),
         summary: z.string().min(1).max(LIMITS.message).describe('Uma ou duas frases em pt-BR explicando a mudança.'),
+        revision: z.string().max(40).optional().describe('A revision devolvida por get_diagram.'),
       },
     },
-    async ({ diagram, ops, summary }) => {
+    writing(async ({ diagram, ops, summary, revision }: { diagram: string; ops: unknown[]; summary: string; revision?: string }) => {
       await refresh(ws);
       const snapshot = own(ws.data.diagrams, diagram);
       if (!snapshot) return fail(notFound(ws, diagram));
       const check = checkProposal({ ops, summary }, 'edit', snapshot.model);
       if (!check.ok) return fail(check.error);
-      let applied;
-      try { applied = await applyOpsToDiagram(ws, diagram, check.ops); }
-      catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
+      const item = `diagram:${diagram}`;
+      const title = ws.data.manifest.diagrams.find((entry) => entry.slug === diagram)?.title ?? diagram;
+      const json = printDiagramJson(snapshot.model);
+      const base = revision === revisionOf(json) ? json : baseOf(ws, item, revision);
+      const refuse = (why: string) => fail(`${why} Nada foi gravado. Confira o diagrama atual abaixo e envie de novo, com a revision dele, as operações que ainda fizerem sentido.\n\nrevision: ${remember(ws, item, json, title)}\n${json}`);
+      // Adding is always safe; changing or removing what is there needs proof of what was read.
+      const overwrites = check.ops.some((op) => (op.op === 'update' || op.op === 'remove') ? !!own(snapshot.model.elements, op.id)
+        : (op.op === 'update_edge' || op.op === 'remove_edge') && snapshot.model.edges.some((edge) => edge.id === op.edgeId));
+      if (overwrites && base === undefined) return refuse('Para mudar ou remover o que já existe é preciso a revision da sua leitura (get_diagram).');
+      const clash = base === undefined ? null : diagramClash(parseDiagramJson(base).model, snapshot.model, check.ops);
+      if (clash) return refuse(`Alguém mudou ${clash} depois que você leu.`);
+      const applied = await applyOpsToDiagram(ws, diagram, check.ops, hosted);
       if (!applied.ok) return fail(applied.error);
-      return ok(`${check.summary}\n${diagramSummary(diagram, ws.data)}${readabilityNotes(ws.data.diagrams[diagram]!.model)}\nArquivos: ${applied.touched.join(', ')}`);
-    },
+      const after = ws.data.diagrams[diagram]!.model;
+      // A revision only when the result is what the agent read plus what it sent: never someone else's unseen change.
+      const next = base === json ? `revision: ${remember(ws, item, printDiagramJson(after), title)}` : 'Antes de mudar ou remover algo de novo, leia com get_diagram.';
+      return ok(`${check.summary}\n${diagramSummary(diagram, ws.data)}${readabilityNotes(after)}\n${next}\nArquivos: ${applied.touched.join(', ')}`);
+    }),
   );
 
   server.registerTool('reorganize_diagram', {
@@ -603,53 +659,145 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
     'write_doc',
     {
       title: 'Escrever documento',
-      description: 'Cria (sem slug) ou atualiza um documento Markdown do workspace. O conteúdo é seu: escreva o documento completo.',
+      description: 'Cria (sem slug) ou substitui um documento Markdown inteiro. Para mudar só um trecho de um documento existente use edit_doc. Antes de substituir, leia com get_doc e passe a revision: o que a pessoa mudou nesse meio-tempo é mesclado, ou a gravação é recusada com o texto atual.',
       inputSchema: {
-        title: z.string().min(1).max(LIMITS.title).describe('Título do documento.'),
+        title: z.string().min(1).max(LIMITS.title).optional().describe('Título. Obrigatório ao criar; ao atualizar, omita para manter o atual.'),
         markdown: z.string().max(LIMITS.doc).describe('O documento completo em Markdown.'),
         slug: z.string().optional().describe('Slug do documento existente (atualiza em vez de criar).'),
+        revision: z.string().max(40).optional().describe('A revision devolvida por get_doc.'),
       },
     },
-    async ({ title, markdown, slug }) => {
+    writing(async ({ title, markdown, slug, revision }: { title?: string; markdown: string; slug?: string; revision?: string }) => {
       await refresh(ws);
       const before = ws.data;
-      let target = slug;
-      // A repeated "create" (the answer got lost) finds its own document instead of adding a second one.
-      const same = target === undefined && ws.data.manifest.docs.find((entry) => entry.title === title && own(ws.data.docs, entry.slug) === markdown);
-      if (same) return ok(`Documento "${same.slug}" já está salvo com este título e conteúdo.`);
-      if (target !== undefined && own(ws.data.docs, target) !== undefined) {
-        const current = ws.data;
-        ws.data = { ...renameItem(current, 'doc', target, title), docs: { ...current.docs, [target]: markdown } };
-      } else if (target !== undefined) {
-        return fail(`Documento "${target}" não existe. Omita "slug" para criar um novo.`);
-      } else {
-        const created = addItem(ws.data, 'doc', title, markdown);
+      if (slug === undefined) {
+        if (!title) return fail('Informe "title" para criar um documento, ou "slug" para atualizar um existente.');
+        // A repeated "create" (the answer got lost) finds its own document instead of adding a second one.
+        const same = ws.data.manifest.docs.find((entry) => entry.title === title && own(ws.data.docs, entry.slug) === markdown);
+        if (same) return ok(`Documento "${same.slug}" já está salvo com este título e conteúdo.`);
+        const created = addItem(ws.data, 'doc', title, markdown, await trashed(ws, 'doc'));
         ws.data = created.data;
-        target = created.slug;
+        const touched = await save(ws, before);
+        const next = remember(ws, `doc:${created.slug}`, markdown, title);
+        return ok(`Documento "${created.slug}" salvo (${markdown.length} caracteres).\nrevision: ${next}\nArquivos: ${touched.join(', ')}`);
       }
+      const stored = own(ws.data.docs, slug);
+      if (stored === undefined) return fail(`Documento "${slug}" não existe. Omita "slug" para criar um novo.`);
+      const item = `doc:${slug}`;
+      let text = markdown, merged = false;
+      if (stored !== markdown && revision !== revisionOf(stored)) {
+        if (revision === undefined) return current(ws, slug, 'Para substituir um documento é preciso a revision da sua leitura (ou use edit_doc para mudar só um trecho).');
+        const base = baseOf(ws, item, revision);
+        if (base === undefined) return current(ws, slug, 'Este documento já tem conteúdo que você não leu nesta sessão.');
+        const result = mergeText(base, markdown, stored);
+        if (result === null) return current(ws, slug, 'A pessoa mudou o mesmo trecho depois que você leu.');
+        merged = result !== markdown;
+        text = result;
+      }
+      // A title the agent was already shown is the one it read, not a rename: the person's newer name stays.
+      const name = title !== undefined && !sawTitle(ws, item, title) ? title : docTitle(ws, slug);
+      ws.data = { ...renameItem(ws.data, 'doc', slug, name), docs: { ...ws.data.docs, [slug]: text } };
       const touched = await save(ws, before);
-      return ok(`Documento "${target}" salvo (${markdown.length} caracteres).\nArquivos: ${touched.join(', ')}`);
+      const next = remember(ws, item, text, name);
+      const notes = [
+        // The agent is sent the result: a revision stands only for a text it received.
+        merged ? `O documento mudou desde a sua leitura: as mudanças da pessoa foram mescladas com as suas. Texto salvo:\n--- texto atual ---\n${text}\n--- fim ---` : '',
+        title !== undefined && title !== name ? `O título continua "${name}" (para renomear use organize_workspace, rename_item).` : '',
+      ].filter(Boolean).join('\n');
+      return ok(`Documento "${slug}" salvo (${text.length} caracteres).${notes ? `\n${notes}` : ''}\nrevision: ${next}\nArquivos: ${touched.join(', ')}`);
+    }),
+  );
+
+  server.registerTool(
+    'edit_doc',
+    {
+      title: 'Mudar um trecho do documento',
+      description: 'Troca trechos de um documento sem reenviá-lo. Cada "find" deve aparecer exatamente uma vez no texto atual; o lote é atômico. Para acrescentar, use como find o trecho anterior ao ponto e repita-o em replace.',
+      inputSchema: {
+        slug: z.string().describe('Slug do documento (veja list_diagrams).'),
+        edits: z.array(z.object({ find: z.string().min(1).max(LIMITS.doc), replace: z.string().max(LIMITS.doc) })).min(1).max(50).describe('Ex.: [{"find": "Teste: 01/05", "replace": "Teste: 15/06"}]'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
     },
+    writing(async ({ slug, edits }: { slug: string; edits: { find: string; replace: string }[] }) => {
+      await refresh(ws);
+      const before = ws.data;
+      let text = own(ws.data.docs, slug);
+      if (text === undefined) return fail(noDoc(ws, slug));
+      for (const { find, replace } of edits) {
+        const at = text.indexOf(find);
+        const why = at < 0 ? 'não aparece no documento' : text.indexOf(find, at + 1) >= 0 ? 'aparece mais de uma vez (inclua mais texto ao redor)' : null;
+        if (why) return current(ws, slug, `O trecho ${JSON.stringify(find.slice(0, 120))} ${why}.`);
+        text = text.slice(0, at) + replace + text.slice(at + find.length);
+      }
+      if (text.length > LIMITS.doc) return fail(`O documento passaria de ${LIMITS.doc} caracteres.`);
+      ws.data = { ...ws.data, docs: { ...ws.data.docs, [slug]: text } };
+      const touched = await save(ws, before);
+      // No revision here: the agent has not seen the whole text, which may hold someone else's changes.
+      return ok(`Documento "${slug}" atualizado (${edits.length} trecho(s)).\nArquivos: ${touched.join(', ')}`);
+    }),
+  );
+
+  server.registerTool(
+    'delete_item',
+    {
+      title: 'Excluir documento, diagrama ou rascunho',
+      description: 'Exclui um item quando a pessoa pedir. A pessoa pode desfazer na tela, em "Excluídos pelo agente" na barra lateral. As versões são mantidas.',
+      inputSchema: {
+        kind: z.enum(['doc', 'diagram', 'sketch']).describe('doc = documento, diagram = diagrama, sketch = rascunho.'),
+        slug: z.string().describe('Slug do item (veja list_diagrams).'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    writing(async ({ kind, slug }: { kind: 'doc' | 'diagram' | 'sketch'; slug: string }) => {
+      await refresh(ws);
+      const item = ws.data.manifest[ITEM_LIST[kind]].find((entry) => entry.slug === slug);
+      if (!item) return fail(`Item "${slug}" não existe. Disponíveis: ${ws.data.manifest[ITEM_LIST[kind]].map((entry) => entry.slug).join(', ') || '(nenhum)'}.`);
+      // What someone is typing in it goes to the file first, so the trash holds it.
+      const release = await ws.sealItem?.(kind, slug);
+      let touched: string[] | undefined;
+      try {
+        await refresh(ws);
+        // shortcut: a change made after the agent read is not refused here; the trash keeps the newest content.
+        const before = ws.data;
+        if (ws.adapter.trash !== false) await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() }, release?.live);
+        ws.data = removeItem(before, kind, slug);
+        touched = await save(ws, before);
+      } finally {
+        await release?.(touched !== undefined);
+      }
+      const undo = ws.adapter.trash === false ? 'Neste repositório o que foi excluído volta pelo histórico do Git.' : 'A pessoa pode desfazer na barra lateral, em "Excluídos pelo agente".';
+      return ok(`"${item.title}" excluído. ${undo}\nArquivos: ${touched.join(', ')}`);
+    }),
   );
 
   server.registerTool(
     'save_version',
     {
       title: 'Salvar versão',
-      description: 'Salva uma versão do diagrama (autor "agent") em .arch/versions/. Versões nunca são apagadas. Com stage "planejado" (ou "transição") e target (AAAA-MM-DD), salva o diagrama como um estado futuro na linha do tempo (veja get_timeline).',
+      description: 'Salva uma versão do diagrama (autor "agent") em .arch/versions/. Versões nunca são apagadas. Para registrar um estado futuro use stage "planejado" (ou "transição"), target (AAAA-MM-DD) e ops com as mudanças planejadas: elas entram só na versão, o diagrama atual não muda (veja get_timeline).',
       inputSchema: {
         diagram: z.string().describe('Slug do diagrama.'),
         message: z.string().min(1).max(LIMITS.message).describe('Descrição da versão.'),
         stage: z.string().max(40).optional().describe('Estágio: atual (padrão), transição ou planejado.'),
         target: z.string().max(40).optional().describe('Data-meta AAAA-MM-DD (só para transição ou planejado).'),
+        ops: z.array(z.unknown()).min(1).max(LIMITS.ops).optional().describe(`Só com stage planejado ou transição: operações aplicadas a uma cópia do diagrama atual, mesmo formato de apply_ops: ${opSignatures()}`),
       },
     },
-    async ({ diagram, message, stage, target }) => {
+    writing(async ({ diagram, message, stage, target, ops }: { diagram: string; message: string; stage?: string; target?: string; ops?: unknown[] }) => {
       await refresh(ws);
-      const snapshot = own(ws.data.diagrams, diagram);
+      let snapshot = own(ws.data.diagrams, diagram);
       if (!snapshot) return fail(notFound(ws, diagram));
       const staged = checkStageMeta(stage, target);
       if (!staged.ok) return fail(staged.error);
+      if (ops) {
+        if (!staged.meta.stage || staged.meta.stage === 'atual') return fail('"ops" só vale para um estado futuro: informe stage "planejado" ou "transição". Para mudar o diagrama atual use apply_ops.');
+        const check = checkProposal({ ops, summary: message }, 'edit', snapshot.model);
+        if (!check.ok) return fail(check.error);
+        const plan = await plannedDiagram(snapshot, check.ops, hosted);
+        if (!plan.ok) return fail(plan.error);
+        snapshot = plan.planned;
+      }
       const version = createVersion(snapshot, {
         id: randomUUID().replace(/-/g, '').slice(0, 8),
         createdAt: new Date().toISOString(),
@@ -661,8 +809,8 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       const entry = await writeVersion(ws.adapter, diagram, version);
       await flush(ws);
       ws.notify?.({ event: 'version', diagram, message, author: 'agent' });
-      return ok(`Versão "${message}" salva em ${entry.path}.`);
-    },
+      return ok(`Versão "${message}" salva em ${entry.path}.${ops ? ' O diagrama atual não mudou.' : ''}`);
+    }),
   );
 
   server.registerTool(

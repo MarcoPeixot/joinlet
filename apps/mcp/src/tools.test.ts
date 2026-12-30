@@ -1,3 +1,4 @@
+import { arrangeSimple } from '@strukt/layout';
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,9 @@ import * as layoutEngine from '@strukt/layout';
 import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, tempDir, textOf } from './testing';
 
 afterEach(cleanupDirs);
+
+/** The revision a read hands out, which replacing or removing needs. */
+const revisionFrom = async (client: Client, name: string, args: Record<string, unknown>) => /revision: ([0-9a-f]{12})/.exec(textOf(await client.callTool({ name, arguments: args })))![1]!;
 
 describe('MCP tools', () => {
   it('writes to a workspace with a listed item and no file without answering an error, and a repeat adds nothing', async () => {
@@ -200,8 +204,8 @@ describe('MCP tools', () => {
     const ws = await openTestWorkspace();
     const { client, close } = await connectClient(ws);
     await writeFile(join(ws.archDir, 'docs', 'notas.md'), '# Alterado no editor\n');
-    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toBe('# Alterado no editor\n');
-    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Pelo agente\n' } });
+    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toContain('# Alterado no editor\n');
+    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Pelo agente\n', revision: await revisionFrom(client, 'get_doc', { slug: 'notas' }) } });
     expect(isErrorOf(updated)).toBe(false);
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Pelo agente\n');
     await close();
@@ -262,7 +266,7 @@ describe('MCP tools', () => {
       expect(isErrorOf(rename)).toBe(false);
       let evidence = JSON.parse(await readFile(join(ws.archDir, 'evidence.json'), 'utf8'));
       expect(evidence.a['edge:Gateway→DB']).toEqual([{ path: 'relation.ts' }]);
-      const remove = await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'remove', id: 'DB' }], summary: 'Remove a dependência.' } });
+      const remove = await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'remove', id: 'DB' }], summary: 'Remove a dependência.', revision: await revisionFrom(client, 'get_diagram', { diagram: 'a' }) } });
       expect(isErrorOf(remove)).toBe(false);
       evidence = JSON.parse(await readFile(join(ws.archDir, 'evidence.json'), 'utf8'));
       expect(evidence.a).toEqual({ Gateway: [{ path: 'api.ts' }] });
@@ -321,7 +325,8 @@ describe('MCP tools', () => {
     expect(textOf(created)).toContain('Documento "decisoes" salvo');
     expect(await readFile(join(ws.archDir, 'docs', 'decisoes.md'), 'utf8')).toBe('# Decisões\n\n- Kafka.\n');
 
-    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Notas v2\n' } });
+    await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } });
+    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Notas v2\n', revision: await revisionFrom(client, 'get_doc', { slug: 'notas' }) } });
     expect(textOf(updated)).toContain('Documento "notas" salvo');
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Notas v2\n');
 
@@ -347,12 +352,26 @@ describe('MCP tools', () => {
     await close();
   });
 
+  it('adding a node to a diagram without positions keeps the others where the app and the rooms show them', async () => {
+    const ws = await openTestWorkspace();
+    const { client, close } = await connectClient(ws);
+    const path = join(ws.archDir, 'diagrams', 'a.layout.json');
+    await writeFile(path, JSON.stringify({ version: 1, nodes: {} }));
+    const model = parseDiagramJson(await readFile(join(ws.archDir, 'diagrams', 'a.strukt.json'), 'utf8')).model!;
+    const shown = arrangeSimple(model, { nodes: {}, edges: {} });
+    await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'add_node', id: 'Cache' }], summary: 'Cache.' } });
+    const { Cache, ...rest } = JSON.parse(await readFile(path, 'utf8')).nodes;
+    expect(Cache).toBeDefined();
+    expect(rest).toMatchObject(shown);
+    await close();
+  });
+
   it('searches elements and reads docs', async () => {
     const ws = await openTestWorkspace();
     const { client, close } = await connectClient(ws);
     expect(textOf(await client.callTool({ name: 'search_elements', arguments: { query: 'api' } }))).toContain('a: "API"');
     expect(textOf(await client.callTool({ name: 'search_elements', arguments: { query: 'nada' } }))).toContain('Nenhum elemento');
-    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toBe('# Notas\n');
+    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toContain('# Notas\n');
     expect(isErrorOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'sumiu' } }))).toBe(true);
     await close();
   });

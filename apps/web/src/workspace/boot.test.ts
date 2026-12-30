@@ -10,11 +10,12 @@ import { COMPARE_LOCK } from '../versions/versionStore';
 // the real DSL/zip code) run exactly as in the app, in Node.
 vi.mock('./idb', () => ({ createIdbAdapter: vi.fn(), loadBackendChoice: vi.fn(), saveBackendChoice: vi.fn() }));
 vi.mock('./folder', () => ({
+  folderNotices: {},
   canPickFolder: vi.fn(),
   createFolderAdapter: vi.fn(),
   hasPermission: vi.fn(),
   pickFolder: vi.fn(),
-  requestPermission: vi.fn(),
+  requestPermission: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../export/png', () => ({ downloadBlob: vi.fn() }));
 
@@ -651,4 +652,10 @@ describe('bootWorkspace on a hosted session that cannot open: its owner can alwa
     expect(guest.boot.getBootPhase()).toMatchObject({ kind: 'failed' });
     expect((guest.boot.getBootPhase() as { exits?: unknown }).exits).toBeUndefined();
   });
+});
+
+it('reads from a folder .arch only the names Joinlet keeps', async () => {
+  const { isFolderArchPath } = await import('./boot');
+  expect(['strukt.json', 'docs/a.md', 'diagrams/a.strukt.json', 'context/diagrams/a.md'].every(isFolderArchPath)).toBe(true);
+  expect(['.DS_Store', 'docs/.a.md.icloud', 'docs/._a.md', 'docs/a.md~', 'diagrams/.a.strukt.json', 'context/.a.md'].some(isFolderArchPath)).toBe(false);
 });

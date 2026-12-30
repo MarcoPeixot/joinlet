@@ -4,6 +4,7 @@ import { own } from '@strukt/core';
 import { applyCollaborativeDiagramDelta, readCollaborativeDiagram, repairedLocalDiagram } from '@strukt/workspace/collaboration';
 import { aiStore } from '../ai/session';
 import { diagramStore } from '../state/appStore';
+import { isSeeding } from '../state/seedPositions';
 import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { workspace, useWorkspace } from '../workspace/appWorkspace';
 import { matchesCollaborationSession } from '../workspace/collaborativeSource';
@@ -11,6 +12,9 @@ import { collaborationSession } from '../workspace/boot';
 import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { KeptTextNotice } from './KeptTextNotice';
+export { KeptTextNotice };
+import { authorOf, setTitleLookup } from '../workspace/unsent';
+import { LiveNotices } from './LiveNotices';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
 const LOCAL_DIAGRAM = Symbol('local diagram');
@@ -26,6 +30,11 @@ export function CollaborationBridge() {
   useEffect(() => {
     const session = collaborationSession();
     if (!session || !matchesCollaborationSession(source?.label, session)) return;
+    setTitleLookup((item) => {
+      const [kind, slug] = item.split(':');
+      const manifest = workspace.store.getState().data?.manifest;
+      return (kind === 'doc' ? manifest?.docs : manifest?.diagrams)?.find((entry) => entry.slug === slug)?.title;
+    });
     return watchUnsentEdits(session, (kind, slug) => {
       const data = workspace.store.getState().data;
       return Object.hasOwn((kind === 'doc' ? data?.docs : data?.diagrams) ?? {}, slug);
@@ -84,7 +93,7 @@ export function CollaborationBridge() {
     const stopDiagram = diagramStore.subscribe((state, before) => {
       if (!initialized || applying || !workspace.isLocalEdit(slug)) return;
       const gestureEnded = Boolean(before.pending) && !state.pending;
-      if (state.model !== before.model || state.layout.nodes !== before.layout.nodes) {
+      if (state.model !== before.model || state.layout.nodes !== before.layout.nodes && !isSeeding(before.layout.nodes, state.layout.nodes)) {
         outbox.push({ model: before.model, layout: before.layout }, { model: state.model, layout: state.layout }, Boolean(state.pending));
       }
       if (gestureEnded) outbox.flush();
@@ -117,5 +126,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return <KeptTextNotice repo={collaborationSession()?.repo} />;
+  return <><KeptTextNotice repo={collaborationSession()?.repo} member={authorOf(collaborationSession())} /><LiveNotices /></>;
 }

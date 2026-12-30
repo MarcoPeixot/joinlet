@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { deletedHere } from './navigation';
 import { own } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import { diagramSlugOf, docSlugOf, removeComments, diagramPath, docPath, removeVersions, restoreItem, snapshotItem } from '@strukt/workspace';
@@ -39,6 +40,9 @@ export async function openItem(kind: ItemKind, slug: string): Promise<void> {
 export async function createItem(kind: ItemKind, title: string, folder?: string): Promise<void> {
   try {
     const slug = await workspace.create(kind, title, undefined, folder);
+    const { view, diagram } = workspace.store.getState();
+    // The person may have opened something else while it was being saved.
+    if (view.kind !== kind || (view.kind === 'diagram' ? diagram : view.slug) !== slug) return;
     keepEditor({ kind, slug }); // a new item is never a preview tab
     closeSidebarOnMobile();
     if (kind === 'diagram') requestFit();
@@ -130,6 +134,7 @@ function undoDelete(): void {
   }
   workspace.restore(entry.snapshot).then(
     () => {
+      deletedHere.delete(`${entry.kind}:${entry.slug}`);
       if (entry.kind === 'diagram') requestFit();
       offerUndo();
       if (lastInputWasKeyboard && pending.length > 0) focusToastAction();
@@ -165,12 +170,14 @@ export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
   const seen = snapshotItem(before, kind, slug);
   let snapshot: ItemSnapshot | null;
   try {
+    deletedHere.add(`${kind}:${slug}`);
     snapshot = await workspace.remove(kind, slug);
   } catch (err) {
+    deletedHere.delete(`${kind}:${slug}`);
     showToast(reason(err));
     return;
   }
-  if (!snapshot) return;
+  if (!snapshot) { deletedHere.delete(`${kind}:${slug}`); return; }
   pending.push({ kind, slug, snapshot, storage });
   offerUndo(!!seen && bodyOf(seen) !== bodyOf(snapshot));
   if (fromKeyboard) focusToastAction();
