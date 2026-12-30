@@ -255,9 +255,20 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
     expect(await covered('.react-flow__controls button, .sk-overview-tools button:enabled')).toEqual([]);
     await offer.getByRole('button', { name: 'Agora não' }).tap();
     await expect(offer).toHaveCount(0);
-    const toggle = (await page.locator('.sk-sidebar-reopen button').boundingBox())!;
-    const tab = (await page.getByRole('tab').first().boundingBox())!;
-    expect(toggle.x + toggle.width).toBeLessThanOrEqual(tab.x);
+  });
+
+  // No account needed: the button and the tabs are the same with or without one.
+  test('on the Overview, the button that reopens the sidebar covers no tab', async ({ page }) => {
+    await page.goto(origin + '/app/');
+    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await nav(page).getByRole('button', { name: 'Overview', exact: true }).tap();
+    const reopen = page.locator('.sk-sidebar-reopen button'), tab = page.getByRole('tab').first();
+    await expect(reopen).toBeVisible();
+    await expect(tab).toBeVisible();
+    await expect.poll(async () => {
+      const button = (await reopen.boundingBox())!, box = (await tab.boundingBox())!;
+      return button.x + button.width <= box.x || button.y + button.height <= box.y;
+    }).toBe(true);
   });
 
   test('shows the diagram after a reload, with every button on screen', async ({ page }) => {
