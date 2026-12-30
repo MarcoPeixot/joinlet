@@ -42,7 +42,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 - **MCP** (ícone): `apps/mcp/package.json:18`, `apps/mcp/src/main.ts:3`
 - **TypeScript**: `apps/mcp/src/args.ts:1`, `apps/mcp/src/comments.ts:1`, `apps/mcp/src/github.ts:1`, `apps/mcp/src/index.ts:1`, `apps/mcp/src/main.ts:1`
-- **Node.js**: `apps/mcp/src/repositoryKnowledge.ts:2`, `apps/mcp/src/sync.ts:4`, `apps/mcp/src/testing.ts:1`, `apps/mcp/src/testing.ts:2`, `apps/mcp/src/testing.ts:3`
+- **Node.js**: `apps/mcp/src/reads.ts:1`, `apps/mcp/src/repositoryKnowledge.ts:2`, `apps/mcp/src/sync.ts:4`, `apps/mcp/src/testing.ts:1`, `apps/mcp/src/testing.ts:2`
 
 ### @strukt/remote — `apps/remote`
 
@@ -172,7 +172,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Tipos
 
 - @modelcontextprotocol/sdk — `apps/mcp/src/comments.ts:4`
-- @strukt/core — `packages/core` — `apps/mcp/src/tools.ts:6`
+- @strukt/core — `packages/core` — `apps/mcp/src/reads.ts:3`
 - @strukt/git — `packages/git` — `apps/mcp/src/github.ts:2`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.ts:3`
 
@@ -199,7 +199,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/agentAccessSmoke.ts:5`
-- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:7`
+- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:8`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
 - ws — `apps/remote/src/accountDeletionSmoke.ts:6`
@@ -291,7 +291,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
 - @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:7`
-- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
+- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:13`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
 - @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:8`
 - @codemirror/search — `apps/web/src/panels/CodePanel.tsx:9`
@@ -313,7 +313,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - dompurify — `apps/web/src/docs/markdown.ts:47`
 - ignore — `apps/web/src/workspace/folderReader.ts:1`
 - lucide — `apps/web/scripts/build-lucide-categories.ts:12`
-- lucide-react — `apps/web/src/app/BootScreen.tsx:5`
+- lucide-react — `apps/web/src/app/BootScreen.tsx:6`
 - marked — `apps/web/docs/site.mjs:2`
 - motion — `apps/web/src/App.tsx:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:10`
@@ -346,6 +346,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - motion — `apps/web/src/ui/motion.ts:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:6`
 - react — `apps/web/src/app/EmptyCanvas.tsx:5`
+- yjs — `apps/web/src/docs/DocView.tsx:30`
 
 #### Desenvolvimento
 
@@ -353,7 +354,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.test.ts:2`
 - @codemirror/lang-markdown — `apps/web/src/docs/commands.test.ts:3`
 - @codemirror/state — `apps/web/src/docs/commands.test.ts:4`
-- @modelcontextprotocol/sdk — `apps/web/e2e/cloud-agent-real.spec.ts:10`
+- @modelcontextprotocol/sdk — `apps/web/e2e/agent-writes.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:1`
 - @strukt/core — `packages/core` — `apps/web/e2e/group-composition.spec.ts:4`
@@ -375,10 +376,11 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - react — `apps/web/src/share/components.test.tsx:3`
 - react-dom — `apps/web/src/app/SaveIndicator.test.tsx:1`
 - simple-icons — `apps/web/src/diagram/icons/simpleIndex.test.ts:1`
+- typescript — `apps/web/src/i18n/serverMessagesCoverage.test.ts:5`
 - vite — `apps/web/vite.config.ts:4`
 - vite — `apps/web/vite.config.ts:3`
 - vitest — `apps/web/src/actions/clipboard.test.ts:2`
-- yjs — `apps/web/src/docs/remoteCursors.test.ts:2`
+- yjs — `apps/web/src/docs/remoteChanges.test.ts:2`
 
 #### Referências não resolvidas
 
@@ -391,14 +393,14 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
-- ./documents.css — `apps/web/src/docs/DocView.tsx:10`
-- ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:20`
+- ./documents.css — `apps/web/src/docs/DocView.tsx:11`
+- ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:21`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:6`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
 - ./styles/app.css — `apps/web/src/main.tsx:8`
 - ./styles/diagram.css — `apps/web/src/main.tsx:9`
-- ./inspector.css — `apps/web/src/panels/Inspector.tsx:5`
+- ./inspector.css — `apps/web/src/panels/Inspector.tsx:6`
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
 - ./build/sourceStamp.mjs — `apps/web/vite.config.ts:5`
@@ -417,8 +419,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 98.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 187.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 109.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 213.
 
 ### @strukt/core
 
