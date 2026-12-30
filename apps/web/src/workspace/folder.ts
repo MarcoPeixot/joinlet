@@ -200,6 +200,8 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
 
   /** The text of each file as the app last read or wrote it: what a write is compared against. */
   const seen = new Map<string, string | null>();
+  /** What this app last put on disk, which a merge makes differ from what it holds. */
+  const wrote = new Map<string, string | null>();
   const key = navigationId ? STASH + navigationId : null;
   const stored = async (path: string): Promise<string | null> => {
       const at = await parentOf(root, path, false);
@@ -212,6 +214,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       }
     };
   const put = async (path: string, text: string) => {
+    wrote.set(path, text);
     const at = (await parentOf(root, path, true))!;
     const writable = await (await at.dir.getFileHandle(at.name, { create: true })).createWritable();
     try {
@@ -254,6 +257,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     async read(path) {
       const text = await stored(path);
       seen.set(path, text);
+      wrote.delete(path);
       return text;
     },
     async write(path, text) {
@@ -276,6 +280,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       const at = await parentOf(root, path, false);
       if (at) {
         try {
+          wrote.set(path, null);
           await at.dir.removeEntry(at.name);
         } catch (err) {
           if (!isNotFound(err)) throw err;
@@ -328,6 +333,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
         out[path] = handle ? handle.lastModified : 0;
       }, (dir) => dir === 'versions' || dir === 'context');
       return out;
+    },
+    async outside(paths) {
+      const texts = await Promise.all(paths.map(stored));
+      return paths.filter((path, i) => texts[i] !== seen.get(path) && texts[i] !== wrote.get(path));
     },
   };
   retellKept.set(adapter, retell);

@@ -1,10 +1,13 @@
 import type { StorageAdapter } from '@strukt/workspace';
+import { navigationIdentity } from './navigation';
 
 export interface ExternalWatcher {
   start(): void;
   stop(): void;
-  /** Resets the baseline to what is on disk now (after a save or a reload, the disk matches the app). */
+  /** Resets the baseline to what is on disk now (another workspace was opened). */
   resync(): Promise<void>;
+  /** After a save or a reload: what someone else wrote meanwhile is reported, the app's own writes are not. */
+  check(): Promise<void>;
 }
 
 export interface ExternalWatcherOptions {
@@ -12,9 +15,9 @@ export interface ExternalWatcherOptions {
   adapter: () => StorageAdapter | null;
   /** Called with the paths that changed on disk since the last baseline. */
   onChanges(files: string[]): void;
-  /** Base poll interval; doubles while nothing changes. */
+  /** Base poll interval; doubles while nothing changes. Default: see `pace`. */
   intervalMs?: number;
-  /** Back-off ceiling (default 8x the base: 4 s -> 32 s). */
+  /** Back-off ceiling. */
   maxIntervalMs?: number;
   /** `document.visibilityState` source; tests inject one. */
   isVisible?: () => boolean;
@@ -49,17 +52,24 @@ export function changedFiles(before: Readonly<Record<string, number>>, after: Re
     .sort();
 }
 
-const DEFAULT_INTERVAL = 4000;
+/**
+ * The local engine answers cheaply, and someone using an agent keeps the focus on the terminal, so it is asked
+ * steadily. Reading every date of a browser folder costs more: it slows down, but never past 8 s.
+ */
+const pace = (adapter: StorageAdapter | null): [base: number, max: number] =>
+  adapter && navigationIdentity(adapter)?.startsWith('repository:') ? [1500, 1500] : [4000, 8000];
 
 /**
  * Notices when something else (an agent, the git checkout, another editor) writes into the open
  * folder workspace: it compares the file stamps of `.arch/` with the ones it last saw. Adapters
- * without `stamps()` (IndexedDB, memory) simply have no watcher. The app calls `resync()` after every
- * save, so its own writes never look external.
+ * without `stamps()` (IndexedDB, memory) simply have no watcher. `outside()` compares text, so the
+ * app's own writes never look external and someone else's are not lost by crossing them.
  */
 export function createExternalWatcher(options: ExternalWatcherOptions): ExternalWatcher {
-  const baseMs = options.intervalMs ?? DEFAULT_INTERVAL;
-  const maxMs = Math.max(baseMs, options.maxIntervalMs ?? baseMs * 8);
+  const limits = (): [number, number] => {
+    const [base, max] = pace(options.adapter());
+    return [options.intervalMs ?? base, options.maxIntervalMs ?? max];
+  };
   // Bound to `globalThis`: a bare `setTimeout` destructured into an object throws "Illegal invocation".
   const timers = options.timers ?? {
     setTimeout: (handler: () => void, timeout: number) => globalThis.setTimeout(handler, timeout),
@@ -71,7 +81,7 @@ export function createExternalWatcher(options: ExternalWatcherOptions): External
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unsubscribe: (() => void) | undefined;
   let running = false;
-  let currentMs = baseMs;
+  let currentMs = 0;
   let polling = false;
 
   /** Resolves true when the poll completed and found something new. */
@@ -86,7 +96,8 @@ export function createExternalWatcher(options: ExternalWatcherOptions): External
         baseline = next;
         return false;
       }
-      const changed = changedFiles(baseline, next);
+      let changed = changedFiles(baseline, next);
+      if (changed.length && adapter.outside) changed = await adapter.outside(changed);
       baseline = next;
       if (changed.length) options.onChanges(changed);
       return changed.length > 0;
@@ -101,22 +112,37 @@ export function createExternalWatcher(options: ExternalWatcherOptions): External
   const schedule = () => {
     if (!running) return;
     if (timer) timers.clearTimeout(timer);
+    const [base, max] = limits();
+    currentMs = Math.max(base, Math.min(currentMs, max));
     timer = timers.setTimeout(() => void tick(), currentMs);
   };
 
   const tick = async () => {
     const changed = await poll();
     // Only a completed poll that found nothing backs off; a hidden tab or a failure keeps the rhythm.
-    if (changed === true) currentMs = baseMs;
-    else if (changed === false) currentMs = Math.min(currentMs * 2, maxMs);
+    if (changed === true) currentMs = 0;
+    else if (changed === false) currentMs *= 2;
     schedule();
   };
 
   const wake = () => {
     if (!running) return;
-    currentMs = baseMs;
+    currentMs = 0;
     if (timer) timers.clearTimeout(timer);
-    void poll().then(schedule); // the check on return does not count towards the back-off: the next one is in `baseMs`
+    void poll().then(schedule); // the check on return does not count towards the back-off: the next one is at the base pace
+  };
+
+  const resync = async () => {
+    const adapter = options.adapter();
+    if (!adapter?.stamps) return;
+    try {
+      baseline = watched(await adapter.stamps.call(adapter));
+    } catch {
+      baseline = null; // the next poll starts a fresh baseline
+    }
+    // Another workspace may have another pace.
+    currentMs = 0;
+    schedule();
   };
 
   return {
@@ -124,7 +150,7 @@ export function createExternalWatcher(options: ExternalWatcherOptions): External
       if (running) return;
       running = true;
       baseline = null;
-      currentMs = baseMs;
+      currentMs = 0;
       unsubscribe = onWake(wake);
       schedule();
       void poll();
@@ -136,14 +162,10 @@ export function createExternalWatcher(options: ExternalWatcherOptions): External
       unsubscribe?.();
       unsubscribe = undefined;
     },
-    async resync() {
-      const adapter = options.adapter();
-      if (!adapter?.stamps) return;
-      try {
-        baseline = watched(await adapter.stamps.call(adapter));
-      } catch {
-        baseline = null; // the next poll starts a fresh baseline
-      }
+    resync,
+    async check() {
+      if (options.adapter()?.outside) await poll();
+      else await resync();
     },
   };
 }
