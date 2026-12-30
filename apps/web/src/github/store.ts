@@ -21,6 +21,8 @@ export interface GithubState {
   branch: string;
   publishing: boolean;
   publishedUrl: string | null;
+  /** The published PR cannot be merged as it is. */
+  prConflict: boolean;
   publishError: string | null;
   prText: string;
   prStatus: 'idle' | 'loading' | 'ready' | 'error';
@@ -42,6 +44,8 @@ export interface GithubDeps {
   /** Where `repoPath` is kept (localStorage in the app, a fake in tests). */
   storage?: { get(key: string): string | null; set(key: string, value: string): void };
   defaultTitle?: string;
+  /** Injected in tests. */
+  later?: (run: () => void, ms: number) => void;
 }
 
 const DEFAULT_TITLE = uiText("Atualiza a arquitetura");
@@ -75,6 +79,7 @@ export function createGithubStore(deps: GithubDeps) {
     branch: '',
     publishing: false,
     publishedUrl: null,
+    prConflict: false,
     publishError: null,
     prText: '',
     prStatus: 'idle',
@@ -94,7 +99,7 @@ export function createGithubStore(deps: GithubDeps) {
       }
       set({ repoPath, repo: null, changes: [], diff: '', diffStatus: 'idle', status: repoPath ? 'loading' : 'idle', error: null,
         title: deps.defaultTitle ?? DEFAULT_TITLE, body: '', branch: '', draft: false, publishing: false,
-        publishedUrl: null, publishError: null, prText: '', prStatus: 'idle', open: false });
+        publishedUrl: null, prConflict: false, publishError: null, prText: '', prStatus: 'idle', open: false });
       if (repoPath) void get().refresh();
     },
 
@@ -131,7 +136,12 @@ export function createGithubStore(deps: GithubDeps) {
       const reply = await deps.client.status(dir);
       if (epoch !== generation) return;
       if (reply.kind === 'ok') {
-        set({ status: 'ready', repo: reply.repo, changes: reply.changes, error: null });
+        // The server remembers the PR, so the link survives a reload, even one in the middle of publishing.
+        set({ status: 'ready', repo: reply.repo, changes: reply.changes, error: null,
+          publishedUrl: reply.pr?.url ?? get().publishedUrl, prConflict: reply.pr?.conflict ?? get().prConflict });
+        if (reply.publishing && !get().publishing) {
+          (deps.later ?? setTimeout)(() => { if (epoch === generation) void get().refresh({ quiet: true }); }, 2_000);
+        }
         return;
       }
       const message = reply.kind === 'offline' ? reply.reason : reply.message;
@@ -156,13 +166,13 @@ export function createGithubStore(deps: GithubDeps) {
       const epoch = generation;
       const { repoPath, title, body, branch, draft } = get();
       if (!repoPath || !title.trim() || get().publishing) return;
-      set({ publishing: true, publishError: null, publishedUrl: null });
+      set({ publishing: true, publishError: null, publishedUrl: null, prConflict: false });
       const reply = await deps.client.publish({ dir: repoPath, title: title.trim(), body, branch: branch.trim() || undefined, draft });
       if (epoch !== generation) return;
       if (reply.kind === 'ok') {
-        set({ publishing: false, publishedUrl: reply.url });
+        set({ publishing: false, publishedUrl: reply.url, prConflict: reply.conflict ?? false });
         journey.complete('publish',captured);
-        deps.notify(uiText("PR aberto: {0}", [reply.url]));
+        deps.notify(reply.conflict ? uiText("PR aberto, mas com conflito: {0}", [reply.url]) : uiText("PR aberto: {0}", [reply.url]));
         await get().refresh();
         await get().loadDiff();
         return;

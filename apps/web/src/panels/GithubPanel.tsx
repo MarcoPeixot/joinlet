@@ -108,6 +108,7 @@ function GithubPanelBody() {
   const publishing = useGithub((s) => s.publishing);
   const publishedUrl = useGithub((s) => s.publishedUrl);
   const publishError = useGithub((s) => s.publishError);
+  const prConflict = useGithub((s) => s.prConflict);
   const prText = useGithub((s) => s.prText);
   const prStatus = useGithub((s) => s.prStatus);
   const [path, setPath] = useState(repoPath);
@@ -250,6 +251,7 @@ function GithubPanelBody() {
                 {publishedUrl}
               </a>
             </p>
+            {prConflict && <p role="alert" className="text-caption text-danger">{uiText("Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.")}</p>}
           </section>
         )}
 
@@ -293,7 +295,7 @@ function GithubPanelBody() {
               </button>
             </div>
             {publishBlock && <p id="publish-reason" className="text-caption text-muted">{publishBlock}</p>}
-            <p className="text-caption leading-relaxed text-muted">{uiText("Cria a branch, commita")} <code>{".arch/"}</code> {uiText("e as configurações MCP do projeto (nunca com force) e abre o PR com o diff semântico no corpo. O título vira o assunto do commit.")}</p>
+            <p className="text-caption leading-relaxed text-muted">{uiText("Sem trocar a sua branch, commita")} <code>{".arch/"}</code> {uiText("e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.")}</p>
             {publishError && <p role="alert" className="text-caption text-danger">{publishError}</p>}
           </section>
         )}
