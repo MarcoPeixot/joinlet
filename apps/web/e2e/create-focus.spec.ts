@@ -65,6 +65,32 @@ test('a document created beside another, from a menu, takes the cursor', async (
   expect((await lines(page, 'Primeiro')).join()).not.toContain('ao lado');
 });
 
+test('a name being typed elsewhere keeps the focus when the new document opens', async ({ page }) => {
+  await slowEditor(page, 1500);
+  await name(page, 'documento', 'Aaa');
+  await side(page).getByRole('button', { name: 'Nova pasta de documentos' }).click();
+  const folder = page.getByRole('textbox', { name: 'Nome da pasta' });
+  await folder.pressSequentially('Pasta de reunioes', { delay: 250 });
+  await expect(editor(page, 'Aaa')).toBeVisible();
+  await expect(folder).toBeFocused();
+  await expect(folder).toHaveValue('Pasta de reunioes');
+  expect((await lines(page, 'Aaa')).join()).not.toContain('es');
+});
+
+test('the search opened before the new document keeps what is typed', async ({ page }) => {
+  await slowEditor(page, 1500);
+  await name(page, 'documento', 'Aaa');
+  await page.keyboard.type('antes');
+  await page.keyboard.press('ControlOrMeta+k');
+  const search = page.getByRole('combobox', { name: 'Buscar comandos' });
+  await expect(search).toBeFocused();
+  // The palette hides the page from roles, so the editor behind it is found by its class.
+  await expect(page.locator('.cm-content')).toContainText('antes', { timeout: 15_000 });
+  await page.keyboard.type('exemplo');
+  await expect(search).toHaveValue('exemplo');
+  await expect(page.locator('.cm-content')).not.toContainText('exemplo');
+});
+
 test('a new diagram takes the focus and its shortcuts work', async ({ page }) => {
   await nodes(page).first().click();
   await name(page, 'diagrama', 'Novo quadro');

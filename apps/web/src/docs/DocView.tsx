@@ -259,10 +259,10 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       // A frame later, so that a view thrown away right after mounting (strict mode) takes nothing.
       requestAnimationFrame(() => {
         if (viewRef.current !== created || created.state.readOnly) return;
-        takeTyping(slug, (typed) => {
+        takeTyping(slug, (typed, focus) => {
           const at = created.state.doc.length;
           if (typed) created.dispatch({ changes: { from: at, insert: typed }, selection: { anchor: at + typed.length }, scrollIntoView: true });
-          created.focus();
+          if (focus) created.focus();
         });
       });
     };

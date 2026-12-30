@@ -13,6 +13,8 @@ interface Pending {
   box: HTMLTextAreaElement;
   /** What holds the focus for now: the box, then the board. */
   target: HTMLElement;
+  /** The person clicked or tabbed elsewhere. */
+  left: boolean;
   /** Documents already there: only an editor of another one is the new document's. */
   known: Set<string>;
   source: unknown;
@@ -40,15 +42,14 @@ function begin(kind: ItemKind): Pending {
   document.body.append(box);
   const { data, source } = workspace.store.getState();
   // A click or Tab is the person going somewhere else: the focus is theirs from then on.
-  let left = false;
-  const leave = (event: Event) => { if (event.type === 'pointerdown' || (event as KeyboardEvent).key === 'Tab') left = true; };
+  const leave = (event: Event) => { if (event.type === 'pointerdown' || (event as KeyboardEvent).key === 'Tab') own.left = true; };
   // A closing menu gives the focus back to its button.
-  const keep = (event: FocusEvent) => { if (!left && !own.target.contains(event.target as Node) && !busy(event.target as Element)) own.target.focus({ preventScroll: true }); };
+  const keep = (event: FocusEvent) => { if (!own.left && !own.target.contains(event.target as Node) && !busy(event.target as Element)) own.target.focus({ preventScroll: true }); };
   window.addEventListener('pointerdown', leave, true);
   window.addEventListener('keydown', leave, true);
   document.addEventListener('focusin', keep);
   const own: Pending = {
-    kind, box, target: box, source, composing: false,
+    kind, box, target: box, left: false, source, composing: false,
     known: new Set(data?.manifest.docs.map((doc) => doc.slug)),
     stop: () => {
       window.removeEventListener('pointerdown', leave, true);
@@ -60,9 +61,12 @@ function begin(kind: ItemKind): Pending {
   box.addEventListener('compositionend', () => { own.composing = false; setTimeout(() => own.waiting?.()); });
   // At once, from the name field that asked; and again once the menu or dialog that asked has let go of the focus.
   box.focus({ preventScroll: true });
-  setTimeout(() => { if (pending === own && !left && !takesText(document.activeElement)) box.focus({ preventScroll: true }); });
+  setTimeout(() => { if (pending === own && !own.left && !takesText(document.activeElement)) box.focus({ preventScroll: true }); });
   return pending = own;
 }
+
+/** Whether the new item may take the focus: not from someone who went elsewhere, typing or in a dialog. */
+const free = (own: Pending) => !own.left && (document.activeElement === own.box || !busy(document.activeElement));
 
 function end(own: Pending): void {
   own.stop();
@@ -99,15 +103,16 @@ function giveBack(own: Pending): void {
   document.body.append(card);
 }
 
-/** Called by a document editor once it is on screen. `insert` puts the text at the cursor and focuses the editor. */
-export function takeTyping(slug: string, insert: (text: string) => void): void {
+/** Called by a document editor once it is on screen. `insert` puts the text at the cursor and, with `focus`, focuses it. */
+export function takeTyping(slug: string, insert: (text: string, focus: boolean) => void): void {
   const own = pending;
   if (!own || own.kind !== 'doc' || own.known.has(slug) || own.source !== workspace.store.getState().source) return;
   // An accent or IME word half typed finishes in the box first.
   if (own.composing) { own.waiting = () => takeTyping(slug, insert); return; }
   const text = own.box.value;
+  const focus = free(own);
   end(own);
-  insert(text);
+  insert(text, focus);
 }
 
 function focusBoard(own: Pending): void {
@@ -118,9 +123,7 @@ function focusBoard(own: Pending): void {
     if (pending !== own) return;
     const board = document.querySelector<HTMLElement>(group + selector) ?? document.querySelector<HTMLElement>(selector);
     if (!board) { if (Date.now() < until) own.timer = setTimeout(look, 50); else end(own); return; }
-    const active = document.activeElement;
-    const free = active === own.box || !busy(active);
-    if (!free) { end(own); return; }
+    if (!free(own)) { end(own); return; }
     if (!board.hasAttribute('tabindex')) board.tabIndex = -1;
     if (own.kind === 'diagram') board.setAttribute('aria-label', uiText("Quadro do diagrama"));
     own.target = board;
