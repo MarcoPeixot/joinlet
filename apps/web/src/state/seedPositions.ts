@@ -1,7 +1,6 @@
 import { own } from '@strukt/core';
 import type { LayoutState } from '@strukt/core';
-import { arrangeMissing, arrangeSimple, unplaced } from '@strukt/layout';
-import { showToast } from '../ui/uiStore';
+import { arrangeSimple, unplaced } from '@strukt/layout';
 import type { DiagramStore } from './diagramStore';
 
 /** Filled-in positions → the ones the diagram was opened with. They are shown, not yet anyone's edit. */
@@ -11,12 +10,11 @@ const seededFrom = new WeakMap<LayoutState['nodes'], LayoutState['nodes']>();
 export const isSeeding = (before: LayoutState['nodes'], after: LayoutState['nodes']) => seededFrom.get(after) === before;
 
 /**
- * A diagram written without positions (by an agent or another tool) is shown laid out: all of it when nothing has a
+ * A diagram written without positions (by an agent or another tool) is shown in a grid: all of it when nothing has a
  * position, otherwise only what is missing. Positions that exist never move, and neither does what was already on
- * screen when the diagram (named by `key`) is read again from disk. A `shared` diagram gets the same simple
- * arrangement its room's host computes, so nothing jumps when the room arrives.
+ * screen when the diagram (named by `key`) is read again from disk. A room's host computes the same grid.
  */
-export function seedPositions(store: DiagramStore, onArranged: () => void, key: () => string = () => '', shared: () => boolean = () => false): () => void {
+export function seedPositions(store: DiagramStore, onArranged: () => void, key: () => string = () => ''): () => void {
   const shown = new Map<string, LayoutState['nodes']>();
   const fill = async (): Promise<void> => {
     // The workspace names the diagram right after loading it.
@@ -31,20 +29,11 @@ export function seedPositions(store: DiagramStore, onArranged: () => void, key: 
     }
     const before = shown.get(name) ?? {};
     const known = { ...Object.fromEntries(missing.flatMap((id) => (own(before, id) ? [[id, before[id]!]] : []))), ...layout.nodes };
-    const rest = unplaced(model, { ...layout, nodes: known });
-    const fresh = rest.length === unplaced(model, { nodes: {}, edges: {} }).length;
-    // The full layout can take seconds (it runs in a worker, so this fires meanwhile): say so past half a second.
-    const slow = setTimeout(() => showToast('Arrumando o diagrama…'), 500);
-    const from = { ...layout, nodes: known };
-    const positions = !rest.length ? {} : shared() ? arrangeSimple(model, from) : await arrangeMissing(model, from);
-    clearTimeout(slow);
-    const now = store.getState();
-    // Changed meanwhile: that change runs this again.
-    if (now.model !== model || now.layout.nodes !== layout.nodes || now.pending) return;
-    const nodes = { ...positions, ...known };
+    const fresh = unplaced(model, { ...layout, nodes: known }).length === unplaced(model, { nodes: {}, edges: {} }).length;
+    const nodes = { ...arrangeSimple(model, { ...layout, nodes: known }), ...known };
     seededFrom.set(nodes, layout.nodes);
     shown.set(name, nodes);
-    store.setState({ layout: { ...now.layout, nodes } });
+    store.setState({ layout: { ...layout, nodes } });
     if (fresh) onArranged();
   };
   void fill();

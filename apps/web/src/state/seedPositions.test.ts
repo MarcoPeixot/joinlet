@@ -4,7 +4,6 @@ import type { DiagramModel, DiagramOp, LayoutState } from '@strukt/core';
 import { describe, expect, it, vi } from 'vitest';
 import { arrangeSimple } from '@strukt/layout';
 import { createWorkspace } from '../workspace/workspace';
-import { uiStore } from '../ui/uiStore';
 import { createDiagramStore } from './diagramStore';
 import { isSeeding, seedPositions } from './seedPositions';
 
@@ -72,20 +71,8 @@ describe('seedPositions', () => {
     expect(arranged).toHaveBeenCalledOnce();
   });
 
-  it('says it is arranging when the layout passes half a second', async () => {
-    const layoutModule = await import('@strukt/layout');
-    const spy = vi.spyOn(layoutModule, 'arrangeMissing').mockImplementation(() => new Promise((done) => setTimeout(() => done({}), 700)));
-    const store = createDiagramStore();
-    seedPositions(store, () => {});
-    store.getState().load({ model, layout: emptyLayout() });
-    await vi.waitFor(() => expect(uiStore.getState().toast).toMatch(/Arrumando/), { timeout: 2000 });
-    spy.mockRestore();
-  });
-
-  it('gives a shared diagram the arrangement its host computes', async () => {
-    const store = createDiagramStore();
-    seedPositions(store, () => {}, () => 'room', () => true);
-    store.getState().load({ model, layout: emptyLayout() });
-    await vi.waitFor(() => expect(store.getState().layout.nodes).toEqual(arrangeSimple(model, emptyLayout())));
+  it('shows the grid everyone else computes, never the full layout', async () => {
+    const { store } = await open({});
+    expect(store.getState().layout.nodes).toEqual(arrangeSimple(model, emptyLayout()));
   });
 });

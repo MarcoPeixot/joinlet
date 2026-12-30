@@ -1,8 +1,8 @@
 import { applyOps, emptyModel, intersects, visualBox } from '@strukt/core';
 import type { DiagramModel, DiagramOp, LayoutState } from '@strukt/core';
 import { describe, expect, it } from 'vitest';
-import { arrangeMissing } from './arrange';
-import { arrangeSimple, unplaced } from './simple';
+import { arrangeSimple, unplaced } from './arrange';
+import { autoLayout } from './elk';
 import { positionedRects } from './place';
 
 function diagram(count: number): DiagramModel {
@@ -21,20 +21,20 @@ function overlapping(model: DiagramModel, layout: LayoutState): number {
   return pairs;
 }
 
-describe('arrangeMissing', () => {
-  it('puts a diagram past the full layout limit in a grid without overlaps, quickly', async () => {
+describe('arrangeSimple', () => {
+  it('puts a large diagram in a grid without overlaps, quickly', () => {
     const model = diagram(2000), started = performance.now();
-    const nodes = await arrangeMissing(model, { nodes: {}, edges: {} });
+    const nodes = arrangeSimple(model, { nodes: {}, edges: {} });
     expect(performance.now() - started).toBeLessThan(5000);
     expect(unplaced(model, { nodes, edges: {} })).toEqual([]);
     expect(overlapping(model, { nodes, edges: {} })).toBe(0);
   });
 
-  for (const missing of [20, 400]) it(`places ${missing} missing of 500 without overlaps and without moving the rest`, async () => {
+  for (const missing of [20, 400]) it(`places ${missing} missing of 500 without overlaps and without moving the rest`, () => {
     const model = diagram(500);
-    const all = await arrangeMissing(model, { nodes: {}, edges: {} });
+    const all = arrangeSimple(model, { nodes: {}, edges: {} });
     const kept = Object.fromEntries(Object.entries(all).filter(([id]) => Number(id.slice(1)) >= missing));
-    const added = await arrangeMissing(model, { nodes: kept, edges: {} });
+    const added = arrangeSimple(model, { nodes: kept, edges: {} });
     expect(Object.keys(added).filter((id) => id in kept)).toEqual([]);
     const layout = { nodes: { ...kept, ...added }, edges: {} };
     expect(unplaced(model, layout)).toEqual([]);
@@ -61,13 +61,20 @@ describe('arrangeMissing', () => {
     ['200 nodes and 800 connections', () => [dense(200, 800), { nodes: {}, edges: {} }]],
     ['500 nodes and 2000 connections', () => [dense(500, 2000), { nodes: {}, edges: {} }]],
   ];
-  for (const [name, make] of cases) it(`never spends long on ${name}, on a server or in the app`, async () => {
-    const [model, layout] = make();
-    for (const run of [() => arrangeSimple(model, layout), () => arrangeMissing(model, layout)]) {
-      const started = performance.now();
-      const nodes = await run();
-      expect(performance.now() - started).toBeLessThan(1000);
-      expect(unplaced(model, { ...layout, nodes: { ...layout.nodes, ...nodes } })).toEqual([]);
-    }
+  for (const [name, make] of cases) it(`never spends long on ${name}`, () => {
+    const [model, layout] = make(), started = performance.now();
+    const nodes = arrangeSimple(model, layout);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(unplaced(model, { ...layout, nodes: { ...layout.nodes, ...nodes } })).toEqual([]);
+  });
+});
+
+describe('the full layout of a diagram without connections', () => {
+  it('is a block, not one long column', async () => {
+    const model = emptyModel();
+    for (let i = 0; i < 60; i++) { model.elements[`n${i}`] = { kind: 'node', id: `n${i}` }; model.order.push(`n${i}`); }
+    const boxes = Object.values(await autoLayout(model));
+    const span = (axis: 'x' | 'y') => Math.max(...boxes.map((box) => box[axis])) - Math.min(...boxes.map((box) => box[axis]));
+    expect(span('y')).toBeLessThan(span('x') * 3);
   });
 });

@@ -527,6 +527,42 @@ describe('a diagram with no positions', () => {
     await h.store.release!(room);
   });
 
+  // The owner's app, or an agent, writes every position: its own grid is the host's.
+  for (const when of ['open', 'closed'] as const) it(`keeps a guest's move when a file then states every arranged position (room ${when})`, async () => {
+    const h = await setup();
+    const arranged = h.positions();
+    const guest = guestOf(h.doc);
+    const vector = Y.encodeStateVector(h.doc);
+    move(guest, 'API', 900);
+    const update = Y.encodeStateAsUpdate(guest, vector);
+    Y.applyUpdate(h.doc, update);
+    await h.store.append(room, update);
+    const all = { version: 1, nodes: { API: { x: arranged.API!.x, y: arranged.API!.y }, Banco: { x: 700, y: 700 } } };
+    await h.adapter.write(LAYOUT, JSON.stringify(all));
+    let doc = h.doc;
+    if (when === 'open') {
+      h.store.project(room);
+      await new Promise((done) => setTimeout(done, 100));
+    } else doc = await h.store.load(room);
+    const nodes = readCollaborativeDiagram(doc)!.layout.nodes;
+    expect([nodes.API!.x, nodes.Banco!.x]).toEqual([900, 700]);
+    await h.store.release!(room);
+  });
+
+  it('keeps a move made offline when an agent wrote every arranged position before it arrived', async () => {
+    for (let round = 0; round < 10; round++) {
+      const h = await setup();
+      const guest = guestOf(h.doc);
+      move(guest, 'API', 900);
+      await h.adapter.write(LAYOUT, JSON.stringify({ version: 1, nodes: h.positions() }, (key, value) => key === 'w' || key === 'h' ? undefined : value));
+      h.store.project(room);
+      await new Promise((done) => setTimeout(done, 20));
+      Y.applyUpdate(h.doc, Y.encodeStateAsUpdate(guest));
+      expect(h.positions().API!.x).toBe(900);
+      await h.store.release!(room);
+    }
+  });
+
   it('arranges in slices, once: opening the room again computes nothing', async () => {
     const doc = new Y.Doc();
     const ids = Array.from({ length: 1200 }, (_, i) => `n${i}`);

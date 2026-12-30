@@ -10,4 +10,3 @@ export * from './composition';
 export * from './sequence';
 export * from './sketch';
 export * from './arrange';
-export * from './simple';

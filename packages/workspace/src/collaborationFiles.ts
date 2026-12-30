@@ -102,5 +102,10 @@ export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, be
   const current = deserializeDiagram(after[diagramPath(item.slug)] ?? null, after[layoutPath(item.slug)] ?? null);
   if (current.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) throw new CollaborationRefusal('Diagrama alterado fora do Joinlet contém erros.');
   assertFits(current.snapshot);
-  applyCollaborativeDiagramDelta(doc, previous.snapshot, current.snapshot);
+  // A file that only now states what the host itself arranged (another app wrote every position) changes nothing:
+  // taken as an edit it would undo a move made in the room meanwhile.
+  const arranged = doc.getMap<string>('arranged');
+  const nodes = Object.fromEntries(Object.entries(current.snapshot.layout.nodes).filter(([id, box]) =>
+    Object.hasOwn(previous.snapshot.layout.nodes, id) || box.w !== undefined || box.h !== undefined || arranged.get(id) !== `${box.x},${box.y}`));
+  applyCollaborativeDiagramDelta(doc, previous.snapshot, { ...current.snapshot, layout: { ...current.snapshot.layout, nodes } });
 }
