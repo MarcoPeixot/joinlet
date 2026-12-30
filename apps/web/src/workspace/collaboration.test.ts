@@ -6,6 +6,7 @@ import { uiStore } from '../ui/uiStore';
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
 import { CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator } from './collaboration';
+import { unsentStore } from './unsent';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -37,6 +38,11 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+/** The host's side of a join: its state vector, then its state. */
+const join = (socket: FakeSocket, host = new Y.Doc()) => {
+  socket.receive(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(host)));
+  socket.receive(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(host)));
+};
 const connectedSocket = async () => { await vi.advanceTimersByTimeAsync(0); const socket = FakeSocket.all.at(-1)!; socket.open(); return socket; };
 
 describe('CollaborationClient', () => {
@@ -77,6 +83,7 @@ describe('CollaborationClient', () => {
   it('does not send an update above the size limit and asks its owner to rebuild the room', async () => {
     const { client, onDiscard } = make();
     const socket = await connectedSocket();
+    join(socket);
     const before = socket.sent.length;
     client.doc.getText('content').insert(0, 'x'.repeat(MAX_UPDATE_BYTES + 10));
     expect(socket.sent.length).toBe(before);
@@ -172,17 +179,17 @@ describe('CollaborationClient', () => {
     client.doc.getText('content').insert(0, 'offline'); // before the socket opens: held, not sent
     const socket = await connectedSocket();
     expect(socket.sent.map((packet) => packet[0])).toEqual([COLLAB_SYNC, COLLAB_PRESENCE]);
-    // The host answers with its state vector (it has nothing yet): the client sends exactly what it holds.
-    socket.receive(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(new Y.Doc())));
+    // The host answers (it has nothing yet): the client sends exactly what it holds.
+    join(socket);
     const diff = socket.sent.at(-1)!;
     expect(diff[0]).toBe(COLLAB_UPDATE);
     const host = new Y.Doc();
     Y.applyUpdate(host, diff.subarray(1));
     expect(host.getText('content').toString()).toBe('offline');
     expect(client.pending).toBe(1);
-    // A host that already holds it gets nothing more.
+    // A later state from the host does not send it again.
     const count = socket.sent.length;
-    socket.receive(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(host)));
+    socket.receive(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(host)));
     expect(socket.sent).toHaveLength(count);
     client.doc.getText('content').insert(7, '!');
     expect(client.pending).toBe(2);
@@ -293,3 +300,64 @@ describe('presence', () => {
   });
 });
 
+describe('unconfirmed edits', () => {
+  const saved = new Map<string, string>();
+  beforeEach(() => {
+    saved.clear();
+    vi.stubGlobal('localStorage', new Proxy({
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    }, { ownKeys: () => [...saved.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }));
+  });
+  const text = (client: CollaborationClient) => client.doc.getText('content').toString();
+  /** A host that applies every update the socket carries. */
+  const apply = (host: Y.Doc, socket: FakeSocket) => { for (const packet of socket.sent) if (packet[0] === COLLAB_UPDATE) Y.applyUpdate(host, packet.subarray(1)); };
+
+  it('keeps them in this browser until the host confirms, and a reloaded page delivers them once', async () => {
+    const host = new Y.Doc();
+    const first = make().client;
+    const socket = await connectedSocket();
+    join(socket, host);
+    first.doc.getText('content').insert(0, 'um ');
+    socket.serverClose(1006);
+    first.doc.getText('content').insert(3, 'dois');
+    expect(unsentStore.getState().sync).toBe('offline');
+    expect(saved.size).toBe(1);
+    first.destroy(); // the page is gone, with 'um ' sent but never confirmed
+
+    apply(host, socket);
+    const second = make().client;
+    expect(text(second)).not.toContain('um um');
+    const next = await connectedSocket();
+    join(next, host);
+    apply(host, next);
+    expect(host.getText('content').toString()).toBe('um dois');
+    expect(text(second)).toBe('um dois');
+    expect(second.dirty).toBe(true);
+    next.receive(collaborationPacket(COLLAB_ACK));
+    expect(second.dirty).toBe(false);
+    expect(saved.size).toBe(0);
+    expect(unsentStore.getState().sync).toBe('saved');
+    second.destroy();
+  });
+
+  it('holds what is typed before the host has sent the room state, so none of it counts as sent', async () => {
+    const { client } = make();
+    const socket = await connectedSocket();
+    client.doc.getText('content').insert(0, 'cedo');
+    expect(socket.sent.map((packet) => packet[0])).not.toContain(COLLAB_UPDATE);
+    join(socket);
+    expect(client.pending).toBe(1);
+    expect(client.dirty).toBe(true);
+    client.destroy();
+  });
+
+  it('drops the copy when the item is deleted', async () => {
+    const client = collaborationClient(session, 'doc:some');
+    client.doc.getText('content').insert(0, 'x');
+    expect(saved.size).toBe(1);
+    closeCollaborationClient(session, 'doc:some');
+    expect(saved.size).toBe(0);
+  });
+});

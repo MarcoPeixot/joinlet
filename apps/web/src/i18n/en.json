@@ -3198,5 +3198,9 @@
   "Para manter a pasta sincronizada sozinha, use o conector do Joinlet (precisa estar instalado):": "To keep the folder in sync on its own, use the Joinlet connector (it must be installed):",
   "Abra um workspace antes de escolher a pasta.": "Open a workspace before choosing the folder.",
   "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
-  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder."
+  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder.",
+  "Sem conexão.": "Offline.",
+  "Sem conexão: o texto fica neste navegador até ser enviado.": "Offline: your text stays in this browser until it is sent.",
+  "Não enviado": "Not sent",
+  "As mudanças ainda não chegaram ao servidor. Elas ficam guardadas neste navegador e são enviadas quando a conexão voltar.": "These changes have not reached the server yet. They are kept in this browser and sent when the connection returns."
 }
