@@ -253,9 +253,10 @@ jobs:
           printf '%s\n' "$MANIFEST" | jq . > "$RUNNER_TEMP/release.json"
           shopt -s nullglob
           packages=("$RUNNER_TEMP"/connectors/joinlet-*)
-          if draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-            if [[ "$draft" == true ]]; then
-              # An upload that was interrupted leaves a draft: start it over.
+          if state=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,author --jq '"\(.isDraft) \(.author.login)"' 2>/dev/null); then
+            if [[ "$state" == "true github-actions[bot]" ]]; then
+              # An upload of this workflow that was interrupted leaves a draft: start it over.
+              # A draft a person wrote is never deleted.
               gh release delete "$VERSION" --repo "$GITHUB_REPOSITORY" --yes
             else
               have=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(startswith("joinlet-"))] | length')

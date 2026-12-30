@@ -29,7 +29,7 @@ const phaseLabel=(c:Connection)=>c.phase==='paused'&&c.persistedRevision?'Arquit
 function FolderProgress({progress}:{progress?:AnalyzeProgress}) {
   const reading=progress?.phase==='files'&&progress.total>0;
   const label=!progress?uiText('Preparando o analisador…'):reading?uiText('Lendo arquivos: {0} de {1}',[String(progress.completed),String(progress.total)]):progress.phase==='save'?uiText('Salvando no workspace…'):uiText('Lendo e analisando a pasta…');
-  return <><p role="status" className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{label}</p>{reading&&<progress className="w-full" aria-label={label} max={progress.total} value={progress.completed}/>}</>;
+  return <><p role="status" className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{label}</p>{reading&&<progress className="w-full" aria-label={label} max={progress.total} value={progress.completed}/>}<p className="text-caption text-muted">{uiText('A análise roda neste navegador: não recarregue nem troque de workspace até terminar. Fechar este painel não a interrompe.')}</p></>;
 }
 export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const [connections,setConnections]=useState<Connection[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[path,setPath]=useState(''),[pair,setPair]=useState<string|null>(null),[repos,setRepos]=useState<{name:string;branch:string}[]>([]),[repo,setRepo]=useState(''),[branch,setBranch]=useState(''),[branches,setBranches]=useState<string[]>([]);

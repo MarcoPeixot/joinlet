@@ -35,3 +35,20 @@ it('drops the confirmation when the panel closes or the person moves to another 
     expect(of('a')).toBeUndefined();
   }
 });
+
+it('asks before the page is left while analyzing, and finishes with the panel closed', async () => {
+  const page = new EventTarget();
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+  const leaving = () => { const event = new Event('beforeunload', { cancelable: true }); page.dispatchEvent(event); return event.defaultPrevented; };
+  open('a');
+  uiStore.setState({ rightPanel: 'github' });
+  const run = runFolderImport({} as never);
+  uiStore.setState({ rightPanel: null });
+  expect(leaving()).toBe(true);
+  finish.at(-1)!(4);
+  expect(await run).toBe(4);
+  expect(of('a')?.files).toBe(4);
+  expect(leaving()).toBe(false);
+  vi.unstubAllGlobals();
+});

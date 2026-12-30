@@ -30,6 +30,9 @@ catalogStore.subscribe((state, previous) => { if (state.activeId !== previous.ac
 export async function runFolderImport(handle: DirHandleLike): Promise<number> {
   const workspace = current();
   put(workspace, { analyzing: true, files: null });
+  // The analysis lives in this page: the browser asks before a reload (switching cloud workspaces is one).
+  const warn = (event: Event) => event.preventDefault();
+  globalThis.addEventListener?.('beforeunload', warn);
   try {
     const files = await importFolderArchitecture(handle, (progress) => put(workspace, { analyzing: true, files: null, progress }));
     // Finished elsewhere: nothing to show there when the person comes back.
@@ -38,5 +41,7 @@ export async function runFolderImport(handle: DirHandleLike): Promise<number> {
   } catch (error) {
     put(workspace, null);
     throw error;
+  } finally {
+    globalThis.removeEventListener?.('beforeunload', warn);
   }
 }

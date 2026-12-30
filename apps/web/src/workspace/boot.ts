@@ -1,5 +1,6 @@
 import { agentReturn } from '../auth/agentReturn';
 import { journey } from '../onboarding/journey';
+import { unsentStore } from './unsent';
 import { linkedItem } from './openLink';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
@@ -557,10 +558,11 @@ export async function importFolderArchitecture(handle: DirHandleLike, onProgress
   const target = adapter, data = workspace.store.getState().data;
   if (!target || !data) throw new Error(uiText('Abra um workspace antes de escolher a pasta.'));
   const current: Record<string, string> = {};
-  // All at once: one after the other is a round trip per file on a cloud workspace.
+  // A cloud workspace answers all of it in one request (`snapshot`), besides the list of files.
+  const read = (await target.snapshot?.()) ?? ((path: string) => target.read(path));
   await Promise.all((await target.list()).map(async (path) => {
     if (path.startsWith('versions/') || path.startsWith('comments/') || path.endsWith('.bak')) return;
-    const text = await target.read(path);
+    const text = await read(path);
     if (text !== null) current[path] = text;
   }));
   // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
@@ -707,7 +709,7 @@ export async function importZip(file: File): Promise<void> {
 /** Confirmed durable saves leave quietly; pending, failed, unapplied or volatile changes still need protection. */
 export function shouldWarnOnUnload(): boolean {
   const state = workspace.store.getState();
-  return state.source?.kind === 'memory' || state.save === 'error' || workspace.hasUnsaved() || hasPendingCodeEdits() || hasUnappliedCodeEdits();
+  return state.source?.kind === 'memory' || state.save === 'error' || unsentStore.getState().volatile || unsentStore.getState().sync === 'offline' || workspace.hasUnsaved() || hasPendingCodeEdits() || hasUnappliedCodeEdits();
 }
 
 export function guardUnsavedChanges(): void {

@@ -82,7 +82,10 @@ describe('release workflow: a v* tag on main is the only way into production', (
     expect(wf.jobs.notes!.if).not.toContain('connector');
     expect(wf.jobs.connector!.if).toBeUndefined();
     expect(script('connector')).toContain('scripts/build-connector.ts --all');
-    expect(script('notes')).toContain('gh release delete "$VERSION"');
+    // Only a draft this workflow left behind is deleted, never one a person wrote.
+    expect(script('notes')).toContain('--json isDraft,author');
+    expect(script('notes').match(/if \[\[ "\$state" == "true github-actions\[bot\]" \]\]; then[^]*?else/)?.[0]).toContain('gh release delete "$VERSION"');
+    expect(script('notes').match(/gh release delete/g)).toHaveLength(1);
     expect(script('notes')).toContain('gh release upload "$VERSION" "${packages[@]}"');
     expect(script('notes')).toContain('gh release create "$VERSION" "$RUNNER_TEMP/release.json" "${packages[@]}"');
     expect(Object.keys(wf.jobs)).not.toContain('installer');
@@ -95,6 +98,10 @@ describe('release workflow: a v* tag on main is the only way into production', (
     const installer = parse(file('.github/workflows/installer.yml')) as Workflow;
     expect(installer.on).toEqual({ workflow_run: { workflows: ['Release'], types: ['completed'] } });
     expect(installer.permissions).toEqual({});
+    // A fork's workflow that happens to be called "Release" never starts it.
+    const guard = installer.jobs.installer!.if!;
+    expect(guard).toContain('github.event.workflow_run.head_repository.full_name == github.repository');
+    expect(guard).toContain("github.event.workflow_run.event != 'pull_request'");
     expect(file('.github/workflows/installer.yml')).toContain('curl -fsSL https://app.joinlet.co/install.sh | sh');
   });
 
