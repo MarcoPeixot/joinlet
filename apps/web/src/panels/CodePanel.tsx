@@ -1,3 +1,4 @@
+import { createFocused } from '../app/createFocus';
 import { editorLanguage } from '../i18n/codemirror';
 import { uiText } from '../i18n';
 import { autocompletion } from '@codemirror/autocomplete';
@@ -205,7 +206,7 @@ export function CodePanel() {
     if (!model.order.length) { showToast(uiText("Nenhum componente reconhecido no arquivo.")); return; }
     try {
       const nodes = await autoLayout(model).catch(() => placeNew(model, { nodes: {}, edges: {} }, model.order, model.style.direction));
-      await workspace.create('diagram', file.name.replace(/\.[^.]+$/, ''), { model, layout: { nodes, edges: {} } });
+      await createFocused('diagram', () => workspace.create('diagram', file.name.replace(/\.[^.]+$/, ''), { model, layout: { nodes, edges: {} } }));
       requestFit();
       showToast(uiText("Diagrama importado{0}.", [diagnostics.length ? uiText(" com {0}", [pluralize(diagnostics.length, uiText("aviso"), uiText("avisos"))]) : '']));
     } catch (err) { showToast(err instanceof Error ? err.message : String(err)); }
