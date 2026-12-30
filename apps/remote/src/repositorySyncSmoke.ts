@@ -175,6 +175,22 @@ try {
     assert.equal(repo.published('docs/notas.md'), DOC('Notas', 'solto'));
   }
 
+  // Classic branch protection is not listed with the rules: one refusal, no writes while it stands, then by itself.
+  {
+    const repo = await connect({}, { 'docs/notas.md': DOC('Notas') });
+    await repo.publish();
+    repo.github.fail('protected-classic');
+    await repo.edit('docs/notas.md', DOC('Notas', 'preso'));
+    assert.equal((await repo.run()).problem, 'protected');
+    repo.github.calls();
+    for (let check = 0; check < 12; check++) await repo.later();
+    const made = repo.github.calls();
+    assert.ok(made.length <= 24 && made.every((call) => call.startsWith('GET ')), made.join('\n'));
+    repo.github.fail(null);
+    await repo.later(); await repo.publish();
+    assert.equal(repo.published('docs/notas.md'), DOC('Notas', 'preso'));
+  }
+
   // The server restarts with a publication still waiting.
   {
     const repo = await connect({}, { 'docs/notas.md': DOC('Notas') });
