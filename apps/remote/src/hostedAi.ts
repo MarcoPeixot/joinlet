@@ -28,6 +28,7 @@ import { generateRichDoc, parseRichDocBody } from "../../server/src/richDoc";
 import { MODELS, type AiClient } from "../../server/src/anthropic";
 import type { HostedStore } from "./hostedStore";
 import { HostedError } from "./hostedStore";
+import { noteError } from './requestLog';
 
 const PROVIDER_ORIGINS = new Set([
   "https://api.anthropic.com",
@@ -350,6 +351,7 @@ export function createHostedAi(store: HostedStore, fetcher?: typeof fetch) {
         : await replyToChat(client, body, signal, ai.models);
       return res.status(result.ok ? 200 : result.status).json(result);
     } catch (error) {
+      noteError(res, error);
       if (!res.headersSent) {
         const problem = failure(error);
         res.status(problem.status).json({ error: problem.error });

@@ -12,6 +12,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createStruktServer } from '@strukt/mcp';
 import type { McpWorkspace } from '@strukt/mcp';
 import { loadWorkspace, newWorkspace, snapshotFiles, workspaceFiles } from '@strukt/workspace';
+import type { StorageAdapter } from '@strukt/workspace';
 import { createReaderCache } from './readerCache';
 import { writeWorkspace } from '@strukt/workspace/fs';
 import { createRemoteAuth } from './auth';
@@ -20,9 +21,16 @@ import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from '
 import { createHostedBackend } from './hosted';
 import { webHosting } from './webHosting';
 import { accountDirectory } from './accountDirectory';
+import { noteError, requestLog } from './requestLog';
 
 const html = (text: string) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const cookie = (header: string | undefined, name: string) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
+
+/** The workspace as a read-only agent gets it: whatever tries to save fails, whichever tool asked. */
+function refusingWrites<T extends StorageAdapter>(adapter: T): T {
+  const refuse = async (): Promise<never> => { throw new Error('Este agente só tem acesso de leitura. / This agent has read-only access.'); };
+  return { ...adapter, readOnly: true, write: refuse, remove: refuse, batch: refuse, writeBatch: refuse };
+}
 
 export function createRemoteApp(options: RemoteAuthOptions) {
   const hosting = webHosting(options.publicUrl, options.siteUrl, options.analyticsPath, options.optionalLogin);
@@ -31,6 +39,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   const dist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   let draining = false;
   app.disable('x-powered-by');
+  app.use(requestLog);
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'no-referrer');
@@ -55,7 +64,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       auth.healthy();
       await Promise.all(['index.html', 'app/index.html', 'docs/en/index.html'].map(path => access(`${dist}/${path}`)));
       return res.json({ ok: true });
-    } catch { return res.status(503).json({ ok: false }); }
+    } catch (error) { noteError(res, error); return res.status(503).json({ ok: false }); }
   });
 
   const hosted = createHostedBackend(options, auth);
@@ -92,81 +101,128 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   const TEXT = 'text-body leading-relaxed text-muted';
   const FIELD = 'w-full rounded-control border border-line bg-bg px-3 py-2 text-body text-ink outline-none focus:border-accent';
   const LOGO = '<svg width="58" height="40" viewBox="0 0 42 29" aria-hidden="true"><rect x="1" y="2" width="19" height="25" rx="6.5" fill="var(--sk-logo-dark, #111827)"/><rect x="23" y="2" width="18" height="25" rx="6.5" fill="#a3ff3d"/><circle cx="21.5" cy="14.5" r="6.3" fill="var(--sk-logo-joint, #faf9f4)"/></svg>';
-  const TITLE = 'Autorizar agente no Joinlet';
-  const sendConsent = (res: Response, status: number, title: string, body: string, head = '') => {
+  const sendConsent = (res: Response, status: number, title: string, body: string, head = '', lang = 'pt-BR') => {
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'");
     // Same-origin keeps a real Origin header on the form posts (the rest of the service sends no referrer).
     res.set('Referrer-Policy', 'same-origin');
-    return res.status(status).type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)} · Joinlet</title>${head}${styles()}</head><body><main class="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center"><div class="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">${LOGO}<section class="sk-float flex w-full flex-col gap-4 rounded-[18px] p-6 text-left"><h1 class="text-heading font-semibold">${html(title)}</h1>${body}</section></div></main></body></html>`);
+    return res.status(status).type('html').send(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(title)} · Joinlet</title>${head}${styles()}</head><body><main class="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center"><div class="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">${LOGO}<section class="sk-float flex w-full flex-col gap-4 rounded-[18px] p-6 text-left"><h1 class="text-heading font-semibold">${html(title)}</h1>${body}</section></div></main></body></html>`);
   };
-  // The proxy in front of the service adds its own CSP (form-action 'self'), which blocks a form post from being
-  // redirected to the agent's loopback callback. The post ends on this page, which moves on to the callback itself
-  // (a meta refresh is not a form action), with a button in case it does not.
-  const backToAgent = (res: Response, redirect: string) => sendConsent(res, 200, 'Agente autorizado',
-    `<p class="${TEXT}">Pronto. Voltando ao agente para concluir; depois, pode fechar esta aba.</p><a class="${PRIMARY} w-full" href="${html(redirect)}">Concluir no agente</a>`,
-    `<meta http-equiv="refresh" content="0;url=${html(redirect)}">`);
-  const retry = `<p class="${TEXT}">Volte ao agente e tente novamente.</p>`;
+  /** The agent authorization pages speak the browser's language: Portuguese, or English for any other. */
+  const speaks = (req: express.Request) => {
+    const first = req.headers['accept-language']?.split(',')[0]?.trim().toLowerCase();
+    const english = !!first && first !== '*' && !first.startsWith('pt');
+    const t = (pt: string, en: string) => english ? en : pt;
+    const page = (res: Response, status: number, title: string, body: string, head = '') => sendConsent(res, status, title, body, head, english ? 'en' : 'pt-BR');
+    const retry = `<p class="${TEXT}">${t('Volte ao agente e tente novamente.', 'Go back to your agent and try again.')}</p>`;
+    return {
+      t, page, retry,
+      title: t('Autorizar agente no Joinlet', 'Authorize an agent in Joinlet'),
+      expired: (res: Response) => page(res, 400, t('Autorização expirada', 'Authorization expired'), retry),
+      // The proxy in front of the service adds its own CSP (form-action 'self'), which blocks a form post from being
+      // redirected to the agent's loopback callback. The post ends on this page, which moves on to the callback itself
+      // (a meta refresh is not a form action), with a button in case it does not.
+      back: (res: Response, redirect: string, refused = false) => page(res, 200,
+        refused ? t('Acesso recusado', 'Access refused') : t('Agente autorizado', 'Agent authorized'),
+        `<p class="${TEXT}">${refused
+          ? t('O agente não recebeu acesso. Voltando ao agente para avisar; depois, pode fechar esta aba.', 'The agent got no access. Returning to it with your answer; you can then close this tab.')
+          : t('Pronto. Voltando ao agente para concluir; depois, pode fechar esta aba.', 'Done. Returning to your agent to finish; you can then close this tab.')}</p><a class="${PRIMARY} w-full" href="${html(redirect)}">${refused ? t('Voltar ao agente', 'Back to the agent') : t('Concluir no agente', 'Finish in the agent')}</a>`,
+        `<meta http-equiv="refresh" content="0;url=${html(redirect)}">`),
+      /** What the agent may do, then authorize or refuse; `formaction` sends the refusal from the same form. */
+      decide: (submit: string) => `<fieldset class="flex flex-col gap-1.5 text-body"><legend>${t('O que o agente pode fazer', 'What the agent may do')}</legend><label class="flex items-start gap-2"><input type="radio" name="access" value="write" checked>${t('Ler e escrever', 'Read and write')}</label><label class="flex items-start gap-2"><input type="radio" name="access" value="read">${t('Somente leitura', 'Read only')}</label></fieldset><button type="submit" class="${PRIMARY} w-full">${submit}</button><button type="submit" formaction="/mcp/consent/deny" class="${SECONDARY} w-full">${t('Recusar', 'Deny')}</button>`,
+    };
+  };
+  const sameOrigin = (req: express.Request) => {
+    const origin = req.header('origin');
+    return req.header('sec-fetch-site') !== 'cross-site' && (!origin || origin === 'null' || origin === new URL(auth.publicUrl).origin);
+  };
+  /** `read` or `write`; a page opened before the choice existed sends nothing and keeps meaning `write`. */
+  const chosenAccess = (value: unknown) => value === undefined || value === 'write' ? 'write' : value === 'read' ? 'read' : null;
 
   app.get('/github/callback', async (req, res) => {
+    const view = speaks(req), { t } = view;
     try {
-      if (typeof req.query.code !== 'string' || typeof req.query.state !== 'string') return sendConsent(res, 400, 'Login GitHub inválido', retry);
+      if (typeof req.query.code !== 'string' || typeof req.query.state !== 'string') return view.page(res, 400, t('Login GitHub inválido', 'Invalid GitHub sign-in'), view.retry);
       const { state, repos, client, redirectOrigin } = await auth.githubCallback(req.query.code, req.query.state);
       const install = options.githubAppSlug && /^[a-z0-9-]+$/.test(options.githubAppSlug)
-        ? `<a class="text-caption text-muted hover:text-ink" href="https://github.com/apps/${options.githubAppSlug}/installations/new">Escolher repositórios no GitHub</a>`
+        ? `<a class="text-caption text-muted hover:text-ink" href="https://github.com/apps/${options.githubAppSlug}/installations/new">${t('Escolher repositórios no GitHub', 'Choose repositories on GitHub')}</a>`
         : '';
-      const intro = `<p class="${TEXT}"><strong class="text-ink">${html(client)}</strong> (${html(redirectOrigin)}) solicita acesso. Escolha o repositório que o agente poderá ler e alterar. As mudanças serão propostas em um pull request.</p>`;
-      return sendConsent(res, 200, TITLE, repos.length
-        ? `${intro}<form method="post" action="/github/select" class="flex w-full flex-col gap-4"><input type="hidden" name="state" value="${html(state)}"><label class="flex flex-col gap-1.5 text-body">Repositório<select name="repo" class="${FIELD}">${repos.map((repo) => `<option value="${html(repo)}">${html(repo)}</option>`).join('')}</select></label><button type="submit" class="${PRIMARY} w-full">Autorizar este repositório</button></form>${install}`
-        : `${intro}<p class="${TEXT}">Nenhum repositório com acesso de escrita está disponível para esta GitHub App. Instale a App no repositório e tente novamente.</p>${install}`);
+      const intro = `<p class="${TEXT}"><strong class="text-ink">${html(client)}</strong> (${html(redirectOrigin)}) ${t('solicita acesso. Escolha o repositório e o que o agente pode fazer. Se puder escrever, as mudanças serão propostas em um pull request.', 'is asking for access. Choose the repository and what the agent may do. If it may write, changes are proposed in a pull request.')}</p>`;
+      const hidden = `<input type="hidden" name="state" value="${html(state)}">`;
+      return view.page(res, 200, view.title, repos.length
+        ? `${intro}<form method="post" action="/github/select" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">${t('Repositório', 'Repository')}<select name="repo" class="${FIELD}">${repos.map((repo) => `<option value="${html(repo)}">${html(repo)}</option>`).join('')}</select></label>${view.decide(t('Autorizar este repositório', 'Authorize this repository'))}</form>${install}`
+        : `${intro}<p class="${TEXT}">${t('Nenhum repositório com acesso de escrita está disponível para esta GitHub App. Instale a App no repositório e tente novamente.', 'No repository with write access is available to this GitHub App. Install the App on the repository and try again.')}</p><form method="post" action="/mcp/consent/deny">${hidden}<button type="submit" class="${SECONDARY} w-full">${t('Recusar', 'Deny')}</button></form>${install}`);
     } catch {
-      return sendConsent(res, 400, 'Autorização expirada', `<p class="${TEXT}">O login expirou ou o GitHub recusou o acesso. Volte ao agente e tente novamente.</p>`);
+      return view.page(res, 400, t('Autorização expirada', 'Authorization expired'), `<p class="${TEXT}">${t('O login expirou ou o GitHub recusou o acesso. Volte ao agente e tente novamente.', 'The sign-in expired or GitHub refused access. Go back to your agent and try again.')}</p>`);
     }
   });
 
   app.post('/github/select', async (req, res) => {
+    const view = speaks(req);
     try {
-      if (typeof req.body.state !== 'string' || typeof req.body.repo !== 'string') return sendConsent(res, 400, 'Seleção inválida', retry);
+      const access = chosenAccess(req.body.access);
+      if (typeof req.body.state !== 'string' || typeof req.body.repo !== 'string' || !access) return view.page(res, 400, view.t('Seleção inválida', 'Invalid selection'), view.retry);
       const github = auth.githubForFlow(req.body.state, req.body.repo);
       const adapter = await openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
       auth.beta.claim(github.userId, github.repo);
       setRequestPlans(auth.beta.accountPlan(github.userId), auth.beta.workspacePlan(github.repo));
-      adapter.setupAgents(auth.resource);
-      if ((await adapter.read('strukt.json')) === null) await writeWorkspace(adapter, newWorkspace(github.repo.split('/')[1]!));
-      await adapter.flush();
-      const selected = auth.selectRepo(req.body.state, req.body.repo);
+      // Read only means nothing is written, not even the setup of a repository without a workspace yet.
+      if (access === 'write') {
+        adapter.setupAgents(auth.resource);
+        if ((await adapter.read('strukt.json')) === null) await writeWorkspace(adapter, newWorkspace(github.repo.split('/')[1]!));
+        await adapter.flush();
+      }
+      const selected = auth.selectRepo(req.body.state, req.body.repo, access === 'read');
       res.clearCookie('joinlet_session', { path: '/' });
       res.clearCookie('joinlet_guest', { path: '/' });
       res.cookie('strukt_session', selected.browserToken, { httpOnly: true, secure: auth.publicUrl.startsWith('https:'), sameSite: 'lax', path: '/', maxAge: 30 * 24 * 60 * 60_000 });
-      return backToAgent(res, selected.redirect);
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return sendConsent(res, 400, 'Autorização expirada', retry); }
+      return view.back(res, selected.redirect);
+    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return view.expired(res); }
   });
 
-  // MCP consent for someone signed in to Joinlet in this browser: the agent gets one Cloud workspace of theirs.
+  // Agent authorization in this browser: sign in (or create an account) if needed, then give one workspace, or refuse.
   app.get('/mcp/consent', (req, res) => {
+    const view = speaks(req), { t } = view;
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const flow = auth.consentFlow(state);
-    if (!flow) return sendConsent(res, 400, 'Autorização expirada', retry);
-    const github = flow.github ? `<a class="text-caption text-muted hover:text-ink" href="/mcp/consent/github?state=${encodeURIComponent(state)}">Usar um repositório do GitHub</a>` : '';
+    if (!flow) return view.expired(res);
+    const github = flow.github ? `<a class="text-caption text-muted hover:text-ink" href="/mcp/consent/github?state=${encodeURIComponent(state)}">${t('Usar um repositório do GitHub', 'Use a GitHub repository')}</a>` : '';
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
-    const intro = `<p class="${TEXT}"><strong class="text-ink">${html(flow.client)}</strong> (${html(flow.redirectOrigin)}) quer ler e editar um workspace do Joinlet. As mudanças aparecem ao vivo no navegador.</p>`;
-    if (!session) return sendConsent(res, 200, TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="/mcp/consent?state=${encodeURIComponent(state)}">Já entrei, continuar</a></div>${github}`);
-    const workspaces = hosted.store.listWorkspaces(session.userId, false);
+    const intro = `<p class="${TEXT}"><strong class="text-ink">${html(flow.client)}</strong> (${html(flow.redirectOrigin)}) ${t('quer acessar um workspace do Joinlet. O que ele mudar aparece ao vivo no navegador.', 'wants to access a Joinlet workspace. Whatever it changes shows up live in the browser.')}</p>`;
+    const hidden = `<input type="hidden" name="state" value="${html(state)}">`;
+    const deny = `<form method="post" action="/mcp/consent/deny">${hidden}<button type="submit" class="${SECONDARY} w-full">${t('Recusar', 'Deny')}</button></form>`;
+    if (!session) {
+      const signIn = `${options.siteUrl ? '/' : '/app/'}?account=login&agent=${encodeURIComponent(state)}`;
+      return view.page(res, 200, view.title, `${intro}<p class="${TEXT}">${t('Entre ou crie sua conta. Depois você volta aqui para autorizar, sem rodar o comando de novo.', 'Sign in or create your account. You then come back here to authorize, without running the command again.')}</p><a class="${PRIMARY} w-full" href="${html(signIn)}">${t('Entrar no Joinlet', 'Sign in to Joinlet')}</a>${deny}${github}`);
+    }
+    const plan = auth.beta.accountPlan(session.userId);
+    setRequestPlans(plan, plan);
+    // A new account gets its first workspace here; a session editing a GitHub repository is not given one.
+    const workspaces = hosted.store.listWorkspaces(session.userId, !session.repo);
     const choice = workspaces.length
-      ? `<form method="post" action="/mcp/consent" class="flex w-full flex-col gap-4"><input type="hidden" name="state" value="${html(state)}"><input type="hidden" name="csrf" value="${html(session.csrf)}"><label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-body text-ink outline-none focus:border-accent">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label><button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`
-      : `<p class="${TEXT}">Esta conta ainda não tem workspace no Joinlet Cloud.</p>`;
-    return sendConsent(res, 200, TITLE, `${intro}${choice}${github}`);
+      ? `<form method="post" action="/mcp/consent" class="flex w-full flex-col gap-4">${hidden}<input type="hidden" name="csrf" value="${html(session.csrf)}"><label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label>${view.decide(t('Autorizar', 'Authorize'))}</form>`
+      : `<p class="${TEXT}">${t('Esta conta ainda não tem workspace no Joinlet Cloud.', 'This account has no Joinlet Cloud workspace yet.')}</p>${deny}`;
+    return view.page(res, 200, view.title, `${intro}${choice}${github}`);
   });
   app.post('/mcp/consent', (req, res) => {
+    const view = speaks(req), { t } = view;
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
     const { state, csrf, workspace } = req.body ?? {};
-    const origin = req.header('origin');
-    if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || req.header('sec-fetch-site') === 'cross-site' || (origin && origin !== 'null' && origin !== new URL(auth.publicUrl).origin)) {
-      return sendConsent(res, 403, 'Autorização recusada', retry);
+    const access = chosenAccess(req.body?.access);
+    if (!session || csrf !== session.csrf || typeof state !== 'string' || typeof workspace !== 'string' || !access || !sameOrigin(req)) {
+      return view.page(res, 403, t('Autorização recusada', 'Authorization rejected'), view.retry);
     }
-    try { return backToAgent(res, auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner)); }
-    catch { return sendConsent(res, 400, 'Autorização expirada', `<p class="${TEXT}">A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.</p>`); }
+    try { return view.back(res, auth.selectCloudWorkspace(state, token!, workspace, hosted.store.owner, access === 'read')); }
+    catch { return view.page(res, 400, t('Autorização expirada', 'Authorization expired'), `<p class="${TEXT}">${t('A autorização expirou ou o workspace não é seu. Volte ao agente e tente novamente.', 'The authorization expired or the workspace is not yours. Go back to your agent and try again.')}</p>`); }
+  });
+  // Refusing needs no account: the pending request's secret `state` is the only thing it can end.
+  app.post('/mcp/consent/deny', (req, res) => {
+    const view = speaks(req);
+    const state = req.body?.state;
+    if (typeof state !== 'string' || !sameOrigin(req)) return view.page(res, 403, view.t('Autorização recusada', 'Authorization rejected'), view.retry);
+    try { return view.back(res, auth.denyFlow(state), true); }
+    catch { return view.expired(res); }
   });
   // `joinlet connect`: the person signed in here lets the computer that opened this page sync one folder with one
   // workspace. The code can only go to 127.0.0.1 of the same machine and needs the process's PKCE verifier.
@@ -219,10 +275,35 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   });
   app.get('/mcp/consent/github', (req, res) => {
     const url = typeof req.query.state === 'string' ? auth.consentGithub(req.query.state) : null;
-    return url ? res.redirect(url) : sendConsent(res, 400, 'Autorização expirada', retry);
+    return url ? res.redirect(url) : speaks(req).expired(res);
   });
 
-  const bearer = requireBearerAuth({ verifier: auth.provider, requiredScopes: ['strukt'], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceServerUrl) });
+  // Every token this server issues is read-and-write or read-only (`mcpGrant` tells them apart), so no scope is required here.
+  // Settings › Account: the agents this account authorized. A signed-in person, or a GitHub-repository browser session.
+  const agentAccount = async (req: express.Request) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    const session = token ? auth.webSession(token) : null;
+    if (session) return { userId: session.userId, csrf: session.csrf };
+    const grant = auth.browserAccess(req.headers.cookie);
+    if (!grant) return null;
+    try { return { userId: (await auth.githubForGrant(grant)).userId, csrf: grant.csrf }; }
+    catch { return null; }
+  };
+  app.get('/api/agents', async (req, res) => {
+    const account = await agentAccount(req);
+    if (!account) return res.status(401).json({ error: 'sign_in_again' });
+    const names = new Map(hosted.store.listWorkspaces(account.userId, false).map((w) => [w.id, w.name]));
+    const agents = auth.connectedAgents(account.userId).map((agent) => ({ ...agent, target: (agent.cloud ? names.get(agent.target) : null) ?? agent.target }));
+    return res.json({ csrf: account.csrf, agents });
+  });
+  app.post('/api/agents/disconnect', async (req, res) => {
+    const account = await agentAccount(req);
+    if (!account || req.header('x-strukt-csrf') !== account.csrf || !sameOrigin(req) || !req.is('application/json')) return res.status(401).json({ error: 'sign_in_again' });
+    if (typeof req.body?.id !== 'string' || !auth.disconnectAgent(account.userId, req.body.id)) return res.status(404).json({ error: 'not_found' });
+    return res.json({ ok: true });
+  });
+
+  const bearer = requireBearerAuth({ verifier: auth.provider, requiredScopes: [], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resourceServerUrl) });
   app.options('/mcp', (_req, res) => {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id', 'Access-Control-Expose-Headers': 'mcp-session-id' });
     res.sendStatus(204);
@@ -238,12 +319,13 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     if (!access) return res.sendStatus(401);
     try {
       const reached = await auth.mcpGrant(access);
+      const { readOnly } = reached;
       if (reached.kind === 'cloud') {
         if (hosted.store.owner(reached.workspace) !== reached.userId) return res.status(403).json({ error: 'Este workspace não pertence mais a esta conta.' });
         setRequestPlans(auth.beta.accountPlan(reached.userId), auth.beta.workspacePlan(reached.workspace));
         const stored = hosted.store.adapter(reached.workspace);
         const touched = new Set<string>();
-        const adapter: typeof stored = {
+        const adapter: typeof stored = readOnly ? refusingWrites(stored) : {
           ...stored,
           async write(path, text) { await stored.write(path, text); touched.add(path); },
           async remove(path) { await stored.remove(path); touched.add(path); },
@@ -252,7 +334,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         const loaded = await loadWorkspace(adapter);
         if (!loaded) return res.status(409).json({ error: 'O workspace do Joinlet Cloud está inválido.' });
         const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async (path) => [path, await adapter.read(path)] as const)));
-        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false });
+        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false, readOnly });
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);
         res.on('close', () => { void transport.close(); void server.close(); });
@@ -264,7 +346,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const grant = reached;
       const rawAdapter = await openGithubWorkspace({ ...grant, userId: 0, fetch: options.fetch });
       const touched = new Set<string>();
-      const adapter: typeof rawAdapter = {
+      const adapter: typeof rawAdapter = readOnly ? refusingWrites(rawAdapter) : {
         ...rawAdapter,
         async write(path, text) { await rawAdapter.write(path, text); touched.add(path); },
         async remove(path) { await rawAdapter.remove(path); touched.add(path); },
@@ -274,19 +356,20 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       setRequestPlans(auth.beta.accountPlan(grant.userId), auth.beta.workspacePlan(grant.repo));
       const loaded = await loadWorkspace(adapter);
       const data = loaded?.data ?? newWorkspace(grant.repo.split('/')[1]!);
-      if (!loaded) await writeWorkspace(adapter, data);
+      if (!loaded && !readOnly) await writeWorkspace(adapter, data);
       const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(data)).map(async (path) => [path, await adapter.read(path)] as const)));
       const ws: McpWorkspace = {
         root: `https://github.com/${grant.repo}`, archDir: `${grant.repo}/.arch`, adapter,
         data, warnings: loaded?.warnings ?? [], disk,
       };
-      const server = createStruktServer(ws, { githubTools: false });
+      const server = createStruktServer(ws, { githubTools: false, readOnly });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);
       res.on('close', () => { void transport.close(); void server.close(); });
       await transport.handleRequest(req, res, req.body);
       if (touched.size) notifyGithubChanged(grant.repo, touched);
     } catch (error) {
+      noteError(res, error);
       if (error instanceof BetaLimitError && !res.headersSent) return res.status(403).json(error.toJSON());
       if (!res.headersSent) res.status(502).json({ error: error instanceof Error ? error.message : 'Não foi possível acessar o repositório.' });
     }
@@ -336,7 +419,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const revision = Number.parseInt(ref.object.sha.slice(0, 12), 16);
       await readers.keepOnly(grant.repo, revision);
       return res.json({ revision });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.get('/api/remote/pr', async (req, res) => {
@@ -346,7 +429,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const github = await auth.githubForGrant(grant);
       const pull = await openAgentPull(githubApi(github.token, options.fetch), grant.repo, 0);
       return res.json({ url: pull?.html_url ?? null });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.post('/api/remote/disconnect', (req, res) => {
@@ -392,7 +475,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         await writeWorkspace(adapter, newWorkspace(adapter.repo.split('/')[1]!));
       }
       return res.json({ ok: true, setup, pullRequest: await adapter.flush() });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
     finally { if (adapter) readers.forget(adapter.repo); }
   });
 
@@ -407,7 +490,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const files = await adapter.list();
       const stamps = Object.fromEntries(files.map((file) => [file, adapter.revision]));
       return res.json({ files, stamps, repo: adapter.repo });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.post('/api/remote/workspace', async (req, res) => {
@@ -440,7 +523,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const pullRequest = await adapter.flush();
       notifyGithubChanged(adapter.repo, parsed.map((item) => item.path));
       return res.json({ ok: true, pullRequest, revision: adapter.revision });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
     finally { if (adapter) readers.forget(adapter.repo); }
   });
 
@@ -461,10 +544,13 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try { res.set('Cache-Control', 'no-cache').type('html').send(await hosting.page(dist, hosting.split && hosting.isAppHost(_req.headers.host) ? 'app/index.html' : 'index.html')); }
     catch { res.status(404).send('Frontend não compilado. Rode bun run build.'); }
   });
-  const errors: express.ErrorRequestHandler = (error, _req, res, next) => {
-    if (res.headersSent) return next(error);
-    const status = error?.type === 'entity.too.large' ? 413 : error instanceof SyntaxError ? 400 : 500;
-    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : status === 400 ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
+  const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
+    noteError(res, error);
+    // Express's own handler would print the message, which may quote what was sent: just cut the response.
+    if (res.headersSent) return void res.destroy();
+    // A body the parser refuses (charset, encoding, upload cut short) is the request's fault and says so.
+    const status = error?.status >= 400 && error.status < 500 ? error.status : error instanceof SyntaxError ? 400 : 500;
+    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : error instanceof SyntaxError ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
   };
   app.use(errors);
   return { app, auth, hosted, repositories, onGithubChanged, drain: () => { draining = true; repositories.close(); } };
