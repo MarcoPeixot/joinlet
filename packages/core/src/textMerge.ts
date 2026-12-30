@@ -34,6 +34,13 @@ export function mergeText(base: string, mine: string, theirs: string): string | 
   // Ranges that overlap, or two insertions at one point, have no safe order.
   const touch = (x: Hunk, y: Hunk) => (x.start < y.end && y.start < x.end) || x.start === y.start;
   if (a.some((x) => b.some((y) => !same(x, y) && touch(x, y)))) return null;
+  // Both moved the same lines to different places: applying both would write them twice.
+  const moved = (hunks: Hunk[]) => {
+    const removed = new Set(hunks.flatMap((hunk) => lines.slice(hunk.start, hunk.end)).filter((line) => line.trim()));
+    return hunks.flatMap((hunk) => hunk.lines.filter((line) => removed.has(line)).map((line) => [line, hunk] as const));
+  };
+  const theirsMoved = moved(b);
+  if (moved(a).some(([line, x]) => theirsMoved.some(([other, y]) => line === other && !same(x, y)))) return null;
   const all = [...a, ...b.filter((y) => !a.some((x) => same(x, y)))].sort((x, y) => y.start - x.start || y.end - x.end);
   for (const hunk of all) lines.splice(hunk.start, hunk.end - hunk.start, ...hunk.lines);
   return lines.join('\n');

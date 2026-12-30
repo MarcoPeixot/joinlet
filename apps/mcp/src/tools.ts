@@ -7,7 +7,7 @@ import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
 import { autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
 import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
-import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, removeItem, putInTrash, ITEM_LIST, docPath, StorageConflict, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
+import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, removeItem, putInTrash, listTrash, ITEM_LIST, docPath, StorageConflict, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
 import { readRepositoryFile } from '@strukt/workspace/health';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -62,6 +62,7 @@ export function writing<A>(handler: (args: A) => Promise<ReturnType<typeof ok> |
 
 const docTitle = (ws: McpWorkspace, slug: string) => ws.data.manifest.docs.find((entry) => entry.slug === slug)?.title ?? slug;
 const docSlugs = (ws: McpWorkspace) => ws.data.manifest.docs.map((d) => d.slug).join(', ') || '(nenhum)';
+const trashed = async (ws: McpWorkspace, kind: 'doc' | 'diagram') => (await listTrash(ws.adapter)).filter((entry) => entry.kind === kind).map((entry) => entry.slug);
 const noDoc = (ws: McpWorkspace, slug: string) => `Documento "${slug}" não existe. Disponíveis: ${docSlugs(ws)}.`;
 /** A refused write hands back what is there now, so the next call can be right without another read. */
 const current = (ws: McpWorkspace, slug: string, why: string) => {
@@ -561,10 +562,12 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       let nodes;
       try { nodes = source?.positions && !composition ? source.positions : await layoutOf(model); }
       catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
-      const { data, slug } = addItem(ws.data, 'diagram', title, { model, layout: { nodes, edges: {} } });
+      const { data, slug } = addItem(ws.data, 'diagram', title, { model, layout: { nodes, edges: {} } }, await trashed(ws, 'diagram'));
       ws.data = data;
       const touched = await save(ws, before);
-      return ok(`Diagrama "${slug}" criado. ${diagramSummary(slug, ws.data)}${readabilityNotes(model)}\nArquivos: ${touched.join(', ')}`);
+      // The whole diagram is what the agent just sent: it may go on changing it.
+      const revision = remember(ws, `diagram:${slug}`, printDiagramJson(ws.data.diagrams[slug]!.model), title);
+      return ok(`Diagrama "${slug}" criado. ${diagramSummary(slug, ws.data)}${readabilityNotes(model)}\nrevision: ${revision}\nArquivos: ${touched.join(', ')}`);
     },
   );
 
@@ -589,17 +592,21 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       if (!check.ok) return fail(check.error);
       const item = `diagram:${diagram}`;
       const title = ws.data.manifest.diagrams.find((entry) => entry.slug === diagram)?.title ?? diagram;
-      const base = baseOf(ws, item, revision);
+      const json = printDiagramJson(snapshot.model);
+      const base = revision === revisionOf(json) ? json : baseOf(ws, item, revision);
+      const refuse = (why: string) => fail(`${why} Nada foi gravado. Confira o diagrama atual abaixo e envie de novo, com a revision dele, as operações que ainda fizerem sentido.\n\nrevision: ${remember(ws, item, json, title)}\n${json}`);
+      // Adding is always safe; changing or removing what is there needs proof of what was read.
+      const overwrites = check.ops.some((op) => (op.op === 'update' || op.op === 'remove') ? !!own(snapshot.model.elements, op.id)
+        : (op.op === 'update_edge' || op.op === 'remove_edge') && snapshot.model.edges.some((edge) => edge.id === op.edgeId));
+      if (overwrites && base === undefined) return refuse('Para mudar ou remover o que já existe é preciso a revision da sua leitura (get_diagram).');
       const clash = base === undefined ? null : diagramClash(parseDiagramJson(base).model, snapshot.model, check.ops);
-      if (clash) {
-        const json = printDiagramJson(snapshot.model);
-        return fail(`Alguém mudou ${clash} depois que você leu. Nada foi gravado. Confira o diagrama atual abaixo e envie de novo as operações que ainda fizerem sentido.\n\nrevision: ${remember(ws, item, json, title)}\n${json}`);
-      }
+      if (clash) return refuse(`Alguém mudou ${clash} depois que você leu.`);
       const applied = await applyOpsToDiagram(ws, diagram, check.ops);
       if (!applied.ok) return fail(applied.error);
       const after = ws.data.diagrams[diagram]!.model;
-      const next = remember(ws, item, printDiagramJson(after), title);
-      return ok(`${check.summary}\n${diagramSummary(diagram, ws.data)}${readabilityNotes(after)}\nrevision: ${next}\nArquivos: ${applied.touched.join(', ')}`);
+      // A revision only when the result is what the agent read plus what it sent: never someone else's unseen change.
+      const next = base === json ? `revision: ${remember(ws, item, printDiagramJson(after), title)}` : 'Antes de mudar ou remover algo de novo, leia com get_diagram.';
+      return ok(`${check.summary}\n${diagramSummary(diagram, ws.data)}${readabilityNotes(after)}\n${next}\nArquivos: ${applied.touched.join(', ')}`);
     }),
   );
 
@@ -664,7 +671,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
         // A repeated "create" (the answer got lost) finds its own document instead of adding a second one.
         const same = ws.data.manifest.docs.find((entry) => entry.title === title && own(ws.data.docs, entry.slug) === markdown);
         if (same) return ok(`Documento "${same.slug}" já está salvo com este título e conteúdo.`);
-        const created = addItem(ws.data, 'doc', title, markdown);
+        const created = addItem(ws.data, 'doc', title, markdown, await trashed(ws, 'doc'));
         ws.data = created.data;
         const touched = await save(ws, before);
         const next = remember(ws, `doc:${created.slug}`, markdown, title);
@@ -675,6 +682,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       const item = `doc:${slug}`;
       let text = markdown, merged = false;
       if (stored !== markdown && revision !== revisionOf(stored)) {
+        if (revision === undefined) return current(ws, slug, 'Para substituir um documento é preciso a revision da sua leitura (ou use edit_doc para mudar só um trecho).');
         const base = baseOf(ws, item, revision);
         if (base === undefined) return current(ws, slug, 'Este documento já tem conteúdo que você não leu nesta sessão.');
         const result = mergeText(base, markdown, stored);
@@ -688,7 +696,8 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       const touched = await save(ws, before);
       const next = remember(ws, item, text, name);
       const notes = [
-        merged ? 'As mudanças feitas pela pessoa depois da sua leitura foram mantidas (mescladas com as suas).' : '',
+        // The agent is sent the result: a revision stands only for a text it received.
+        merged ? `O documento mudou desde a sua leitura: as mudanças da pessoa foram mescladas com as suas. Texto salvo:\n--- texto atual ---\n${text}\n--- fim ---` : '',
         title !== undefined && title !== name ? `O título continua "${name}" (para renomear use organize_workspace, rename_item).` : '',
       ].filter(Boolean).join('\n');
       return ok(`Documento "${slug}" salvo (${text.length} caracteres).${notes ? `\n${notes}` : ''}\nrevision: ${next}\nArquivos: ${touched.join(', ')}`);
@@ -740,11 +749,19 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       await refresh(ws);
       const item = ws.data.manifest[ITEM_LIST[kind]].find((entry) => entry.slug === slug);
       if (!item) return fail(`Item "${slug}" não existe. Disponíveis: ${ws.data.manifest[ITEM_LIST[kind]].map((entry) => entry.slug).join(', ') || '(nenhum)'}.`);
-      // shortcut: a change made after the agent read is not refused here; the trash keeps the newest content.
-      const before = ws.data;
-      await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() });
-      ws.data = removeItem(before, kind, slug);
-      const touched = await save(ws, before);
+      // What someone is typing in it goes to the file first, so the trash holds it.
+      const release = await ws.sealItem?.(kind, slug);
+      let touched: string[] | undefined;
+      try {
+        await refresh(ws);
+        // shortcut: a change made after the agent read is not refused here; the trash keeps the newest content.
+        const before = ws.data;
+        await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() });
+        ws.data = removeItem(before, kind, slug);
+        touched = await save(ws, before);
+      } finally {
+        await release?.(touched !== undefined);
+      }
       return ok(`"${item.title}" excluído. A pessoa pode desfazer na barra lateral, em "Excluídos pelo agente".\nArquivos: ${touched.join(', ')}`);
     }),
   );

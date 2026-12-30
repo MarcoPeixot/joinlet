@@ -1,6 +1,6 @@
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { Request, Response, NextFunction } from "express";
-import { BetaLimitError, StorageConflict, snapshotFiles } from "@strukt/workspace";
+import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles } from "@strukt/workspace";
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
 import type { RemoteAuth, RemoteAuthOptions } from "./auth";
@@ -179,6 +179,7 @@ export function createHostedBackend(
         auth.database
           .query("DELETE FROM hosted_guests WHERE expires < ?")
           .run((options.now ?? Date.now)());
+        store.expireTrash();
         for (const [id, row] of writeRates)
           if (row.at + 60_000 < Date.now()) writeRates.delete(id);
       }
@@ -287,7 +288,13 @@ export function createHostedBackend(
             403,
             "This session cannot access that workspace.",
           );
-        const storage = store.adapter(access.workspace);
+        const stored = store.adapter(access.workspace);
+        // The trash is the owner's: a guest sees neither its files nor their names.
+        const storage = access.owner ? stored : {
+          ...stored,
+          read: async (path: string) => isTrashPath(path) ? null : stored.read(path),
+          list: async () => (await stored.list()).filter((path) => !isTrashPath(path)),
+        };
         if (req.method === "GET" && req.query.all)
           return res.json(await snapshotFiles(storage));
         if (req.method === "GET")
@@ -306,6 +313,7 @@ export function createHostedBackend(
           if(access.role !== 'edit' || req.body.changes.length > 2000) throw new HostedError(403,'Batch editing is unavailable.');
           const changes=req.body.changes as {path:string;text:string|null;expected:string|null}[];
           if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
+          if(!access.owner && changes.some(c=>isTrashPath(c.path))) throw new HostedError(403,'This file cannot be changed through sharing.');
           await writeBatch(storage,changes); await refreshGeneratedContext(storage);
           for(const change of changes) changed(access.workspace,change.path);
           return res.json({ok:true,revision:store.revision(access.workspace)});
@@ -383,10 +391,13 @@ export function createHostedBackend(
         });
     }
   };
+  let seal: (workspace: string, item: string) => Promise<(deleted: boolean) => Promise<void>> = async () => async () => {};
   return {
     middleware,
     store,
     context,
+    seal(workspace: string, item: string) { return seal(workspace, item); },
+    onSeal(sealer: typeof seal) { seal = sealer; },
     notify(workspace: string, path: string) { changed(workspace, path); },
     onChanged(listener: typeof changed) {
       const previous = changed;

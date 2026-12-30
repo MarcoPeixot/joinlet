@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import {
+import { TRASH_DAYS, isTrashPath,
   assertBetaManifest,
   checkCommentWrite,
   pinCommentIdentity,
@@ -103,6 +103,18 @@ export function createHostedStore(
     const largest = db.query("SELECT path, length(CAST(text AS BLOB)) AS bytes FROM hosted_files WHERE workspace=? ORDER BY bytes DESC LIMIT 5").all(workspace) as { path: string; bytes: number }[];
     return `Workspace storage limit reached: ${size(used)} of ${size(MAX_BYTES)} in use. Largest: ${largest.map((file) => `${file.path} (${size(file.bytes)})`).join(", ")}. Export or remove unused files.`;
   };
+  const used = (workspace: string, where = "1") => (db.query(`SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=? AND ${where}`).get(workspace) as { bytes: number }).bytes;
+  /** Drops the oldest trash entries while `over` says so: the trash never stands in the way of a save or a deletion. */
+  const trimTrash = (workspace: string, over: () => boolean, keep = "") => {
+    if (!over()) return;
+    const oldest = db.query("SELECT path FROM hosted_files WHERE workspace=? AND path LIKE 'trash/%/item.json' ORDER BY json_extract(CASE WHEN json_valid(text) THEN text ELSE '{}' END, '$.deletedAt')").all(workspace) as { path: string }[];
+    for (const { path } of oldest) {
+      const folder = path.slice(0, -"item.json".length);
+      if (folder === keep) continue;
+      db.query("DELETE FROM hosted_files WHERE workspace=? AND path LIKE ?").run(workspace, `${folder}%`);
+      if (!over()) return;
+    }
+  };
   const adapter = (workspace: string): StorageAdapter => {
     const ownerId = owner(workspace);
     const read = (path: string) => {
@@ -135,19 +147,17 @@ export function createHostedStore(
           const before = read(path);
           if (path === MANIFEST_PATH)
             assertBetaManifest(before, text, auth.beta.accountPlan(ownerId));
-          const bytes = (
-            db
-              .query(
-                "SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=?",
-              )
-              .get(workspace) as { bytes: number }
-          ).bytes;
-          if (
-            auth.beta.accountPlan(ownerId).id !== "administrator" &&
-            bytes - Buffer.byteLength(before ?? "") + Buffer.byteLength(text) >
-              MAX_BYTES
-          )
-            throw new HostedError(413, full(workspace, bytes));
+          const grows = Buffer.byteLength(text) - Buffer.byteLength(before ?? "");
+          if (auth.beta.accountPlan(ownerId).id !== "administrator") {
+            // A copy into the trash comes right before the original leaves, so it is never refused: the trash is
+            // bounded on its own, and gives way to everything else.
+            if (isTrashPath(path)) trimTrash(workspace, () => used(workspace, "path LIKE 'trash/%'") + grows > MAX_BYTES, `${path.split("/").slice(0, 2).join("/")}/`);
+            else {
+              trimTrash(workspace, () => used(workspace) + grows > MAX_BYTES);
+              const bytes = used(workspace);
+              if (grows > 0 && bytes + grows > MAX_BYTES) throw new HostedError(413, full(workspace, bytes));
+            }
+          }
           db.query(
             "INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)",
           ).run(workspace, path, text);
@@ -158,8 +168,8 @@ export function createHostedStore(
       },
       batch: async changes => {
         db.transaction(() => {
-          let bytes = (db.query("SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=?").get(workspace) as {bytes:number}).bytes;
-          const used=bytes;
+          const before0 = used(workspace);
+          let bytes = before0;
           for(const change of changes) {
             if(!validPath(change.path) || (change.text !== null && Buffer.byteLength(change.text)>1_000_000) || (change.text===null && change.path===MANIFEST_PATH)) throw new HostedError(400,'Invalid workspace batch.');
             const before=read(change.path);
@@ -167,7 +177,12 @@ export function createHostedStore(
             if(change.path===MANIFEST_PATH && change.text!==null) assertBetaManifest(before,change.text,auth.beta.accountPlan(ownerId));
             bytes += Buffer.byteLength(change.text??'')-Buffer.byteLength(before??'');
           }
-          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES && bytes>used) throw new HostedError(413,full(workspace,used));
+          const grows=bytes-before0;
+          if(auth.beta.accountPlan(ownerId).id!=='administrator' && grows>0) {
+            trimTrash(workspace,()=>used(workspace)+grows>MAX_BYTES);
+            const now=used(workspace);
+            if(now+grows>MAX_BYTES) throw new HostedError(413,full(workspace,now));
+          }
           for(const change of changes) {
             if(change.text===null) db.query('DELETE FROM hosted_files WHERE workspace=? AND path=?').run(workspace,change.path);
             else db.query('INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(workspace,change.path,change.text);
@@ -437,6 +452,12 @@ export function createHostedStore(
         valid: () => !!api.guest(cookie),
       };
     },
+    /** What is in a trash longer than `TRASH_DAYS` goes on its own. */
+    expireTrash() {
+      const old = db.query("SELECT workspace, path FROM hosted_files WHERE path LIKE 'trash/%/item.json' AND json_extract(CASE WHEN json_valid(text) THEN text ELSE '{}' END, '$.deletedAt') < ?")
+        .all(new Date(now() - TRASH_DAYS * 86_400_000).toISOString()) as { workspace: string; path: string }[];
+      for (const { workspace, path } of old) db.query("DELETE FROM hosted_files WHERE workspace=? AND path LIKE ?").run(workspace, `${path.slice(0, -"item.json".length)}%`);
+    },
     leave(cookie: string) {
       const guest = api.guest(cookie);
       if (guest) auth.beta.presence(guest.workspace).leave(guest.member);
@@ -456,7 +477,7 @@ export function createHostedStore(
         );
       const storage = adapter(access.workspace),
         rule = guestWriteRule(path);
-      if (!rule)
+      if (!rule || (!access.owner && isTrashPath(path)))
         throw new HostedError(
           403,
           "This file cannot be changed through sharing.",

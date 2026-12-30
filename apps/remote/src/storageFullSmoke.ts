@@ -13,5 +13,17 @@ try {
   await assert.rejects(() => adapter.batch!([{ path: 'docs/more.md', text: big, expected: null }]), /of 25\.0 MB in use/);
   // A batch that only frees room is never refused.
   await adapter.batch!([{ path: 'docs/big-0.md', text: null, expected: big }]);
+  // Nearly full: a copy into the trash is never refused, so deleting always works, and the trash gives way to saves.
+  const files = async () => (await adapter.list()).filter(path => path.startsWith('trash/')).sort();
+  for (const [id, day] of [['old', 1], ['new', 2]] as const) {
+    await adapter.write(`trash/${id}/docs/a.md`, big);
+    await adapter.write(`trash/${id}/item.json`, JSON.stringify({ deletedAt: new Date(Date.now() - (3 - day) * 1000).toISOString() }));
+  }
+  assert.equal((await files()).length, 4);
+  await adapter.batch!([{ path: 'docs/more.md', text: 'x'.repeat(500_000), expected: null }]);
+  assert.ok(!(await files()).some(path => path.startsWith('trash/old/')), 'the oldest copy leaves first');
+  await adapter.write('trash/gone/item.json', JSON.stringify({ deletedAt: new Date(Date.now() - 31 * 86_400_000).toISOString() }));
+  remote.hosted.store.expireTrash();
+  assert.ok(!(await files()).some(path => path.startsWith('trash/gone/')), 'thirty days and it goes');
   console.log('Joinlet storage full smoke passed');
 } finally { remote.auth.close(); }

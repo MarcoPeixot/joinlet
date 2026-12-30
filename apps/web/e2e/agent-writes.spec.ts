@@ -109,3 +109,109 @@ test('the source tools are not offered where there is no code to reach', async (
   const call = await agent(page);
   expect((await call('get_sync_status')).text).toContain('not found');
 });
+
+/** The workspace as the owner's browser reads it. */
+async function files(page: Page) {
+  const session = await (await page.request.get(`${origin}/api/remote/session`)).json() as { repo: string; csrf: string };
+  const url = (extra = '') => `${origin}/api/remote/workspace?repo=${encodeURIComponent(session.repo)}${extra}`;
+  const list = async () => (await (await page.request.get(url())).json() as { files: string[] }).files;
+  const read = async (path: string) => (await (await page.request.get(url(`&path=${encodeURIComponent(path)}`))).json() as { text: string | null }).text;
+  return { ...session, url, list, read };
+}
+
+test('deleting a document someone is typing in loses nothing that was typed, 20 rounds', async ({ page }) => {
+  test.setTimeout(400_000);
+  await signUp(page);
+  const call = await agent(page);
+  const cloud = await files(page);
+  for (let round = 1; round <= 20; round++) {
+    await call('write_doc', { title: `Ata ${round}`, markdown: '# Ata\n\ninicio \n' });
+    await page.reload();
+    await row(page, `Ata ${round}`).click();
+    const editor = page.locator('.cm-content');
+    await expect(editor).toContainText('inicio');
+    await editor.getByText('inicio').click();
+    await page.keyboard.press('End');
+    await page.evaluate(() => {
+      const seen = window as unknown as { typed: string };
+      seen.typed = '';
+      new MutationObserver(() => {
+        const line = [...document.querySelectorAll('.cm-line')].find((item) => item.textContent?.startsWith('inicio'))?.textContent;
+        if (line && line.length > seen.typed.length) seen.typed = line;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    let deleted = false;
+    const typing = (async () => {
+      for (let i = 1; i < 400; i++) {
+        await page.keyboard.type(`w${i} `, { delay: 5 });
+        if (deleted && i % 5 === 0 && !await editor.filter({ hasText: 'inicio' }).count()) return;
+      }
+    })();
+    await page.waitForTimeout(150 + Math.random() * 2500);
+    const removed = await call('delete_item', { kind: 'doc', slug: `ata-${round}` });
+    deleted = true;
+    expect(removed.error, removed.text).toBe(false);
+    await typing;
+    await page.waitForTimeout(500);
+    const typed = (await page.evaluate(() => (window as unknown as { typed: string }).typed)).trimEnd();
+    const trashed = (await cloud.list()).filter((path) => path.startsWith('trash/') && path.endsWith(`docs/ata-${round}.md`));
+    const kept = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('joinlet:refused:')).map(([, value]) => value).join('\n'));
+    const inTrash = await cloud.read(trashed[0]!) ?? '';
+    expect(inTrash.includes(typed) || kept.includes(typed), `round ${round}: typed ${typed.slice(-60)} | trash ${inTrash.slice(-60)} | box ${kept.slice(-60)}`).toBe(true);
+    await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('joinlet:refused:')) localStorage.removeItem(key); });
+  }
+});
+
+test('the trash is the owner\'s: it shows at once, no guest reads it, and it can be emptied', async ({ page, browser }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Segredo', markdown: 'senha=SENTINELA123\n' });
+  await call('write_doc', { title: 'Outro', markdown: '# Outro\n' });
+  await page.reload();
+  await row(page, 'Outro').click();
+  // The deleted document is not the one open.
+  expect((await call('delete_item', { kind: 'doc', slug: 'segredo' })).error).toBe(false);
+  await expect(nav(page).getByRole('button', { name: 'Restaurar Segredo', exact: true })).toBeVisible({ timeout: 12_000 });
+  const owner = await files(page);
+  const copy = (await owner.list()).find((path) => path.startsWith('trash/') && path.endsWith('segredo.md'))!;
+  for (const role of ['view', 'comment', 'edit']) {
+    const made = await page.request.post(`${origin}/api/share/invites`, { headers: { 'x-strukt-csrf': owner.csrf, origin }, data: { repo: owner.repo, name: role, role, ttl: '1h' } });
+    const { invites } = await made.json() as { invites: { role: string; url: string }[] };
+    const context = await browser.newContext(), guest = await context.newPage();
+    await guest.goto(invites.find((invite) => invite.role === role)!.url);
+    await expect(nav(guest)).toBeVisible();
+    const seen = await files(guest);
+    expect((await seen.list()).filter((path) => path.startsWith('trash'))).toEqual([]);
+    expect(await seen.read(copy)).toBeNull();
+    const all = await (await guest.request.get(seen.url('&all=1'))).text();
+    expect(all).not.toContain('SENTINELA123');
+    expect(all).not.toContain('trash/');
+    const write = await guest.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': seen.csrf, origin }, data: { repo: owner.repo, path: copy, remove: true, expected: 'senha=SENTINELA123\n' } });
+    expect(write.status()).toBe(403);
+    await context.close();
+  }
+  await expect(page.getByText('Somem sozinhos depois de 30 dias.')).toBeVisible();
+  await nav(page).getByRole('button', { name: 'Esvaziar', exact: true }).click();
+  await page.getByRole('button', { name: 'Apagar de vez' }).click();
+  await expect(nav(page).getByRole('button', { name: /Restaurar/ })).toHaveCount(0);
+  await expect.poll(async () => (await owner.list()).filter((path) => path.startsWith('trash/'))).toEqual([]);
+});
+
+test('restoring does not stop someone typing in another document', async ({ page }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Velho', markdown: '# Velho\n' });
+  await call('write_doc', { title: 'Atual', markdown: '# Atual\n' });
+  await call('delete_item', { kind: 'doc', slug: 'velho' });
+  await page.reload();
+  await row(page, 'Atual').click();
+  const editor = page.locator('.cm-content');
+  await editor.getByText('Atual').click();
+  await page.keyboard.press('End');
+  await nav(page).getByRole('button', { name: 'Restaurar Velho', exact: true }).click();
+  await expect(row(page, 'Velho')).toBeVisible();
+  await editor.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' depois');
+  await expect.poll(async () => (await call('get_doc', { slug: 'atual' })).text, { timeout: 20_000 }).toContain('depois');
+});

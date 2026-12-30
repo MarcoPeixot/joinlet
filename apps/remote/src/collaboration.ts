@@ -70,6 +70,7 @@ export function createRemoteCollaboration(
     delayMs: 2500,
   });
   rooms = createCollaborationRooms(store, (error) => saveFailed(error, 'edit'));
+  hosted?.onSeal((workspace, item) => rooms.seal(collaborationRoomName(workspace, item)));
   const projectExternal = (workspace: string, path: string) => {
     const diagram=/^diagrams\/([A-Za-z0-9_-]+)\.(?:strukt|layout)\.json$/.exec(path);
     const doc=/^docs\/([A-Za-z0-9_-]+)\.md$/.exec(path);

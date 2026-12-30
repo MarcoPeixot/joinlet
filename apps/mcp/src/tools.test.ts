@@ -13,6 +13,9 @@ import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, tempDir, text
 
 afterEach(cleanupDirs);
 
+/** The revision a read hands out, which replacing or removing needs. */
+const revisionFrom = async (client: Client, name: string, args: Record<string, unknown>) => /revision: ([0-9a-f]{12})/.exec(textOf(await client.callTool({ name, arguments: args })))![1]!;
+
 describe('MCP tools', () => {
   it('writes to a workspace with a listed item and no file without answering an error, and a repeat adds nothing', async () => {
     const ws = await openTestWorkspace(), { client, close } = await connectClient(ws);
@@ -201,7 +204,7 @@ describe('MCP tools', () => {
     const { client, close } = await connectClient(ws);
     await writeFile(join(ws.archDir, 'docs', 'notas.md'), '# Alterado no editor\n');
     expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toContain('# Alterado no editor\n');
-    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Pelo agente\n' } });
+    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Pelo agente\n', revision: await revisionFrom(client, 'get_doc', { slug: 'notas' }) } });
     expect(isErrorOf(updated)).toBe(false);
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Pelo agente\n');
     await close();
@@ -262,7 +265,7 @@ describe('MCP tools', () => {
       expect(isErrorOf(rename)).toBe(false);
       let evidence = JSON.parse(await readFile(join(ws.archDir, 'evidence.json'), 'utf8'));
       expect(evidence.a['edge:Gateway→DB']).toEqual([{ path: 'relation.ts' }]);
-      const remove = await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'remove', id: 'DB' }], summary: 'Remove a dependência.' } });
+      const remove = await client.callTool({ name: 'apply_ops', arguments: { diagram: 'a', ops: [{ op: 'remove', id: 'DB' }], summary: 'Remove a dependência.', revision: await revisionFrom(client, 'get_diagram', { diagram: 'a' }) } });
       expect(isErrorOf(remove)).toBe(false);
       evidence = JSON.parse(await readFile(join(ws.archDir, 'evidence.json'), 'utf8'));
       expect(evidence.a).toEqual({ Gateway: [{ path: 'api.ts' }] });
@@ -322,7 +325,7 @@ describe('MCP tools', () => {
     expect(await readFile(join(ws.archDir, 'docs', 'decisoes.md'), 'utf8')).toBe('# Decisões\n\n- Kafka.\n');
 
     await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } });
-    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Notas v2\n' } });
+    const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Notas v2\n', revision: await revisionFrom(client, 'get_doc', { slug: 'notas' }) } });
     expect(textOf(updated)).toContain('Documento "notas" salvo');
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Notas v2\n');
 

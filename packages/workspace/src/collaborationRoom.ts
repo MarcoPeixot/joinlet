@@ -56,6 +56,8 @@ export interface CollaborationRoomStore {
   /** Schedules the room's projection; a room that is not open is left alone. */
   project(room: string, doc?: Y.Doc): void;
   release?(room: string): Promise<void>;
+  /** Writes the room's files now, without waiting for the debounce. */
+  flush?(room: string): Promise<void>;
   validate?(room: string, doc: Y.Doc): void;
   /** Writes the repairs the room's content needs into `doc` (one transaction, origin `COLLAB_REPAIR`) and returns
    * that update, or null when there is nothing to repair (no transaction at all). */
@@ -69,6 +71,8 @@ interface Room {
   peers: Map<CollaborationPeer, PresenceInfo & { at?: number }>;
   queue: Promise<void>;
   eviction?: ReturnType<typeof setTimeout>;
+  /** Its item is being deleted: updates are not taken (nor acknowledged, so their authors keep them). */
+  sealed?: boolean;
   /** A copy of `doc` where each update is tried first; kept in step with `doc`, rebuilt after a refused update. */
   candidate?: Y.Doc;
 }
@@ -133,6 +137,29 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       if (!room) return;
       for (const peer of room.peers.keys()) peer.send(collaborationPacket(COLLAB_GONE));
     },
+    /**
+     * Before the room's item is deleted: stops taking updates and writes everything accepted to the files. Call the
+     * returned function with whether it was deleted; what was not taken stays with whoever typed it.
+     */
+    async seal(name: string): Promise<(deleted: boolean) => Promise<void>> {
+      const room = await rooms.get(name)?.catch(() => null);
+      if (!room) return async () => {};
+      room.sealed = true;
+      try {
+        await room.queue.catch(() => {});
+        await store.flush?.(name);
+      } catch (error) {
+        room.sealed = false;
+        throw error;
+      }
+      return async (deleted) => {
+        try {
+          if (!deleted) { for (const peer of room.peers.keys()) peer.close(1013); return; }
+          for (const peer of room.peers.keys()) peer.send(collaborationPacket(COLLAB_GONE));
+          await store.flush?.(name); // the store learns the files are gone and stops writing them
+        } finally { room.sealed = false; }
+      };
+    },
     async error(name: string, error: unknown): Promise<void> {
       const room = await rooms.get(name)?.catch(() => null);
       if (!room) return;
@@ -166,7 +193,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
         catch { peer.close(1007); }
       } else if (packet[0] === COLLAB_UPDATE) {
         // Enforced here, not in the client: a viewer's local state never reaches the file, the store or the others.
-        if (peer.readOnly) return;
+        if (peer.readOnly || room.sealed) return;
         room.queue = room.queue.catch(() => {}).then(async () => {
           // Cloning the doc per update cost as much as validating it; the candidate is kept instead.
           if (!room.candidate) {

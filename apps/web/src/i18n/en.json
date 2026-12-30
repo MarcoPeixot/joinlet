@@ -3216,5 +3216,11 @@
   "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
   "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
   "Sem trocar a sua branch, commita": "Without switching your branch, commits",
-  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject.",
+  "Esvaziar": "Empty",
+  "Somem sozinhos depois de {0} dias.": "They are removed on their own after {0} days.",
+  "Esvaziar os excluídos pelo agente": "Empty what the agent deleted",
+  "O que está aqui é apagado de vez e não dá para restaurar.": "What is here is deleted for good and cannot be restored.",
+  "Apagar de vez": "Delete for good",
+  "Não foi possível esvaziar. Tente de novo.": "Could not empty it. Try again."
 }
