@@ -2,12 +2,12 @@ import { writeBatch } from './repository/transaction';
 import { refreshGeneratedContext } from './contextStorage';
 import * as Y from 'yjs';
 import { COLLAB_EXTERNAL, COLLAB_REPAIR, arrangeCollaborativeDiagram, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
-import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles } from './collaborationFiles';
+import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles, writtenByRoom } from './collaborationFiles';
 import type { CollaborationItem } from './collaborationFiles';
 import type { CollaborationRoomStore } from './collaborationRoom';
 import { CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
-import { MANIFEST_PATH, diagramPath, layoutPath, parseManifest } from './manifest';
+import { MANIFEST_PATH, diagramPath, docPath, layoutPath, parseManifest } from './manifest';
 import { deserializeDiagram, serializeDiagram } from './diagram';
 import type { StorageAdapter } from './storage';
 import { TRASH_DIR, listTrash } from './trash';
@@ -165,12 +165,18 @@ export function createCollaborationStore(options: {
   const merge = async (name: string, entry: Entry, item: ReturnType<typeof parts>['item'], disk: Record<string, string | null>) => {
     const source = new Y.Doc();
     try {
-      Y.applyUpdate(source, entry.base ?? Y.encodeStateAsUpdate(entry.doc));
+      // A diagram merges from the doc as it was at the baseline; a text is merged by `importCollaborationFiles` itself,
+      // from the doc as it is (an older copy would type again what a half-recorded save had already written).
+      Y.applyUpdate(source, (item.kind === 'diagram' && entry.base) || Y.encodeStateAsUpdate(entry.doc));
       const before = Y.encodeStateVector(source);
-      importCollaborationFiles(source, item, entry.baseline, disk);
+      importCollaborationFiles(source, item, entry.baseline, disk, entry.attempted && entry.attempted.files !== entry.baseline ? 'behind' : 'live');
       const delta = Y.encodeStateAsUpdate(source, before);
-      Y.applyUpdate(entry.doc, delta, COLLAB_EXTERNAL);
+      // Stored, then applied, then the baseline moves: a later failure must not merge the same outside write again.
       await persist(name, delta);
+      Y.applyUpdate(entry.doc, delta, COLLAB_EXTERNAL);
+      entry.baseline = disk;
+      entry.base = item.kind === 'diagram' ? Y.encodeStateAsUpdate(source) : undefined;
+      await options.persistence.baseline(name, disk);
     } finally { source.destroy(); }
     if (item.kind !== 'diagram') return;
     const { update, repairs } = repairCollaborativeDiagram(entry.doc, COLLAB_EXTERNAL);
@@ -300,7 +306,9 @@ export function createCollaborationStore(options: {
       } else if (JSON.stringify(disk) !== JSON.stringify(baseline)) {
         if (JSON.stringify(disk) !== JSON.stringify(projectedCollaborationFiles(doc, item, report(name)))) {
           const vector = Y.encodeStateVector(doc);
-          importCollaborationFiles(doc, item, baseline, disk);
+          const path = docPath(item.slug);
+          // A file the room wrote and did not record changes nothing: the database is ahead of it.
+          if (!(item.kind === 'doc' && writtenByRoom(saved!.updates, baseline[path] ?? '', disk[path] ?? ''))) importCollaborationFiles(doc, item, baseline, disk, 'reopened');
           const delta = Y.encodeStateAsUpdate(doc, vector);
           await options.persistence.append(name, delta);
         }
