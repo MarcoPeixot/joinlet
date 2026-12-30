@@ -54,33 +54,44 @@ const ownerOf = { diagrams: /^(?:diagrams\/(.+?)\.(?:strukt|layout|flows|perspec
 
 /**
  * What can be copied: a file above the limit leaves its item behind (never half of one), an old version or a
- * comment file leaves alone; then old versions and the largest items until the rest fits.
+ * comment file leaves alone; then old versions, oldest first, and the largest items until the rest fits.
+ * Versions left behind are only counted: there can be hundreds.
  */
-export function fitDraft(files: Record<string, string>): { files: Record<string, string>; large: string[]; full: string[] } {
+export function fitDraft(files: Record<string, string>): { files: Record<string, string>; large: string[]; full: string[]; versions: number } {
   const kept = { ...files }, large: string[] = [], full: string[] = [];
+  let versions = 0;
   const manifest = manifestOf(files);
-  const size = (path: string) => new TextEncoder().encode(kept[path]).length;
+  const encoder = new TextEncoder(), sizes = new Map(Object.keys(files).map((path) => [path, encoder.encode(files[path]).length]));
+  const size = (path: string) => sizes.get(path)!;
+  let total = [...sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
+  const remove = (path: string) => { delete kept[path]; total -= size(path); };
   const drop = (path: string, into: string[]) => {
     const list = LISTS.find((kind) => !/^(versions|comments)\//.test(path) && ownerOf[kind].test(path));
     const slug = list && ownerOf[list].exec(path)!.slice(1).find(Boolean);
     const item = list && manifest[list]?.find((entry) => entry.slug === slug);
-    if (!list || !item) { delete kept[path]; into.push(path); return; }
-    for (const other of Object.keys(kept)) if (ownerOf[list].exec(other)?.slice(1).find(Boolean) === slug) delete kept[other];
+    if (!list || !item) {
+      remove(path);
+      if (path.startsWith('versions/')) versions++; else into.push(path);
+      return;
+    }
+    for (const other of Object.keys(kept)) if (ownerOf[list].exec(other)?.slice(1).find(Boolean) === slug) remove(other);
     manifest[list] = manifest[list]!.filter((entry) => entry !== item);
-    kept[MANIFEST_PATH] = JSON.stringify(manifest, null, 2) + '\n';
+    const text = JSON.stringify(manifest, null, 2) + '\n', bytes = encoder.encode(text).length;
+    total += bytes - size(MANIFEST_PATH);
+    sizes.set(MANIFEST_PATH, bytes);
+    kept[MANIFEST_PATH] = text;
     into.push(item.title);
   };
   for (const path of Object.keys(files)) if (path !== MANIFEST_PATH && kept[path] !== undefined && size(path) > FILE_LIMIT) drop(path, large);
-  let total = Object.keys(kept).reduce((sum, path) => sum + size(path), 0);
-  const oldVersions = Object.keys(kept).filter((path) => path.startsWith('versions/') && !path.endsWith('/index.json')).sort();
+  // The file name starts with the time it was saved, whichever diagram it is of.
+  const name = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+  const oldVersions = Object.keys(kept).filter((path) => path.startsWith('versions/') && !path.endsWith('/index.json')).sort((a, b) => name(a).localeCompare(name(b)));
   const bySize = Object.keys(kept).filter((path) => /^(diagrams|docs|sketches)\//.test(path)).sort((a, b) => size(b) - size(a));
   for (const path of [...oldVersions, ...bySize]) {
     if (total <= TOTAL_LIMIT) break;
-    if (kept[path] === undefined) continue;
-    drop(path, full);
-    total = Object.keys(kept).reduce((sum, other) => sum + size(other), 0);
+    if (kept[path] !== undefined) drop(path, full);
   }
-  return { files: kept, large, full };
+  return { files: kept, large, full, versions };
 }
 
 /** Same content, same id: the server creates one copy however many times it is sent. */

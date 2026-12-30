@@ -131,6 +131,69 @@ test.describe('a browser in Portuguese', () => {
     await expect(nav(page).getByRole('button', { name: 'Enorme', exact: true })).toHaveCount(0);
   });
 
+  test('with two pieces of work in the browser, both are shown and either can be brought', async ({ page }) => {
+    await page.goto(origin + '/app/');
+    await newItem(page, 'documento', 'Do primeiro');
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.waitForTimeout(1000);
+    // Today the plan allows one workspace per browser; a second one is what older data can still hold.
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((done) => { const open = indexedDB.open('strukt'); open.onsuccess = () => done(open.result); });
+      const tx = db.transaction(['files', 'meta'], 'readwrite'), files = tx.objectStore('files'), meta = tx.objectStore('meta');
+      const all = <T,>(request: IDBRequest<T>) => new Promise<T>((done) => { request.onsuccess = () => done(request.result); });
+      const keys = await all(files.getAllKeys());
+      const texts = await Promise.all(keys.map((key) => all(files.get(key) as IDBRequest<string>)));
+      keys.forEach((key, i) => files.put(texts[i]!.replaceAll('Do primeiro', 'Do segundo').replaceAll('Meu workspace', 'Segundo trabalho'), ['segundo', key as string]));
+      const catalog = await all(meta.get('catalog'));
+      catalog.entries.push({ id: 'segundo', name: 'Segundo trabalho', location: { kind: 'browser', namespace: 'segundo' }, createdAt: 1, lastOpenedAt: 1 });
+      meta.put(catalog, 'catalog');
+      await new Promise((done) => { tx.oncomplete = done; });
+      db.close();
+    });
+    await page.getByRole('button', { name: 'Entrar na conta' }).click();
+    await signUp(page);
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await expect(offer).toContainText('Há 2 trabalhos neste navegador');
+    await offer.getByRole('radio', { name: /Segundo trabalho/ }).check();
+    await expect(offer.getByRole('listitem').filter({ hasText: 'Do segundo' })).toBeVisible();
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
+    await expect(nav(page).getByRole('button', { name: 'Do segundo', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: 'Do primeiro', exact: true })).toHaveCount(0);
+  });
+
+  test('what stays behind is said by name, even if made in another tab after the card opened', async ({ page, context }) => {
+    await page.goto(origin + '/app/');
+    await newItem(page, 'documento', 'Cabe');
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Entrar na conta' }).click();
+    await signUp(page);
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await expect(offer).toContainText('Cabe');
+    const other = await context.newPage();
+    await other.goto(origin + '/app/?account=local');
+    await newItem(other, 'documento', 'Tarde demais');
+    await other.locator('.cm-content:visible').last().click();
+    await other.keyboard.insertText('x'.repeat(1_100_000));
+    await expect(other.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await other.waitForTimeout(1500);
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
+    await expect(offer).toContainText('por ter mais de 1 MB: Tarde demais');
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
+    await expect(nav(page).getByRole('button', { name: 'Cabe', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: 'Tarde demais', exact: true })).toHaveCount(0);
+  });
+
+  test('the untouched example of a visit in English is not offered', async ({ page }) => {
+    await page.goto(origin + '/app/?lang=en');
+    await expect(page.locator('.react-flow__node').first()).toBeVisible();
+    await page.waitForTimeout(1500);
+    await page.goto(origin + '/app/?account=login');
+    await signUp(page);
+    await expect(nav(page)).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' })).toHaveCount(0);
+  });
+
   test('a link sets the language for the visit; the chosen one is kept', async ({ page }) => {
     await page.goto(origin + '/app/?lang=en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
