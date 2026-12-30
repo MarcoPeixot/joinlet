@@ -1,7 +1,7 @@
 import { printManifest } from '@strukt/workspace';
 import type { Manifest } from '@strukt/workspace';
 import { describe, expect, it } from 'vitest';
-import { mergeBoardTexts, mergeManifests, mergeManifestTexts, mergeJsonTexts } from './manifestMerge';
+import { mergeBoardTexts, mergeManifests, mergeManifestTexts, mergeJsonTexts, mergeSketchTexts } from './manifestMerge';
 
 const manifest = (diagrams: Manifest['diagrams'], extra: Partial<Manifest> = {}): Manifest =>
   ({ version: 1, name: 'Loja', diagrams, docs: [], sketches: [], ...extra });
@@ -108,5 +108,25 @@ describe('mergeBoardTexts', () => {
   it('keeps what was rewritten over a removal, and takes mine when both changed one value', () => {
     expect(merged(at(1, { text: 't' }), none, at(1, { text: 'new' }))).toEqual(at(1, { text: 'new' }));
     expect(merged(at(1, { color: 'a' }), at(2, { color: 'b' }), at(3, { color: 'c' }))).toEqual(at(2, { color: 'b' }));
+  });
+});
+
+describe('mergeSketchTexts', () => {
+  const scene = (...elements: [string, number, number, boolean?][]) => JSON.stringify({ type: 'excalidraw', elements: elements.map(([id, version, x, isDeleted]) => ({ id, version, x, isDeleted: !!isDeleted })) });
+  const merged = (base: string, mine: string, theirs: string) => (JSON.parse(mergeSketchTexts(base, mine, theirs)!) as { elements: { id: string; x: number }[] }).elements.map((e) => [e.id, e.x]);
+  it('gives an element both changed to the higher version, mine on a tie', () => {
+    expect(merged(scene(['a', 1, 0]), scene(['a', 2, 1], ['m', 1, 5]), scene(['a', 3, 2], ['t', 1, 6]))).toEqual([['a', 2], ['t', 6], ['m', 5]]);
+    expect(merged(scene(['a', 1, 0]), scene(['a', 2, 1]), scene(['a', 2, 2]))).toEqual([['a', 1]]);
+  });
+  it('keeps what one side changed over the other deleting it, and lets an untouched one go', () => {
+    expect(merged(scene(['a', 1, 0]), scene(), scene(['a', 2, 2]))).toEqual([['a', 2]]);
+    expect(merged(scene(['a', 1, 0]), scene(['a', 2, 1]), scene(['a', 9, 0, true]))).toEqual([['a', 1]]);
+    expect(merged(scene(['a', 1, 0], ['b', 1, 0]), scene(['b', 1, 0]), scene(['a', 1, 0], ['b', 2, 3]))).toEqual([['b', 3]]);
+  });
+  it('keeps the file of an image one side deleted and the other moved, and drops the ones no element uses', () => {
+    const image = (version: number) => ({ id: 'i', version, fileId: 'f' });
+    const withFiles = (elements: object[], ...ids: string[]) => JSON.stringify({ elements, files: Object.fromEntries(ids.map((id) => [id, { id }])) });
+    const out = JSON.parse(mergeSketchTexts(withFiles([image(1)], 'f', 'old'), withFiles([]), withFiles([image(2)], 'f', 'old'))!) as { files: object };
+    expect(out.files).toEqual({ f: { id: 'f' } });
   });
 });
