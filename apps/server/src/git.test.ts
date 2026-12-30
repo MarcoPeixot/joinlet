@@ -9,6 +9,7 @@ import { createProcessRunner } from '@strukt/git';
 import type { CommandRunner } from '@strukt/git';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gitBranches, gitChanges, gitDiagramAtRef, gitDiff, gitHealth, gitPrStatus, gitPublish, gitStatus, initializeRepoWorkspace, updateGitWorktree, withGithubToken } from './git';
+import { publishRepo } from '@strukt/git/testing';
 import type { FakeCall } from '@strukt/git/testing';
 
 const dirs: string[] = [];
@@ -108,7 +109,7 @@ const statusRunner = () =>
       { when: (cmd, args) => cmd === 'git' && args[0] === 'branch', result: ok('feat/arch\n') },
       { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
       { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('x/y\nmain\n') },
-      { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n?? .arch/docs/novo.md\n') },
+      { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0?? .arch/docs/novo.md\0') },
     ],
   });
 
@@ -142,16 +143,15 @@ describe('gitChanges (light badge poll)', () => {
   const changesRunner = (calls: FakeCall[]) =>
     fakeRunner({
       calls,
-      responses: [{ when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') }],
+      responses: [{ when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0') }],
     });
 
-  it('runs exactly one git command: status --porcelain', async () => {
+  it('only reads the local repository: git, never gh', async () => {
     const dir = await tempRepo(nodeJson('API'));
     const calls: FakeCall[] = [];
     const result = await gitChanges(changesRunner(calls), dir);
     expect(result).toEqual({ ok: true, changes: [{ status: 'M', path: '.arch/diagrams/a.strukt.json' }] });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ cmd: 'git' });
+    expect(calls.every((call) => call.cmd === 'git' && !['fetch', 'ls-remote', 'push'].includes(call.args[0]!))).toBe(true);
     expect(calls[0]!.args.slice(0, 2)).toEqual(['status', '--porcelain']);
   });
 
@@ -160,11 +160,12 @@ describe('gitChanges (light badge poll)', () => {
     const calls: FakeCall[] = [];
     const runner = changesRunner(calls);
     await gitChanges(runner, dir);
+    const once = calls.length;
     await gitChanges(runner, dir);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(once * 2);
     await rm(join(dir, '.arch', 'strukt.json'));
     expect(await gitChanges(runner, dir)).toEqual({ ok: false, error: 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).' });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(once * 2);
     expect(await gitChanges(runner, 'relativo')).toEqual({ ok: false, error: 'Informe o caminho absoluto da pasta do repositório.' });
   });
 });
@@ -234,7 +235,7 @@ describe('gitDiff', () => {
         { when: (cmd, args) => cmd === 'git' && args[0] === 'branch', result: ok('main\n') },
         { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
         { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('x/y\nmain\n') },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') },
+        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0') },
       ],
     });
     const result = await gitDiff(runner, dir);
@@ -274,22 +275,58 @@ describe('gitHealth', () => {
   });
 });
 
-describe('gitPublish and gitPrStatus', () => {
-  it('publishes from the resolved repository root', async () => {
-    const dir = await tempRepo(nodeJson('API', 'Cache'));
-    const runner = fakeRunner({
-      files: { main: { 'strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n' } },
-      responses: [
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'rev-parse' && args.includes('--is-inside-work-tree'), result: ok('true\n') },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'rev-parse', result: { code: 128, stdout: '', stderr: 'not found' } },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('main\n') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'pr', result: ok('https://github.com/x/y/pull/3\n') },
-        { when: () => true, result: ok() },
-      ],
-    });
-    expect(await gitPublish(runner, { dir, title: 'Cache', body: 'x' })).toEqual({ ok: true, url: 'https://github.com/x/y/pull/3', branch: expect.stringContaining('strukt/cache-') });
+describe('gitPublish and gitPrStatus', { timeout: 30_000 }, () => {
+  it('publishes from the resolved repository root, and remembers the PR for the panel', async () => {
+    const repo = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n' });
+    dirs.push(repo.home);
+    repo.write('.arch/docs/nota.md', '# Nota\n');
+    expect(await gitPublish(repo.runner, { dir: join(repo.dir, '.arch'), title: 'Cache', body: 'x' })).toEqual({ ok: true, url: 'https://github.com/x/y/pull/1', branch: expect.stringContaining('strukt/cache-'), conflict: false });
+    expect(await gitStatus(repo.runner, repo.dir, { cache: new Map() })).toMatchObject({ changes: [], pr: { url: 'https://github.com/x/y/pull/1', conflict: false }, publishing: false, repo: { branch: 'main' } });
+  });
+
+  it('pulls after the published PR is merged, although the sent files are still uncommitted', async () => {
+    const repo = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n' });
+    dirs.push(repo.home);
+    repo.write('.arch/docs/nota.md', '# Nota\n');
+    repo.write('.arch/strukt.json', '{"version":1,"name":"Loja nova","diagrams":[],"docs":[],"sketches":[]}\n');
+    const done = await gitPublish(repo.runner, { dir: repo.dir, title: 'Nota' });
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.ok ? done.branch : 'missing');
+    repo.write('local.txt', 'mine');
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toMatchObject({ ok: false, error: expect.stringContaining('mudanças locais') });
+    await rm(join(repo.dir, 'local.txt'));
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
+    expect(repo.git('status', '--porcelain')).toBe('');
+    expect(repo.git('log', '-1', '--format=%s')).toBe('docs(arch): Nota');
+  });
+
+  const merged = async () => {
+    const repo = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n', '.arch/docs/apagar.md': '# A\n', '.arch/docs/antigo.md': '# B\n' });
+    dirs.push(repo.home);
+    const publishAndMerge = async () => {
+      const done = await gitPublish(repo.runner, { dir: repo.dir, title: 'Nota' });
+      repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.ok ? done.branch : 'missing');
+    };
+    return { repo, publishAndMerge };
+  };
+
+  it('pulls after a merged deletion and rename', async () => {
+    const { repo, publishAndMerge } = await merged();
+    await rm(join(repo.dir, '.arch/docs/apagar.md'));
+    repo.git('mv', '.arch/docs/antigo.md', '.arch/docs/novo.md');
+    await publishAndMerge();
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
+    expect(repo.git('status', '--porcelain')).toBe('');
+    expect(repo.git('ls-files', '.arch/docs')).toBe('.arch/docs/novo.md');
+  });
+
+  it('never drops something staged that differs from what is coming', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'preparado\n');
+    repo.git('add', '.arch/docs/apagar.md');
+    repo.write('.arch/docs/apagar.md', 'publicado\n');
+    await publishAndMerge();
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toMatchObject({ ok: false, error: expect.stringContaining('mudanças locais') });
+    expect(repo.git('show', ':.arch/docs/apagar.md')).toBe('preparado');
   });
 
   it('reports the PR status', async () => {
