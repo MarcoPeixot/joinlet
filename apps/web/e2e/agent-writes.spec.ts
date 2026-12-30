@@ -358,6 +358,30 @@ test('a guest who creates an item under a deleted name leaves its comments alone
   await context.close();
 });
 
+test('a guest asks the chat for an item under a deleted name and gets another file', async ({ page, browser }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Ata', markdown: '# Ata\n\nantiga\n' });
+  expect((await call('delete_item', { kind: 'doc', slug: 'ata' })).error).toBe(false);
+  const owner = await files(page);
+  const made = await page.request.post(`${origin}/api/share/invites`, { headers: { 'x-strukt-csrf': owner.csrf, origin }, data: { repo: owner.repo, name: 'edit', role: 'edit', ttl: '1h' } });
+  const { invites } = await made.json() as { invites: { role: string; url: string }[] };
+  const context = await browser.newContext(), guest = await context.newPage();
+  const edit = { kind: 'create_workspace_items', summary: 'Documento criado.', items: [{ kind: 'doc', title: 'Ata', markdown: '# Ata\n\nnova\n' }] };
+  await guest.route('**/api/ai/chat', (route) => route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ edit })}\n${JSON.stringify({ done: true })}\n` }));
+  await guest.goto(invites.find((invite) => invite.role === 'edit')!.url);
+  await expect(nav(guest)).toBeVisible();
+  await guest.goto(`${origin}/app/?lang=pt-BR`);
+  await guest.getByRole('button', { name: 'Chat com a IA', exact: true }).click();
+  const chat = guest.getByRole('complementary', { name: 'Chat com a IA', exact: true });
+  await chat.getByRole('textbox', { name: 'Mensagem para a IA' }).fill('crie o doc Ata');
+  await chat.getByRole('button', { name: 'Enviar', exact: true }).click();
+  await expect(chat.getByText(edit.summary, { exact: true })).toBeVisible();
+  await expect.poll(owner.list).toContain('docs/ata-2.md');
+  expect(await owner.list()).not.toContain('docs/ata.md');
+  await context.close();
+});
+
 test('an agent can delete a sketch', async ({ page }) => {
   await signUp(page);
   const call = await agent(page);
