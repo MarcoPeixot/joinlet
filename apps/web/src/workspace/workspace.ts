@@ -683,8 +683,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // gets another file, and in a shared workspace the file is claimed on the host before anything is scheduled.
       const owner = session;
       const taken = new Set(data().manifest[ITEM_LIST[kind]].map((item) => item.slug));
-      // A name in the agent's trash stays reserved, so bringing that item back finds its history.
-      if (owner) for (const entry of await listTrash(owner.adapter).catch(() => [])) if (entry.kind === kind) taken.add(entry.slug);
+      // A name in the agent's trash stays reserved, so bringing that item back finds its history. A host that takes
+      // the creation in one write refuses it itself: asking first would lose an item whose tab closes right away.
+      if (owner && !(isCollaborativeSource(owner.adapter.label) && owner.adapter.batch)) for (const entry of await listTrash(owner.adapter).catch(() => [])) if (entry.kind === kind) taken.add(entry.slug);
       let slug = uniqueSlug(name, taken);
       let claimed: Record<string, string> = {};
       let inOneWrite = false;
