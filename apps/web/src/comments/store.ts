@@ -30,6 +30,8 @@ export interface CommentsState {
   tool: boolean;
   /** The other items' comments (mentions of you, open ones), refreshed now and then. */
   summary: Record<string, ItemSummary>;
+  /** By box: the text it sent without an answer, since found in the file. */
+  arrived: Record<string, string>;
   /** When this person last looked at the open item's comments. */
   seenAt: number;
 }
@@ -68,21 +70,14 @@ export const POLL_MS = 3000;
 export const SCAN_MS = 15_000;
 const SCAN_FILES = 40;
 
-const initial = (): CommentsState => ({ target: null, file: emptyComments(), loaded: false, broken: null, warnings: [], error: null, active: null, draft: null, filter: 'open', tool: false, summary: {}, seenAt: 0 });
+const initial = (): CommentsState => ({ target: null, file: emptyComments(), loaded: false, broken: null, warnings: [], error: null, active: null, draft: null, filter: 'open', tool: false, summary: {}, arrived: {}, seenAt: 0 });
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The operations that write something new, each from a box of its own. */
 type Posting = Extract<CommentOp, { op: 'thread' | 'reply' }>;
 const isPosting = (op: CommentOp): op is Posting => op.op === 'thread' || op.op === 'reply';
 const written = (op: Posting): CommentMessage => (op.op === 'thread' ? op.thread.messages[0]! : op.message);
-const boxOf = (op: Posting): string => (op.op === 'thread' ? `thread:${JSON.stringify(op.thread.anchor)}` : `reply:${op.thread}`);
-/** `before`, saying what `now` says: the same ids and dates, so it is the same comment. */
-const reworded = (before: Posting, now: Posting): Posting => {
-  const { mentions: _old, ...rest } = written(before);
-  const { text, mentions } = written(now);
-  const message = { ...rest, text, ...(mentions ? { mentions } : {}) };
-  return before.op === 'thread' ? { op: 'thread', thread: { ...before.thread, messages: [message] } } : { ...before, message };
-};
+const placeOf = (op: Posting): string => (op.op === 'thread' ? `thread:${JSON.stringify(op.thread.anchor)}` : `reply:${op.thread}`);
 /** `op` found nothing to change only because what it changes is still waiting to be sent. */
 const waits = (op: CommentOp, file: CommentsFile, kept: readonly CommentOp[]): boolean => {
   if (op.op === 'thread') return false;
@@ -91,6 +86,9 @@ const waits = (op: CommentOp, file: CommentsFile, kept: readonly CommentOp[]): b
   if (op.op !== 'edit' && op.op !== 'remove') return false;
   return !thread.messages.some((entry) => entry.id === op.message) && kept.some((other) => other.op === 'reply' && other.message.id === op.message);
 };
+/** Someone else wrote in the conversation after this removal of it was asked for. */
+const answered = (op: Extract<CommentOp, { op: 'delete' }>, file: CommentsFile, me: string): boolean =>
+  !!file.threads.find((thread) => thread.id === op.thread)?.messages.some((entry) => entry.deleted === undefined && entry.owner !== me && !op.seen?.includes(entry.id));
 const tryApply = (file: CommentsFile, op: CommentOp): CommentsFile => { try { return applyCommentOp(file, op); } catch { return file; } };
 
 /**
@@ -110,8 +108,8 @@ export function createCommentsStore(deps: CommentsDeps) {
   let epoch = 0;
   let stops: Array<() => void> = [];
   let jobs: Array<{ ops: CommentOp[]; slot: string | null; done(ok: boolean): void; epoch: number }> = [];
-  /** What each open box sent and did not get saved: sent again from it, it is still that comment. */
-  const unsaved = new Map<string, Posting>();
+  /** By box: what it last sent and did not get saved. Emptying the box gives that up. */
+  const unsaved = new Map<string, CommentOp>();
   /** The open item's kept changes are still to be sent again (once its file has been read). */
   let resend = false;
   let draining = false;
@@ -131,11 +129,26 @@ export function createCommentsStore(deps: CommentsDeps) {
     set({ broken: parsed.broken ? parsed.warnings[0]! : null, warnings: parsed.broken ? [] : parsed.warnings, loaded: true });
     show();
     const { target } = get();
+    // What a box sent without an answer is in the file after all: the box is told, and nothing is left to resend.
+    for (const [box, op] of unsaved) {
+      if (!target || !isPosting(op)) continue;
+      const { id, text: words } = written(op);
+      if (!base.threads.some((thread) => thread.messages.some((entry) => entry.id === id))) continue;
+      unsaved.delete(box);
+      const slot = deps.outbox?.slot(target);
+      if (slot) deps.outbox!.remove(slot, [op]);
+      set({ arrived: { ...get().arrived, [box]: words } });
+    }
     if (!resend || !target || parsed.broken || !deps.who().canWrite) return;
     resend = false;
     const slot = deps.outbox?.slot(target);
     // One at a time: a change that no longer fits (its conversation is gone) does not hold the others back.
-    for (const op of slot ? deps.outbox!.list(slot) : []) void submit([op]);
+    for (const op of slot ? deps.outbox!.list(slot) : []) {
+      if (op.op === 'delete' && answered(op, base, deps.who().owner)) {
+        deps.outbox!.remove(slot!, [op]);
+        deps.notify(uiText("Alguém respondeu depois que você pediu para excluir a conversa: ela não foi excluída."));
+      } else void submit([op]);
+    }
   };
 
   async function poll(): Promise<void> {
@@ -248,30 +261,21 @@ export function createCommentsStore(deps: CommentsDeps) {
   }
 
   /**
-   * Sends a new conversation or reply. When the same box (or a kept copy with the same words) already sent it without
-   * getting it saved, it goes under the same ids: it may have reached the file after all, and is never written twice.
+   * Sends a new conversation or reply. The same words for the same place, after no answer, go under the same ids: they
+   * may be in the file already, and are never written twice. Other words are another comment, which takes the place of
+   * the kept copy and never edits what may have been published.
    */
-  async function post(made: Posting): Promise<{ ok: boolean; op: Posting }> {
+  async function post(made: Posting, box = placeOf(made)): Promise<{ ok: boolean; op: Posting }> {
     const { target } = get();
     const slot = target ? deps.outbox?.slot(target) : null;
-    const kept = slot ? deps.outbox!.list(slot) : [];
-    const box = boxOf(made);
-    const before = kept.filter(isPosting).find((op) => boxOf(op) === box && written(op).text === written(made).text) ?? unsaved.get(box);
-    let op = made;
-    let ops: CommentOp[] = [made];
-    let replaces: CommentOp[] = [];
-    if (before) {
-      const { id } = written(before);
-      const edits = kept.filter((other) => other.op === 'edit' && other.message === id);
-      const changed = written(before).text !== written(made).text;
-      op = changed ? reworded(before, made) : before;
-      ops = [op];
-      replaces = [before, ...edits];
-      // The first words may be in the file already: an edit puts the new ones over them.
-      if (changed || edits.length) ops.push({ op: 'edit', thread: op.op === 'thread' ? op.thread.id : op.thread, message: id, text: written(made).text, mentions: written(made).mentions ?? [], at: deps.now() });
-    }
+    const place = placeOf(made);
+    const same = (op: CommentOp): op is Posting => isPosting(op) && placeOf(op) === place && written(op).text === written(made).text;
+    const last = unsaved.get(box);
+    const before = (slot ? deps.outbox!.list(slot) : []).find(same) ?? (last && same(last) ? last : undefined);
+    const op = before ?? made;
     const sent = epoch;
-    const ok = await submit(ops, replaces);
+    if (get().arrived[box] !== undefined) set({ arrived: Object.fromEntries(Object.entries(get().arrived).filter(([key]) => key !== box)) });
+    const ok = await submit([op], !before && last && isPosting(last) && placeOf(last) === place ? [last] : []);
     if (ok) unsaved.delete(box);
     else if (sent === epoch) unsaved.set(box, op);
     return { ok, op };
@@ -315,13 +319,19 @@ export function createCommentsStore(deps: CommentsDeps) {
     detach: () => attach(null),
 
     setFilter: (filter: CommentsState['filter']) => set({ filter }),
-    open: (id: string | null) => {
-      if (id !== get().active) unsaved.clear();
-      set({ active: id, draft: id ? null : get().draft });
-    },
-    startDraft: (anchor: CommentAnchor) => { unsaved.clear(); set({ draft: { anchor }, active: null, tool: false }); },
+    open: (id: string | null) => set({ active: id, draft: id ? null : get().draft }),
+    startDraft: (anchor: CommentAnchor) => set({ draft: { anchor }, active: null, tool: false }),
     setTool: (tool: boolean) => set({ tool, draft: tool ? null : get().draft }),
-    cancelDraft: () => { unsaved.clear(); set({ draft: null }); },
+    cancelDraft: () => set({ draft: null }),
+    /** The person emptied a box: what it could not send is not sent later either. */
+    discard(box: string): void {
+      const op = unsaved.get(box);
+      const { target } = get();
+      if (!op || !target) return;
+      unsaved.delete(box);
+      const slot = deps.outbox?.slot(target);
+      if (slot) deps.outbox!.remove(slot, [op]);
+    },
     /** The person looked at the comments: what mentions them is no longer new. */
     markSeen(): void {
       const { target } = get();
@@ -331,23 +341,29 @@ export function createCommentsStore(deps: CommentsDeps) {
       set({ seenAt: at });
     },
 
-    async createThread(anchor: CommentAnchor, text: string): Promise<boolean> {
+    async createThread(anchor: CommentAnchor, text: string, box?: string): Promise<boolean> {
       const id = deps.newId();
-      const { ok, op } = await post({ op: 'thread', thread: newThread({ id, anchor, message: message(text) }) });
+      const { ok, op } = await post({ op: 'thread', thread: newThread({ id, anchor, message: message(text) }) }, box);
       if (ok && op.op === 'thread') set({ draft: null, active: op.thread.id });
       return ok;
     },
-    reply(threadId: string, text: string): Promise<boolean> {
+    reply(threadId: string, text: string, box?: string): Promise<boolean> {
       const thread = threadOf(threadId);
       if (!thread || thread.deleted !== undefined) return refuse(uiText("Esta conversa não existe mais."));
-      return post({ op: 'reply', thread: threadId, message: message(text) }).then((sent) => sent.ok);
+      return post({ op: 'reply', thread: threadId, message: message(text) }, box).then((sent) => sent.ok);
     },
-    edit(threadId: string, messageId: string, text: string): Promise<boolean> {
+    async edit(threadId: string, messageId: string, text: string, box = `edit:${messageId}`): Promise<boolean> {
       const thread = threadOf(threadId);
       const entry = thread && messageOf(thread, messageId);
       if (!thread || !mayChange(entry)) return refuse(uiText("Só dá para editar os próprios comentários."));
       const { text: clean, mentions } = textOps(text);
-      return submit([{ op: 'edit', thread: threadId, message: messageId, text: clean, mentions, at: Math.max(deps.now(), (entry!.edited ?? 0) + 1) }]);
+      const op: CommentOp = { op: 'edit', thread: threadId, message: messageId, text: clean, mentions, at: Math.max(deps.now(), (entry!.edited ?? 0) + 1) };
+      const last = unsaved.get(box);
+      const sent = epoch;
+      const ok = await submit([op], last ? [last] : []);
+      if (ok) unsaved.delete(box);
+      else if (sent === epoch) unsaved.set(box, op);
+      return ok;
     },
     remove(threadId: string, messageId: string): Promise<boolean> {
       const thread = threadOf(threadId);
@@ -362,7 +378,7 @@ export function createCommentsStore(deps: CommentsDeps) {
     deleteThread(threadId: string): Promise<boolean> {
       const thread = threadOf(threadId);
       if (!thread || (thread.by !== deps.who().owner && !deps.who().moderator)) return refuse(uiText("Só quem começou a conversa pode excluí-la."));
-      return submit([{ op: 'delete', thread: threadId, at: deps.now() }]);
+      return submit([{ op: 'delete', thread: threadId, at: deps.now(), seen: thread.messages.map((entry) => entry.id) }]);
     },
   };
 }

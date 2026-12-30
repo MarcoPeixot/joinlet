@@ -141,18 +141,58 @@ test('what was not saved is only sent as whoever wrote it', async ({ browser }) 
   await expect.poll(async () => (await texts(watcher)).sort()).toEqual(['Texto da dona', 'Texto de quem entrou']);
 });
 
-test('sending again from the box after an answer that got lost does not duplicate, even reworded', async ({ browser }) => {
+test('after an answer that got lost, the box empties once the comment shows up, and the next one is another comment', async ({ browser }) => {
   const owner = await asOwner(await context(browser));
   const guest = await join_(await context(browser), await invite(owner, 'comment'));
   // The server stores it; the browser hears a 503.
   await onCommentWrite(guest, async route => { await route.fetch(); await unavailable(route); });
   const box = await write(guest, 'Chegou sem resposta');
   await expect(guest.getByText(/Ele fica guardado neste navegador/).first()).toBeVisible();
-  await expect(box).toHaveValue('Chegou sem resposta');
+  // The poll finds it in the file: the box empties, so the person sees that it went.
+  await expect(box).toHaveValue('', { timeout: 10_000 });
   await guest.unroute(WRITE);
-  await box.fill('Chegou sem resposta, reescrito');
+  await box.fill('outro assunto');
   await box.press('Enter');
-  await expect.poll(() => texts(owner)).toEqual(['Chegou sem resposta, reescrito']);
+  await expect.poll(() => texts(owner)).toEqual(['Chegou sem resposta', 'outro assunto']);
+});
+
+test('emptying the box after a failure gives the comment up', async ({ browser }) => {
+  const owner = await asOwner(await context(browser));
+  const guest = await join_(await context(browser), await invite(owner, 'comment'));
+  await onCommentWrite(guest, unavailable);
+  const box = await write(guest, 'desisti disto');
+  await expect(guest.getByText(/Ele fica guardado neste navegador/).first()).toBeVisible();
+  await box.fill('');
+  await box.press('Escape');
+  await guest.unroute(WRITE);
+  await guest.reload();
+  await openDiagram(guest);
+  await write(guest, 'este vai', 'Web');
+  await expect.poll(() => texts(owner)).toEqual(['este vai']);
+});
+
+test('a removal that failed does not take away an answer written since', async ({ browser }) => {
+  const owner = await asOwner(await context(browser));
+  const guest = await join_(await context(browser), await invite(owner, 'comment'));
+  await write(guest, 'pergunta');
+  await expect.poll(() => texts(owner)).toEqual(['pergunta']);
+  await guest.reload();
+  await openDiagram(guest);
+  await onCommentWrite(guest, unavailable);
+  await pins(guest).click();
+  await guest.getByRole('button', { name: 'Ações da conversa' }).click();
+  await guest.getByRole('menuitem', { name: 'Excluir conversa' }).click();
+  await expect(guest.getByText(/Ele fica guardado neste navegador/).first()).toBeVisible();
+  await pins(owner).click();
+  const reply = owner.getByRole('combobox', { name: 'Responder à conversa' });
+  await reply.fill('resposta da dona');
+  await reply.press('Enter');
+  await expect.poll(() => texts(owner)).toEqual(['pergunta', 'resposta da dona']);
+  await guest.unroute(WRITE);
+  await guest.reload();
+  await openDiagram(guest);
+  await expect(guest.getByText(/ela não foi excluída/).first()).toBeVisible();
+  expect(await texts(owner)).toEqual(['pergunta', 'resposta da dona']);
 });
 
 test('an edit that failed does not come back over a newer one', async ({ browser }) => {
