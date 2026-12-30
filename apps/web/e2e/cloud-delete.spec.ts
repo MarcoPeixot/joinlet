@@ -509,7 +509,8 @@ test('two deletions refused by the same save both come back to the list', async 
   await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
   for (const [path, was] of [['docs/um.md', '# Um\n'], ['docs/dois.md', '# Dois\n']]) expect((await cloud.post({ path, text: `${was}mudado\n`, expected: was })).status()).toBe(200);
   await back();
-  await unsaved(page).click();
+  // The button goes away by itself when something else saves first.
+  await unsaved(page).click({ timeout: 3000 }).catch(() => {});
   await expect(row(page, 'Um')).toBeVisible();
   await expect(row(page, 'Dois')).toBeVisible();
   await expect.poll(async () => (await cloud.manifest()).docs.map(item => item.slug).sort()).toEqual(['dois', 'um']);
@@ -522,8 +523,9 @@ test('an open document deleted and given back twice in a row keeps working', asy
   await signUp(page);
   const cloud = await host(page);
   await cloud.add('aberto', 'Aberto', '# Aberto\n');
-  // This tab is slow to look at the list, so a quick undo elsewhere is over before it does: only the room hears of it.
-  await page.route(url => url.searchParams.get('path') === 'strukt.json', async route => { await new Promise(done => setTimeout(done, 3000)); await route.fallback().catch(() => {}); });
+  // The tab's looks at the list are held while the item is away, as when an undo elsewhere is quicker: only the room hears of it.
+  let held = Promise.resolve(), release = () => {};
+  await page.route(url => url.searchParams.get('path') === 'strukt.json', async route => { await held; await route.fallback().catch(() => {}); });
   await reload(page);
   await row(page, 'Aberto').click();
   const editor = page.locator('.cm-content').first();
@@ -531,9 +533,11 @@ test('an open document deleted and given back twice in a row keeps working', asy
   for (const round of [1, 2]) {
     const list = (await cloud.read('strukt.json'))!, text = (await cloud.read('docs/aberto.md'))!;
     const without = JSON.stringify({ ...JSON.parse(list), docs: [] }, null, 2) + '\n';
+    held = new Promise<void>(done => { release = done; });
     expect((await cloud.post({ changes: [{ path: 'strukt.json', text: without, expected: list }, { path: 'docs/aberto.md', text: null, expected: text }] })).status()).toBe(200);
     await expect(broken(page)).not.toHaveCount(0);
     expect((await cloud.post({ changes: [{ path: 'strukt.json', text: list, expected: without }, { path: 'docs/aberto.md', text, expected: null }] })).status()).toBe(200);
+    release();
     await expect(broken(page)).toHaveCount(0, { timeout: 30_000 });
     await editor.click();
     await page.keyboard.type(`volta${round} `);
