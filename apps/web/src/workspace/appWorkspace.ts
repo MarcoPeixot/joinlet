@@ -8,7 +8,7 @@ import { isCollaborativeSource } from './collaborativeSource';
 import { createExternalWatcher } from './external';
 import { createStore } from 'zustand/vanilla';
 import type { StorageAdapter } from '@strukt/workspace';
-import { folderNotices } from './folder';
+import { folderNotices, retellKept } from './folder';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
@@ -73,6 +73,14 @@ export async function useKeptVersion({ adapter, path, copy, listed }: KeptCopy):
   await adapter.write(path, other);
   await workspace.adoptDisk(adapter, path, current, other);
 }
+
+// Answered or kept in another tab of this folder: the list here follows.
+globalThis.addEventListener?.('storage', (event) => {
+  const adapter = event.key?.startsWith('joinlet:kept:') ? workspace.storage() : null;
+  if (!adapter) return;
+  keptCopies.setState(({ list }) => ({ list: list.filter((c) => c.adapter !== adapter) }));
+  void retellKept.get(adapter)?.();
+});
 
 folderNotices.merged = ({ adapter, path, sent, disk, copy, adopted, dismiss, listed }) => {
   if (copy) keptCopies.setState(({ list }) => ({ list: [...list.filter((c) => c.path !== path), { adapter, path, copy, dismiss, listed }] }));
