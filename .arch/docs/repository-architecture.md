@@ -291,7 +291,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
 - @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:6`
-- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
+- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:13`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
 - @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:7`
 - @codemirror/search — `apps/web/src/panels/CodePanel.tsx:8`
@@ -346,6 +346,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - motion — `apps/web/src/ui/motion.ts:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:6`
 - react — `apps/web/src/app/EmptyCanvas.tsx:5`
+- yjs — `apps/web/src/docs/DocView.tsx:29`
 
 #### Desenvolvimento
 
@@ -378,7 +379,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - vite — `apps/web/vite.config.ts:4`
 - vite — `apps/web/vite.config.ts:3`
 - vitest — `apps/web/src/actions/clipboard.test.ts:2`
-- yjs — `apps/web/src/docs/remoteCursors.test.ts:2`
+- yjs — `apps/web/src/docs/remoteChanges.test.ts:2`
 
 #### Referências não resolvidas
 
@@ -391,7 +392,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
-- ./documents.css — `apps/web/src/docs/DocView.tsx:10`
+- ./documents.css — `apps/web/src/docs/DocView.tsx:11`
 - ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:20`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:6`
