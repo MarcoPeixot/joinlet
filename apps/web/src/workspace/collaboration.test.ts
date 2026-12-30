@@ -6,7 +6,7 @@ import { uiStore } from '../ui/uiStore';
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
 import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator, watchUnsentEdits } from './collaboration';
-import { dropKept, keptStore, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { dropKept, deletedHere, keptStore, readUnsent, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -306,12 +306,15 @@ describe('presence', () => {
 
 describe('unconfirmed edits', () => {
   const saved = new Map<string, string>();
+  /** The browser refuses to store anything more. */
+  let full = false;
   beforeEach(() => {
+    full = false;
     saved.clear();
     keptStore.setState({ kept: [] });
     vi.stubGlobal('localStorage', new Proxy({
       getItem: (key: string) => saved.get(key) ?? null,
-      setItem: (key: string, value: string) => void saved.set(key, value),
+      setItem: (key: string, value: string) => { if (full) throw new Error('QuotaExceededError'); saved.set(key, value); },
       removeItem: (key: string) => void saved.delete(key),
     }, { ownKeys: () => [...saved.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }));
   });
@@ -343,6 +346,9 @@ describe('unconfirmed edits', () => {
     next.receive(collaborationPacket(COLLAB_ACK));
     expect(second.dirty).toBe(false);
     expect(saved.size).toBe(0);
+    // Acknowledged is not written: "Salvo" waits for the file.
+    expect(unsentStore.getState().sync).toBe('saving');
+    next.receive(collaborationPacket(COLLAB_PROJECTED));
     expect(unsentStore.getState().sync).toBe('saved');
     second.destroy();
   });
@@ -386,12 +392,57 @@ describe('unconfirmed edits', () => {
     client.destroy();
   });
 
-  it('drops the copy when the item is deleted', async () => {
+  it('drops the copy when this tab deletes the item', async () => {
+    deletedHere.add('doc:some');
     const client = collaborationClient(session, 'doc:some');
     client.doc.getText('content').insert(0, 'x');
     expect(saved.size).toBe(1);
     closeCollaborationClient(session, 'doc:some');
     expect(saved.size).toBe(0);
+  });
+
+  it('offers the text back when somebody else deleted the item while it was unsent', () => {
+    const client = collaborationClient(session, 'doc:alheio');
+    client.doc.getText('content').insert(0, 'NAO PODE SUMIR');
+    closeCollaborationClient(session, 'doc:alheio');
+    expect(keptStore.getState().kept.map((entry) => entry.text)).toEqual(['NAO PODE SUMIR']);
+  });
+
+  it('keeps the copy when the recovery box cannot be stored, and asks before the page is left', () => {
+    const client = collaborationClient(session, 'doc:cheio');
+    client.doc.getText('content').insert(0, 'ainda aqui');
+    full = true;
+    closeCollaborationClient(session, 'doc:cheio');
+    expect(saved.size).toBe(1);
+    expect(keptStore.getState().kept).toMatchObject([{ text: 'ainda aqui', unstored: true }]);
+    expect(unsentStore.getState().volatile).toBe(true);
+  });
+
+  it('does not resend to a room that was recreated while the tab stayed open', async () => {
+    const onDiscard = vi.fn();
+    const client = new CollaborationClient(session, 'doc:recriado', { gate: async () => {}, onDiscard });
+    const socket = await connectedSocket();
+    const old = new Y.Doc();
+    old.getText('content').insert(0, 'base');
+    join(socket, old);
+    socket.serverClose(1006);
+    client.doc.getText('content').insert(4, ' SO OFFLINE');
+    await vi.advanceTimersByTimeAsync(1_000);
+    const again = FakeSocket.all.at(-1)!;
+    again.open();
+    const fresh = new Y.Doc();
+    fresh.getText('content').insert(0, 'base');
+    join(again, fresh);
+    expect(again.sent.map((packet) => packet[0])).not.toContain(COLLAB_UPDATE);
+    expect(onDiscard).toHaveBeenCalled();
+    expect(keptStore.getState().kept.map((entry) => entry.text)).toEqual(['base SO OFFLINE']);
+  });
+
+  it('never calls saved a Cloud document too large for its file', () => {
+    const client = collaborationClient({ ...session, mode: 'cloud' }, 'doc:grande');
+    client.doc.getText('content').insert(0, 'á'.repeat(500_001));
+    expect(client.oversize).toBe(true);
+    closeCollaborationClient({ ...session, mode: 'cloud' }, 'doc:grande');
   });
 
   const typed = async (item = 'doc:notas', host = new Y.Doc()) => {
@@ -465,3 +516,17 @@ describe('unconfirmed edits', () => {
   });
 });
 
+
+describe('copies of another account', () => {
+  it('are neither sent nor shown', () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', new Proxy({
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    }, { ownKeys: () => [...saved.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }));
+    writeUnsent(`${unsentRoom('cloud:a', 'doc:x')}tab`, new Uint8Array([0, 0]), 'de outra pessoa', 'u:1');
+    expect(readUnsent(unsentRoom('cloud:a', 'doc:x'), 'u:2')).toEqual([]);
+    expect(unsentEntries('cloud:a', 'u:2')).toEqual([]);
+    expect(unsentEntries('cloud:a', 'u:1')).toHaveLength(1);
+  });
+});

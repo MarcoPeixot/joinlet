@@ -31,13 +31,23 @@ export function readUnsent(room: string, member?: string): { key: string; update
 }
 
 /** A copy typed under one account is never sent or shown under another. */
-const otherAccount = (written: string | undefined, now: string | undefined) => written !== undefined && now !== undefined && written !== now;
+export const otherAccount = (written: string | undefined, now: string | undefined) => written !== undefined && now !== undefined && written !== now;
 
-export function writeUnsent(key: string, update: Uint8Array, text: string, member?: string): boolean {
+/** Items this tab deleted itself: what it had not sent of them goes with them, as the person asked. */
+export const deletedHere = new Set<string>();
+/** Copies that could not move to the recovery box (storage full): left in place, and not resent until a reload. */
+export const quarantined = new Set<string>();
+
+let lookup: (item: string) => string | undefined = () => undefined;
+/** The workspace's titles, so that what is offered back is named as the person knows it. */
+export const setTitleLookup = (next: typeof lookup): void => { lookup = next; };
+export const titleOf = (item: string): string | undefined => lookup(item);
+
+export function writeUnsent(key: string, update: Uint8Array, text: string, member?: string, title?: string): boolean {
   try {
     let binary = '';
     for (let at = 0; at < update.length; at += 0x8000) binary += String.fromCharCode(...update.subarray(at, at + 0x8000));
-    localStorage.setItem(key, JSON.stringify({ u: btoa(binary), t: text, m: member }));
+    localStorage.setItem(key, JSON.stringify({ u: btoa(binary), t: text, m: member, n: title }));
     return true;
   } catch { return false; }
 }
@@ -47,14 +57,14 @@ export function removeUnsent(key: string): void {
 }
 
 /** Every copy of `repo` waiting in this browser, whichever tab left it. */
-export function unsentEntries(repo: string, member?: string): { key: string; item: string; text: string }[] {
+export function unsentEntries(repo: string, member?: string): { key: string; item: string; text: string; title?: string }[] {
   try {
     return Object.keys(localStorage).filter((key) => key.startsWith(UNSENT_PREFIX)).flatMap((key) => {
       try {
         const [of, item] = JSON.parse(key.slice(UNSENT_PREFIX.length, key.lastIndexOf(':'))) as [string, string];
         if (of !== repo) return [];
-        const { t, m } = JSON.parse(localStorage.getItem(key)!) as { t: string; m?: string };
-        return otherAccount(m, member) ? [] : [{ key, item, text: String(t) }];
+        const { t, m, n } = JSON.parse(localStorage.getItem(key)!) as { t: string; m?: string; n?: string };
+        return otherAccount(m, member) ? [] : [{ key, item, text: String(t), title: n }];
       } catch { return []; }
     });
   } catch { return []; }
@@ -62,7 +72,7 @@ export function unsentEntries(repo: string, member?: string): { key: string; ite
 
 const KEPT_PREFIX = 'joinlet:refused:';
 /** Text the server will never accept: shown until the person dismisses it, so it can be copied. */
-export interface KeptText { key: string; repo: string; item: string; text: string }
+export interface KeptText { key: string; repo: string; item: string; text: string; title?: string; member?: string; /** This browser refused to store it: it only exists on this page. */ unstored?: boolean }
 
 function readKept(): KeptText[] {
   try {
@@ -74,10 +84,13 @@ function readKept(): KeptText[] {
 
 export const keptStore = createStore<{ kept: KeptText[] }>()(() => ({ kept: readKept() }));
 
-export function keepText(repo: string, item: string, text: string): void {
+/** False when it is only on screen: the caller keeps its own copy, and leaving the page asks first. */
+export function keepText(entry: Omit<KeptText, 'key' | 'unstored'>): boolean {
   const key = `${KEPT_PREFIX}${Date.now().toString(36)}-${keptStore.getState().kept.length}`;
-  try { localStorage.setItem(key, JSON.stringify({ repo, item, text })); } catch { /* shown for this page only */ }
-  keptStore.setState(({ kept }) => ({ kept: [...kept, { key, repo, item, text }] }));
+  let stored = true;
+  try { localStorage.setItem(key, JSON.stringify(entry)); } catch { stored = false; }
+  keptStore.setState(({ kept }) => ({ kept: [...kept, { ...entry, key, ...(stored ? {} : { unstored: true }) }] }));
+  return stored;
 }
 
 export function dropKept(key: string): void {

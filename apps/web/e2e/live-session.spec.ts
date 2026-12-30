@@ -213,3 +213,80 @@ test('a tab left open across a publish offers to reload', async ({ browser }) =>
   await expect(page.getByRole('status').filter({ hasText: 'versão nova' })).toBeVisible();
   await context.close();
 });
+
+const recovery = (page: Page) => page.getByRole('alertdialog', { name: 'Texto não aceito' });
+/** Cuts the live connection while the pages keep loading and saving over HTTP. */
+async function cutLive(page: Page): Promise<{ cut(): Promise<void>; allow(): void }> {
+  let down = false;
+  const open: import('@playwright/test').WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/api\/collaboration/, (socket) => {
+    if (down) return void socket.close();
+    const server = socket.connectToServer();
+    open.push(socket);
+    socket.onMessage((message) => { if (!down) server.send(message); });
+    server.onMessage((message) => { if (!down) socket.send(message); });
+  });
+  return { async cut() { down = true; for (const socket of open) await socket.close(); }, allow: () => { down = false; } };
+}
+const fillStorage = (page: Page) => page.evaluate(() => {
+  for (let size = 1 << 22, i = 0; size > 16;) {
+    try { localStorage.setItem(`junk${i++}`, 'j'.repeat(size)); } catch { size >>= 1; }
+  }
+});
+
+for (const full of [false, true]) test(`a document somebody else deleted while this tab was offline gives the text back${full ? ', even with the browser storage full' : ''}`, async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  const net = await cutLive(page);
+  const elsewhere = await browser.newContext(), other = await signedIn(elsewhere);
+  await openDoc(page);
+  await openDoc(other);
+  await net.cut();
+  await page.keyboard.type('NAO PODE SUMIR ');
+  if (full) await fillStorage(page);
+  await item(other, 'Plano').click({ button: 'right' });
+  await other.getByRole('menuitem', { name: /Excluir/ }).click();
+  await expect(recovery(page).getByRole('textbox')).toHaveValue(/NAO PODE SUMIR/, { timeout: 45_000 });
+  await expect(recovery(page)).toContainText('"Plano"');
+  if (full) {
+    await expect(recovery(page)).toContainText('armazenamento do navegador está cheio');
+    let asked = false;
+    page.once('dialog', (dialog) => { asked = dialog.type() === 'beforeunload'; void dialog.accept(); });
+    await page.reload();
+    expect(asked).toBe(true);
+  } else {
+    await page.reload();
+    await expect(recovery(page).getByRole('textbox')).toHaveValue(/NAO PODE SUMIR/, { timeout: 20_000 });
+  }
+  await elsewhere.close();
+  await context.close();
+});
+
+test('a room recreated while the tab was open never gets the old text twice', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  await stop();
+  await page.keyboard.type('SO OFFLINE ');
+  sql('DELETE FROM collaboration_rooms');
+  sql('DELETE FROM collaboration_updates');
+  await start();
+  await expect(recovery(page).getByRole('textbox')).toHaveValue(/SO OFFLINE/, { timeout: 45_000 });
+  await page.waitForTimeout(6_000);
+  expect((await saved(page, 'docs/plano.md')).split('base').length - 1).toBe(1);
+  await context.close();
+});
+
+test('the 1 MB limit of a Cloud file is said before it is passed', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  // Just under the limit, written before anyone opens it.
+  sql("UPDATE hosted_files SET text = 'base' || char(10) || hex(zeroblob(499000)) WHERE path = 'docs/plano.md'");
+  await openDoc(page);
+  await expect(page.getByText('perto do limite de 1 MB')).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.insertText('b'.repeat(5_000));
+  await expect(page.getByText('chegou ao limite de 1 MB')).toBeVisible();
+  await page.waitForTimeout(5_000);
+  expect(await saved(page, 'docs/plano.md')).not.toContain('bbbb');
+  await context.close();
+});

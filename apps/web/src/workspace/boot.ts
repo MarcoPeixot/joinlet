@@ -1,4 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
+import { setTitleLookup } from './unsent';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore } from './unsent';
@@ -271,6 +272,11 @@ export async function bootWorkspace(): Promise<void> {
       opening = remote.session;
       // For a failed reload of this tab: whose unsent text it may offer to copy.
       writePlace('session', { repo: remote.session.repo, member: remote.session.member });
+      setTitleLookup((item) => {
+        const [kind, slug] = item.split(':');
+        const manifest = workspace.store.getState().data?.manifest;
+        return (kind === 'doc' ? manifest?.docs : manifest?.diagrams)?.find((entry) => entry.slug === slug)?.title;
+      });
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       // The session already carries the plan; only a host that sends none (a shared link) is asked.
       if (remote.session.beta) acceptAccessPlan(remote.session.beta);
