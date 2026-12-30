@@ -239,9 +239,9 @@ test('someone signed in keeps the text of a revoked invite on screen until they 
   const { page, close } = await revokedGuest(browser, true);
   // The question of who typed fails once: nothing is shown, and nothing is given up.
   let asked = 0;
-  await page.route(/\/api\/remote\/session$/, (route) => asked++ ? route.abort() : route.continue());
+  await page.route(/\/api\/remote\/session$/, (route) => asked++ ? route.fulfill({ status: 503, json: {} }) : route.continue());
   await page.reload();
-  await expect(waitingNotice(page)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Não deu para saber agora quem o digitou')).toBeVisible({ timeout: 20_000 });
   await page.unroute(/\/api\/remote\/session$/);
   for (let visit = 0; visit < 2; visit++) {
     await page.reload();
@@ -294,6 +294,10 @@ test('a second invite shows the unsent text first, and swaps only after a click'
   const second = (await share(owner, '/api/share/invites', { name: 'Segundo', role: 'edit', ttl: '24h' })).invites.find((entry) => (entry as { name?: string }).name === 'Segundo')!;
   const cookie = async () => (await context.cookies()).find((entry) => entry.name === 'joinlet_guest')?.value;
   const before = await cookie();
+  // From another site, the parameter the app uses to accept changes nothing.
+  const outside = await context.request.get(`${second.url}?go=1`, { headers: { accept: 'text/html', 'sec-fetch-site': 'cross-site' }, maxRedirects: 0 });
+  expect(outside.headers()['location']).toContain('#join=');
+  expect(await cookie()).toBe(before);
   await page.goto(second.url);
   await expect(keptText(page)).toHaveValue(/do primeiro convite/, { timeout: 20_000 });
   await expect(page.getByRole('button', { name: 'Copiar o texto' })).toBeVisible();
@@ -301,6 +305,24 @@ test('a second invite shows the unsent text first, and swaps only after a click'
   await page.getByRole('button', { name: 'Continuar para o novo convite' }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
   expect(await cookie()).not.toBe(before);
+  await context.close();
+  await owner.close();
+});
+
+test('a second invite with nothing unsent enters without loading the app twice', async ({ browser }) => {
+  const owner = await browser.newContext();
+  await signedIn(owner);
+  const links = async (name: string) => (await share(owner, '/api/share/invites', { name, role: 'edit', ttl: '24h' })).invites.find((entry) => (entry as { name?: string }).name === name)!.url;
+  const first = await links('Um'), second = await links('Dois');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(first);
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
+  let sessions = 0;
+  page.on('request', (request) => { if (request.url().includes('/api/remote/session')) sessions++; });
+  await page.goto(second);
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
+  expect(sessions).toBe(1);
   await context.close();
   await owner.close();
 });
