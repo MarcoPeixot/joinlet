@@ -48,6 +48,7 @@ export function createManifestSync(adapter: Pick<RemoteAdapter, 'pollManifest' |
   const absorb = (update: ManifestUpdate) => {
     queue = queue.then(async () => {
       const { removed } = await options.apply(update);
+      update.accept?.();
       if (removed.length) options.say(removalMessage(removed));
     }).catch(() => {});
     return queue;

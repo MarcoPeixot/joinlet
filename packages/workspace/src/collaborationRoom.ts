@@ -69,6 +69,8 @@ export interface CollaborationRoomStore {
   repair?(room: string, doc: Y.Doc): Uint8Array | null;
   /** True while the room's item is deleted (its files gone): a peer that joins is told. */
   gone?(room: string): boolean;
+  /** Reads the files now instead of waiting for the debounce. */
+  flush?(room: string): Promise<void>;
 }
 
 interface Room {
@@ -198,6 +200,8 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       }
       if (room.eviction) clearTimeout(room.eviction);
       room.peers.set(peer, { name: 'Colaborador', color: '#3972dc' });
+      // An undone deletion may not have been read yet: look at the files before telling anyone the item is gone.
+      if (store.gone?.(name)) await store.flush?.(name).catch((error) => report(error, 'Falha ao reler os arquivos da sala.'));
       peer.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(room.doc)));
       peer.send(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(room.doc)));
       announce(room);

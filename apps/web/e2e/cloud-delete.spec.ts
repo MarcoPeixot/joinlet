@@ -281,7 +281,7 @@ test('a deletion that cannot read deletes nothing', async ({ page }) => {
   const cloud = await withDoc(page);
   const back = await cut(page, reads);
   await itemAction(page, 'Ata', 'Excluir');
-  await expect(page.getByText(/fetch/i).first()).toBeVisible();
+  await expect(page.getByText(/Sem conexão com o servidor/).first()).toBeVisible();
   await expect(row(page, 'Ata')).toBeVisible();
   await back();
   await stored(page, cloud);
@@ -348,22 +348,197 @@ for (const tried of [true, false]) test(`undo after a deletion the host applied 
   await stored(page, cloud);
 });
 
-test('undo brings the item back when someone else wrote it while it was being deleted', async ({ page }) => {
+const kept = /mudou enquanto você excluía/;
+for (const delayed of [false, true]) test(`what is written while a document is being deleted is kept${delayed ? ', also when the deletion only reaches the host later' : ''}`, async ({ page }) => {
   const cloud = await withDoc(page);
-  const newer = '# Ata\n\nconteúdo\n\nescrito durante a exclusão\n';
-  let wrote = false;
-  await page.route(url => url.pathname === '/api/remote/workspace', async route => {
-    if (!wrote && route.request().method() === 'POST') {
-      wrote = true;
-      expect((await cloud.post({ path: 'docs/ata.md', text: newer, expected: '# Ata\n\nconteúdo\n' })).status()).toBe(200);
-    }
+  const newer = '# Ata\n\nescrito pelo agente\n';
+  const agent = async () => expect((await cloud.post({ path: 'docs/ata.md', text: newer, expected: '# Ata\n\nconteúdo\n' })).status()).toBe(200);
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  let posted = false;
+  await page.route(match, async route => {
+    if (route.request().method() !== 'POST' || posted) return route.fallback();
+    if (delayed) return route.abort();
+    posted = true;
+    await agent();
     await route.fallback();
   });
   await itemAction(page, 'Ata', 'Excluir');
-  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  if (delayed) {
+    await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+    await agent();
+    // The offer ends (and reads the file) before the deletion is tried again.
+    await page.waitForTimeout(9_000);
+    await page.unroute(match);
+    await unsaved(page).click();
+  }
+  await expect(page.getByText(kept)).toBeVisible({ timeout: 15_000 });
+  await expect(row(page, 'Ata')).toBeVisible();
   await expect.poll(async () => [(await cloud.manifest()).docs.map(d => d.slug), await cloud.read('docs/ata.md')], { timeout: 15_000 }).toEqual([['ata'], newer]);
   await reload(page);
+  await row(page, 'Ata').click();
+  await expect(page.locator('.cm-content').first()).toContainText('escrito pelo agente');
+});
+
+test('an item created without network can be deleted without network', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const back = await cut(page, offline);
+  await createNamed(page, 'documento', 'Rascunho');
+  await expect(row(page, 'Rascunho')).toBeVisible();
+  await itemAction(page, 'Rascunho', 'Excluir');
+  await expect(row(page, 'Rascunho')).toHaveCount(0);
+  await expect(page.getByText(/fetch/i)).toHaveCount(0);
+  await back();
+  if (await unsaved(page).isVisible()) await unsaved(page).click();
+  await createNamed(page, 'documento', 'Depois');
+  await expect.poll(async () => (await cloud.manifest()).docs.map(d => d.title)).toEqual(['Depois']);
+});
+
+test('two people rewriting one note keep both versions, and the rest goes on being saved', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const before = (await cloud.read('board.json'))!, board = JSON.parse(before);
+  board.cards.push({ id: 'n-nota', kind: 'note', x: 40, y: 40, w: 220, h: 180, text: 'original' });
+  expect((await cloud.post({ path: 'board.json', text: JSON.stringify(board, null, 2) + '\n', expected: before })).status()).toBe(200);
+  await reload(page);
+  await nav(page).getByRole('button', { name: 'Overview', exact: true }).click();
+  const notes = page.getByRole('textbox', { name: 'Texto da nota' });
+  await expect(notes).toHaveValue('original');
+  const stored = (await cloud.read('board.json'))!;
+  expect((await cloud.post({ path: 'board.json', text: stored.replace('original', 'da outra pessoa'), expected: stored })).status()).toBe(200);
+  await notes.fill('a minha');
+  await expect(notes).toHaveCount(2, { timeout: 15_000 });
+  const texts = async () => (JSON.parse((await cloud.read('board.json'))!).cards as { kind: string; text?: string }[]).filter(c => c.kind === 'note').map(c => c.text).sort();
+  await expect.poll(texts).toEqual(['a minha', 'da outra pessoa']);
+  await expect(unsaved(page)).toHaveCount(0);
+  // The browser's own undo does not know the text was swapped: it must not mix the two.
+  await notes.first().focus(); // the note that was typed in, now showing the other text
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await notes.evaluateAll(list => list.map(note => (note as HTMLTextAreaElement).value).sort())).toEqual(['a minha', 'da outra pessoa']);
+  await createNamed(page, 'documento', 'Depois');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(1);
+  expect(await texts()).toEqual(['a minha', 'da outra pessoa']);
+});
+
+for (const [name, status, failures] of [['cut', 0, 1], ['500', 500, 1], ['cut twice', 0, 2]] as const) test(`undo keeps the item listed when its first save fails (${name}) after an unconfirmed deletion`, async ({ page }) => {
+  const cloud = await withDoc(page);
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  let offlineNow = false;
+  await page.route(match, async route => {
+    if (offlineNow) return route.abort();
+    if (route.request().method() !== 'POST') return route.fallback();
+    offlineNow = true; // the host applies it, the answer is lost, and the network stays down
+    await route.fetch();
+    await route.abort();
+  });
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  await page.unroute(match);
+  // The network is back, but the next writes fail while reads work.
+  let left: number = failures;
+  await page.route(match, route => route.request().method() === 'POST' && left-- > 0 ? (status ? route.fulfill({ status, json: { error: 'Workspace unavailable.' } }) : route.abort()) : route.fallback());
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  if (failures > 1) {
+    // Nothing is retried on its own any more: the item is listed, unsaved, until the person retries.
+    await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+    await expect(row(page, 'Ata')).toBeVisible();
+    await unsaved(page).click();
+  }
+  await stored(page, cloud);
+});
+
+/** Delays everything, live connection included, the way a distant or slow network does. */
+const broken = (page: Page) => page.getByText(/Este item foi excluído|Falha na colaboração/);
+
+// Creating needs the host; what the screen shows afterwards must not be lost by reloading.
+test('a document asked for without network survives F5 the moment the network is back', async ({ page, context }) => {
+  await signUp(page);
+  const create = async (title: string) => {
+    await nav(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+    await nav(page).getByRole('textbox', { name: 'Nome do documento' }).fill(title);
+    await page.keyboard.press('Enter');
+  };
+  await create('Ancora');
+  const { manifest } = await host(page);
+  await expect.poll(async () => (await manifest()).docs.map(item => item.title)).toContain('Ancora');
+  await context.setOffline(true);
+  await create('Criado offline');
+  await page.waitForTimeout(5000);
+  const shown = await row(page, 'Criado offline').count();
+  await context.setOffline(false);
+  page.on('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await expect(row(page, 'Ancora')).toBeVisible();
+  // What the screen showed stays; a creation the screen refused is said, not silently dropped.
+  if (shown) {
+    await expect(row(page, 'Criado offline')).toBeVisible();
+    expect((await manifest()).docs.map(item => item.title)).toContain('Criado offline');
+  }
+  expect(shown).toBe(1);
+});
+
+test('a deletion by another person stays deleted when the file that came with it failed to load', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('ata', 'Ata', '# Ata\n');
+  await cloud.add('outro', 'Outro', '# Outro\n');
+  await reload(page);
   await expect(row(page, 'Ata')).toBeVisible();
+  let failed = false;
+  await page.route(url => url.searchParams.get('path') === 'docs/novo.md', route => { if (failed) return route.fallback(); failed = true; return route.abort(); });
+  const before = (await cloud.read('strukt.json'))!, next = JSON.parse(before);
+  next.docs = [...next.docs.filter((item: { slug: string }) => item.slug !== 'ata'), { slug: 'novo', title: 'Novo' }];
+  expect((await cloud.post({ changes: [{ path: 'strukt.json', text: JSON.stringify(next, null, 2) + '\n', expected: before }, { path: 'docs/ata.md', text: null, expected: '# Ata\n' }, { path: 'docs/novo.md', text: '# Novo\n', expected: null }] })).status()).toBe(200);
+  await expect.poll(() => failed, { timeout: 30_000 }).toBe(true);
+  await createNamed(page, 'documento', 'Meu');
+  await expect.poll(async () => (await cloud.manifest()).docs.map(item => item.slug).sort()).toEqual(['meu', 'novo', 'outro']);
+  await expect(row(page, 'Novo')).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, 'Ata')).toHaveCount(0);
+});
+
+test('two deletions refused by the same save both come back to the list', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('um', 'Um', '# Um\n');
+  await cloud.add('dois', 'Dois', '# Dois\n');
+  await reload(page);
+  const back = await cut(page, writes);
+  await itemAction(page, 'Um', 'Excluir');
+  await itemAction(page, 'Dois', 'Excluir');
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  for (const [path, was] of [['docs/um.md', '# Um\n'], ['docs/dois.md', '# Dois\n']]) expect((await cloud.post({ path, text: `${was}mudado\n`, expected: was })).status()).toBe(200);
+  await back();
+  await unsaved(page).click();
+  await expect(row(page, 'Um')).toBeVisible();
+  await expect(row(page, 'Dois')).toBeVisible();
+  await expect.poll(async () => (await cloud.manifest()).docs.map(item => item.slug).sort()).toEqual(['dois', 'um']);
+  expect(await cloud.read('docs/um.md')).toContain('mudado');
+  expect(await cloud.read('docs/dois.md')).toContain('mudado');
+});
+
+test('an open document deleted and given back twice in a row keeps working', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('aberto', 'Aberto', '# Aberto\n');
+  // This tab is slow to look at the list, so a quick undo elsewhere is over before it does: only the room hears of it.
+  await page.route(url => url.searchParams.get('path') === 'strukt.json', async route => { await new Promise(done => setTimeout(done, 3000)); await route.fallback().catch(() => {}); });
+  await reload(page);
+  await row(page, 'Aberto').click();
+  const editor = page.locator('.cm-content').first();
+  await expect(editor).toContainText('Aberto', { timeout: 30_000 });
+  for (const round of [1, 2]) {
+    const list = (await cloud.read('strukt.json'))!, text = (await cloud.read('docs/aberto.md'))!;
+    const without = JSON.stringify({ ...JSON.parse(list), docs: [] }, null, 2) + '\n';
+    expect((await cloud.post({ changes: [{ path: 'strukt.json', text: without, expected: list }, { path: 'docs/aberto.md', text: null, expected: text }] })).status()).toBe(200);
+    await expect(broken(page)).not.toHaveCount(0);
+    expect((await cloud.post({ changes: [{ path: 'strukt.json', text: list, expected: without }, { path: 'docs/aberto.md', text, expected: null }] })).status()).toBe(200);
+    await expect(broken(page)).toHaveCount(0, { timeout: 30_000 });
+    await editor.click();
+    await page.keyboard.type(`volta${round} `);
+    await expect.poll(() => cloud.read('docs/aberto.md'), { timeout: 30_000 }).toContain(`volta${round} `);
+  }
 });
 
 test('typing in a document while the cloud reads the workspace again loses nothing and keeps the focus', async ({ page }) => {
