@@ -86,7 +86,7 @@ export function RepositorySyncNotice() {
     else if (c.problem === 'folder_missing') messages.add(uiText('A pasta do projeto foi movida ou apagada e a sincronização parou. Devolva a pasta ao lugar, ou abra o Joinlet na pasta nova.'));
     else if (c.problem === 'no_code') messages.add(uiText('Pasta sem código para ler: ela está vazia ou é ignorada pelo Git. Abra a pasta que tem o código, ou tire-a do .gitignore.'));
     else if (c.stuck && !c.conflicts?.length) messages.add(uiText('Mudanças feitas no Joinlet ainda não chegaram à pasta. Veja o terminal do "joinlet connect": ele diz o que impede. Se ele estiver parado, rode o comando de novo.'));
-    else if (c.phase === 'error') messages.add(uiText('A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.'));
+    else if (c.phase === 'error' && c.kind !== 'github') messages.add(uiText('A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.'));
   }
   const conflicted = connections.flatMap((c) => (c.conflicts ?? []).map((path) => ({ id: c.id, path, github: c.kind === 'github' })));
   const undoable = connections.flatMap((c) => (c.discarded ?? []).map((path) => ({ id: c.id, path }))).filter(({ id, path }) => !closed.includes(id + path));

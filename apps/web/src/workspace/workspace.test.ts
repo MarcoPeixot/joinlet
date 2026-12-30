@@ -1199,3 +1199,29 @@ it('updates an existing local workspace schema so canvas frame properties valida
   await workspace.flush();
   expect(JSON.parse(adapter.files.get('strukt.schema.json')!).$defs.group.properties.canvasFrame).toMatchObject({ type: 'boolean' });
 });
+
+it('gives up a background reload when the person creates something while the answer is on its way', async () => {
+  const memory = createMemoryAdapter();
+  let answer: (() => void) | null = null, hold = false;
+  const forgotten = vi.fn();
+  const adapter: StorageAdapter = {
+    ...memory, label: 'slow',
+    checkpoint: () => forgotten,
+    async snapshot() {
+      const read = (path: string) => memory.read(path);
+      if (hold) await new Promise<void>((done) => { answer = done; });
+      return read;
+    },
+  };
+  const workspace = createWorkspace(createDiagramStore(), { saveDelay: 0 });
+  await workspace.open(adapter, () => newWorkspace('Loja'));
+  hold = true;
+  const reading = workspace.reload({ keepEdits: true });
+  await vi.waitFor(() => expect(answer).not.toBeNull());
+  await workspace.create('doc', 'Reembolsos');
+  answer!();
+  await expect(reading).rejects.toThrow('changed while it was being read');
+  expect(workspace.store.getState().data!.manifest.docs.map((doc) => doc.title)).toEqual(['Reembolsos']);
+  await workspace.flush();
+  expect(await memory.read('docs/reembolsos.md')).toContain('Reembolsos');
+});
