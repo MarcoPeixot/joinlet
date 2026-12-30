@@ -26,13 +26,15 @@ describe('collaborative files', () => {
     expect(parsed.snapshot.layout.nodes.A).toEqual({ x: 20, y: 30 });
   });
 
-  it('reports an external Markdown conflict instead of replacing concurrent text', () => {
+  it('keeps both versions of a text changed on both sides, with a warning, instead of refusing', () => {
     const item = { kind: 'doc' as const, slug: 'notes' };
     const doc = new Y.Doc();
-    seedCollaborationFiles(doc, item, { 'docs/notes.md': 'one' });
-    doc.getText('content').insert(3, ' local');
-    expect(() => importCollaborationFiles(doc, item, { 'docs/notes.md': 'one' }, { 'docs/notes.md': 'one external' })).toThrow('simultaneamente');
-    expect(doc.getText('content').toString()).toBe('one local');
+    seedCollaborationFiles(doc, item, { 'docs/notes.md': 'um dois tres' });
+    doc.getText('content').delete(3, 4);
+    doc.getText('content').insert(3, 'aqui');
+    importCollaborationFiles(doc, item, { 'docs/notes.md': 'um dois tres' }, { 'docs/notes.md': 'um fora tres' });
+    const text = doc.getText('content').toString();
+    expect(text).toMatch(/^um aqui\n\n> Aviso do Joinlet: .*\n\nfora tres$/);
   });
 
   it('projects every element into .strukt.json after concurrent moves close a parent cycle, and never writes hostile ids', () => {
