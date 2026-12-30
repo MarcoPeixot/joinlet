@@ -4,8 +4,11 @@ const MAX_EDITS = 3_000;
 /** The range `[start, end)` of the base replaced by `add`. */
 interface Change { start: number; end: number; add: string[] }
 
-/** A flag or a joined emoji is one word, as is a letter with the accent written after it: never half of one. */
-const words = (text: string): string[] => text.match(/\p{RI}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[\p{L}\p{M}\p{N}_]+|\n|[^\S\n]+|./gu) ?? [];
+/**
+ * A flag or a joined emoji is one word, as is a letter with the accent written after it, and what punctuation holds
+ * together with no space (10.50, a date, an address): never half of one, or both sides' halves make a third value.
+ */
+const words = (text: string): string[] => text.match(/\p{RI}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[\p{L}\p{M}\p{N}_]+(?:[.,:/@+?=&#%~'’-]+[\p{L}\p{M}\p{N}_]+)*|\n|[^\S\n]+|./gu) ?? [];
 const lines = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
 /**
