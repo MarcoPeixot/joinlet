@@ -10,28 +10,55 @@ export type MergeSide = 'cloud' | 'folder';
 export interface MergedFile { text: string | null; conflict: boolean; whole?: boolean }
 
 type Json = unknown;
-const same = (a: Json, b: Json): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
-const sorted = (v: Json): Json => Array.isArray(v) ? v.map(sorted)
-  : v !== null && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, sorted(x)])) : v;
+/** Line-table cells left for a whole upload; a file that no longer fits is a conflict, as one too large by itself. */
+export interface MergeBudget { cells: number }
+
+/**
+ * One number per distinct value, whatever the order of its keys. Each object is read once, so comparing is free
+ * however deep or wide the file is.
+ */
+function identity() {
+  const byShape = new Map<string, number>(), byObject = new WeakMap<object, number>();
+  const of = (v: Json): number | undefined => {
+    if (v === undefined) return undefined;
+    const object = v !== null && typeof v === 'object' ? v : null;
+    const known = object && byObject.get(object);
+    if (known !== null && known !== undefined) return known;
+    const shape = Array.isArray(v) ? `[${v.map(of).join()}]`
+      : isObject(v) ? `{${Object.keys(v).sort().map((key) => `${JSON.stringify(key)}:${of(v[key])}`).join()}}` : JSON.stringify(v);
+    let id = byShape.get(shape);
+    if (id === undefined) byShape.set(shape, id = byShape.size);
+    if (object) byObject.set(object, id);
+    return id;
+  };
+  return of;
+}
 const isObject = (v: Json): v is Record<string, Json> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Identity of each entry of a list of records (nodes, edges, manifest items), or `null` when it has none. */
 function keyed(list: Json): Map<string, Json> | null {
   if (list === undefined) return new Map();
   if (!Array.isArray(list)) return null;
-  const map = new Map<string, Json>();
+  const map = new Map<string, Json>(), next = new Map<string, number>();
   for (const item of list) {
     if (!isObject(item)) return null;
     const base = item.id ?? item.slug ?? (typeof item.from === 'string' && typeof item.to === 'string' ? `${item.from}>${item.to}>${item.label ?? ''}` : undefined);
     if (typeof base !== 'string') return null;
     let key = base;
-    for (let n = 2; map.has(key); n++) key = `${base}#${n}`;
+    if (map.has(key)) {
+      // Where the last repeat of this id stopped: every number below it is taken.
+      let n = next.get(base) ?? 2;
+      while (map.has(`${base}#${n}`)) n++;
+      key = `${base}#${n}`;
+      next.set(base, n + 1);
+    }
     map.set(key, item);
   }
   return map;
 }
 
-function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, state: { conflict: boolean; names?: boolean }): Json {
+function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, state: { conflict: boolean; names?: boolean; of: ReturnType<typeof identity> }): Json {
+  const same = (a: Json, b: Json) => a === b || state.of(a) === state.of(b);
   if (same(cloud, folder)) return cloud;
   if (same(cloud, base)) return folder;
   if (same(folder, base)) return cloud;
@@ -53,21 +80,23 @@ function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, st
     // Entries without an identity (evidence references, the manifest's folder names): when both only added, keep both
     // additions. Any other list of plain values is one value: `[10,20]` and `[10,30]` are two answers, not three items.
     const joinable = [...cloud, ...folder].every((v) => isObject(v) || (state.names && typeof v === 'string'));
-    const [was, ours, theirs] = [Array.isArray(base) ? base : [], cloud, folder].map((list) => list.map((v) => JSON.stringify(sorted(v))));
-    if (joinable && was!.every((item) => ours!.includes(item) && theirs!.includes(item))) return [...cloud, ...folder.filter((_, n) => !ours!.includes(theirs![n]!))];
+    const [was, ours, theirs] = [Array.isArray(base) ? base : [], cloud, folder].map((list) => list.map(state.of));
+    const [inOurs, inTheirs] = [new Set(ours), new Set(theirs)];
+    if (joinable && was!.every((item) => inOurs.has(item) && inTheirs.has(item))) return [...cloud, ...folder.filter((_, n) => !inOurs.has(theirs![n]))];
   }
   state.conflict = true;
   return prefer === 'cloud' ? cloud : folder;
 }
 
 /** For each line of `base` kept in `other`, its index there (longest common subsequence); `null` when too large. */
-function matches(base: string[], other: string[]): Map<number, number> | null {
+function matches(base: string[], other: string[], budget?: MergeBudget): Map<number, number> | null {
   const out = new Map<number, number>();
   let start = 0, endBase = base.length, endOther = other.length;
   while (start < endBase && start < endOther && base[start] === other[start]) { out.set(start, start); start++; }
   while (endBase > start && endOther > start && base[endBase - 1] === other[endOther - 1]) out.set(--endBase, --endOther);
   const rows = endBase - start, columns = endOther - start;
-  if (rows * columns > 4_000_000) return null;
+  if (rows * columns > Math.min(4_000_000, budget?.cells ?? Infinity)) return null;
+  if (budget) budget.cells -= rows * columns;
   const table = Array.from({ length: rows + 1 }, () => new Uint32Array(columns + 1));
   for (let i = rows - 1; i >= 0; i--) for (let j = columns - 1; j >= 0; j--) {
     table[i]![j] = base[start + i] === other[start + j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
@@ -80,9 +109,9 @@ function matches(base: string[], other: string[]): Map<number, number> | null {
   return out;
 }
 
-function mergeLines(base: string, cloud: string, folder: string, prefer: MergeSide): MergedFile {
+function mergeLines(base: string, cloud: string, folder: string, prefer: MergeSide, budget?: MergeBudget): MergedFile {
   const [b, c, f] = [base.split('\n'), cloud.split('\n'), folder.split('\n')];
-  const inCloud = matches(b, c), inFolder = matches(b, f);
+  const inCloud = matches(b, c, budget), inFolder = matches(b, f, budget);
   if (!inCloud || !inFolder) return { text: prefer === 'cloud' ? cloud : folder, conflict: true };
   const out: string[] = [];
   let conflict = false, i = 0, j = 0, k = 0;
@@ -109,7 +138,7 @@ function entries(diagram: Json): number {
 }
 
 /** `base` is `null` when the file did not exist at the last synchronization; a `null` side removed it. */
-export function mergeFile(path: string, base: string | null, cloud: string | null, folder: string | null, prefer: MergeSide): MergedFile {
+export function mergeFile(path: string, base: string | null, cloud: string | null, folder: string | null, prefer: MergeSide, budget?: MergeBudget): MergedFile {
   const chosen = prefer === 'cloud' ? cloud : folder;
   if (cloud === folder) return { text: cloud, conflict: false };
   if (cloud === null || folder === null) return { text: chosen, conflict: true };
@@ -119,7 +148,7 @@ export function mergeFile(path: string, base: string | null, cloud: string | nul
   const layout = path.endsWith('.layout.json');
   if (path.endsWith('.json')) {
     try {
-      const state = { conflict: false, names: path === 'strukt.json' };
+      const state = { conflict: false, names: path === 'strukt.json', of: identity() };
       const value = mergeValue(base === null ? undefined : JSON.parse(base), JSON.parse(cloud), JSON.parse(folder), layout ? 'cloud' : prefer, state);
       let text = JSON.stringify(value, null, 2) + '\n';
       if (path.endsWith('.strukt.json')) {
@@ -135,5 +164,5 @@ export function mergeFile(path: string, base: string | null, cloud: string | nul
       return { text: chosen, conflict: true };
     }
   }
-  return mergeLines(base ?? '', cloud, folder, prefer);
+  return mergeLines(base ?? '', cloud, folder, prefer, budget);
 }
