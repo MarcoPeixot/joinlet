@@ -2,6 +2,7 @@ import { own } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import { architectureMarkdown, llmsTxt } from '@strukt/workspace';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { remember } from './reads';
 import { diagramSummary, refresh } from './workspace';
 import type { McpWorkspace } from './workspace';
 import { DIAGRAM_UI_MIME, DIAGRAM_UI_URI, diagramUiHtml } from './view';
@@ -48,6 +49,11 @@ export function registerResources(server: McpServer, ws: McpWorkspace): void {
     'doc',
     new ResourceTemplate('strukt://doc/{slug}', { list: undefined }),
     { title: 'Documento', description: 'O Markdown de um documento do workspace.', mimeType: 'text/markdown' },
-    async (uri, { slug }) => { await refresh(ws); return markdown(uri, own(ws.data.docs, String(slug)) ?? `Documento "${slug}" não existe.`); },
+    async (uri, { slug }) => {
+      await refresh(ws);
+      const text = own(ws.data.docs, String(slug));
+      if (text !== undefined) remember(ws, `doc:${slug}`, text, ws.data.manifest.docs.find((entry) => entry.slug === slug)?.title ?? String(slug));
+      return markdown(uri, text ?? `Documento "${slug}" não existe.`);
+    },
   );
 }

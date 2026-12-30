@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createItem } from './creation';
 import type { Request, Response, NextFunction } from "express";
-import { BetaLimitError, StorageConflict, snapshotFiles } from "@strukt/workspace";
+import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles } from "@strukt/workspace";
+import type { SealedRoom } from "@strukt/workspace/collaboration";
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
 import type { RemoteAuth, RemoteAuthOptions } from "./auth";
+import { INVITE_PAGE_CSP, inviteEndedPage } from "./inviteEndedPage";
 import {
   createHostedStore,
   HostedError,
@@ -36,6 +39,7 @@ export function createHostedBackend(
   };
   let changed: (workspace: string, path: string) => void = () => {};
   let accessChanged: () => void = () => {};
+  let beforeRead: (workspace: string) => Promise<void> = async () => {};
   let nextCleanup = 0;
   const writeRates = new Map<string, { at: number; n: number }>();
   const attempts = new Map<string, { at: number; n: number }>();
@@ -53,7 +57,7 @@ export function createHostedBackend(
         "Too many sign-in attempts. Try again in a minute.",
       );
   };
-  const context = (cookies: string | undefined, requestedWorkspace?: string): HostedAccess | null => {
+  const context = (cookies: string | undefined, requestedWorkspace?: string, locale?: string): HostedAccess | null => {
     const guest = heldCookie(cookies, "joinlet_guest");
     if (guest) {
       const access = store.guest(guest);
@@ -70,12 +74,19 @@ export function createHostedBackend(
       session = token ? auth.webSession(token) : null;
     if (!session) return null;
     if (session.repo) return null;
-    const access = store.access(session, requestedWorkspace);
+    const access = store.access(session, requestedWorkspace, locale);
     access.valid = () => {
       const current = auth.webSession(token!);
       return !!current && !current.repo;
     };
     return access;
+  };
+  /** Who a refused session still belongs to, so that the app offers back only that person's unsent text. */
+  const whoIs = (cookies: string | undefined): string | undefined => {
+    const guest = heldCookie(cookies, "joinlet_guest");
+    if (guest) return store.guestMember(guest);
+    const token = heldCookie(cookies, "joinlet_session"), session = token ? auth.webSession(token) : null;
+    return session ? `u:${session.userId}` : undefined;
   };
   const guard = (req: Request, access: { csrf: string }) => {
     if (req.method === "GET" || req.method === "HEAD") return;
@@ -158,12 +169,14 @@ export function createHostedBackend(
         if (!/^[\w-]{43}$/.test(value))
           throw new HostedError(401, "Invalid invitation.", "invite_ended");
         const current = heldCookie(req.headers.cookie, "joinlet_guest");
-        const guest = store.join(value, current);
+        const app = options.siteUrl ? "/" : "/app/";
+        const guest = store.join(value, current, req.query.go === undefined && req.accepts(["json", "html"]) === "html");
+        if (!guest) return res.redirect(`${app}#join=${encodeURIComponent(`/join/${value}`)}`);
         res.cookie("joinlet_guest", guest, {
           ...cookieOptions,
           maxAge: 86400_000,
         });
-        return res.redirect(options.siteUrl ? "/" : "/app/");
+        return res.redirect(app);
       }
       const handled =
         req.path.startsWith("/api/remote/") ||
@@ -182,11 +195,13 @@ export function createHostedBackend(
         auth.database
           .query("DELETE FROM hosted_guests WHERE expires < ?")
           .run((options.now ?? Date.now)());
+        store.expireTrash();
         for (const [id, row] of writeRates)
           if (row.at + 60_000 < Date.now()) writeRates.delete(id);
       }
       const requestedWorkspace=req.header('x-joinlet-workspace') ?? (typeof req.query.workspace==='string'?req.query.workspace:typeof req.query.repo==='string'&&req.query.repo.startsWith('cloud:')?req.query.repo:typeof req.body?.repo==='string'&&req.body.repo.startsWith('cloud:')?req.body.repo:undefined);
-      const access = context(req.headers.cookie, requestedWorkspace);
+      // The app says which language it shows; an older tab only has the browser's.
+      const access = context(req.headers.cookie, requestedWorkspace, req.header('x-joinlet-locale') ?? req.header('accept-language'));
       const personal =
         req.path.startsWith("/api/settings") || req.path.startsWith("/api/ai/");
       if (personal) {
@@ -230,6 +245,10 @@ export function createHostedBackend(
           );
       }
       if (!access.valid()) throw new HostedError(401, "Sign in again.");
+      if(req.path==='/api/remote/import' && req.method==='POST') {
+        if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');
+        return res.status(201).json({id:store.importWorkspace(access.userId,req.body?.draft,req.body?.files,req.header('x-joinlet-locale') ?? req.header('accept-language'))});
+      }
       if(req.path==='/api/remote/workspaces') {
         if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');
         if(req.method==='GET')return res.json({workspaces:store.listWorkspaces(access.userId),activeId:access.workspace});
@@ -290,7 +309,16 @@ export function createHostedBackend(
             403,
             "This session cannot access that workspace.",
           );
-        const storage = store.adapter(access.workspace);
+        const stored = store.adapter(access.workspace);
+        // The trash is the owner's: a guest sees neither its files nor their names.
+        const storage = access.owner ? stored : {
+          ...stored,
+          read: async (path: string) => isTrashPath(path) ? null : stored.read(path),
+          trashFiles: async () => [],
+        };
+        if (req.method === "GET") await beforeRead(access.workspace);
+        if (req.method === "GET" && req.query.trash)
+          return res.json({ files: await storage.trashFiles!() });
         if (req.method === "GET" && req.query.all)
           return res.json(await snapshotFiles(storage));
         if (req.method === "GET")
@@ -306,9 +334,16 @@ export function createHostedBackend(
         if (req.method !== "POST")
           throw new HostedError(405, "Method not allowed.");
         if (Array.isArray(req.body?.changes)) {
-          if(access.role !== 'edit' || req.body.changes.length > 2000) throw new HostedError(403,'Batch editing is unavailable.');
-          const changes=req.body.changes as {path:string;text:string|null;expected:string|null}[];
-          if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
+          if(access.role !== 'edit' || req.body.changes.length > 10_000) throw new HostedError(403,'Batch editing is unavailable.');
+          const changes=req.body.changes as {path:string;text:string|null;expected:string|null;expectedHash?:unknown}[];
+          if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'&&typeof c.expectedHash!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
+          if(!access.owner && changes.some(c=>isTrashPath(c.path))) throw new HostedError(403,'This file cannot be changed through sharing.');
+          // A replacement of the whole workspace names what it replaces by its hash, so the request holds only the new text.
+          for(const change of changes) if(typeof change.expectedHash==='string') {
+            const current=await storage.read(change.path);
+            if(current===null || createHash('sha256').update(current).digest('hex')!==change.expectedHash) throw new HostedError(409,'Workspace changed during the batch.');
+            change.expected=current;
+          }
           // Tabs loaded before this send no `create` and keep the whole-batch rule.
           const create=req.body.create as {path?:unknown;id?:unknown}|undefined;
           const creating=typeof create?.path==='string'&&typeof create.id==='string';
@@ -376,9 +411,18 @@ export function createHostedBackend(
         return res.status(req.body?.merges ? 409 : 500).json({ error: "Workspace changed during the batch." });
       if (error instanceof HostedError) {
         noteError(res, error);
-        if (error.code === "invite_ended" && req.path.startsWith("/api/"))
+        // The dead cookie stays until its holder leaves: it is how the server still knows who typed in that visit.
+        // `seen`: the screen was shown; someone signed in gets their own workspace on the next visit.
+        const account = heldCookie(req.headers.cookie, "joinlet_session");
+        const done = req.query.leave !== undefined || (req.query.seen !== undefined && !!account && !!auth.webSession(account));
+        if (error.code === "invite_ended" && req.path === "/api/remote/session" && done)
           res.clearCookie("joinlet_guest", { path: "/" });
+        if (error.code === "invite_ended" && req.path.startsWith("/join/") && req.accepts(["json", "html"]) === "html")
+          return res.status(error.status).set("Content-Security-Policy", INVITE_PAGE_CSP).type("html")
+            .send(inviteEndedPage(req.acceptsLanguages("pt", "en") === "pt", options.siteUrl ? "/" : "/app/"));
+        const member = req.path === "/api/remote/session" ? whoIs(req.headers.cookie) : undefined;
         return res.status(error.status).json({
+          ...(member ? { member } : {}),
           error: error.message,
           ...(error.code ? { code: error.code } : {}),
         });
@@ -391,11 +435,16 @@ export function createHostedBackend(
         });
     }
   };
+  let seal: (workspace: string, item: string) => Promise<SealedRoom> = async () => async () => {};
   return {
     middleware,
     store,
     context,
+    seal(workspace: string, item: string) { return seal(workspace, item); },
+    onSeal(sealer: typeof seal) { seal = sealer; },
     notify(workspace: string, path: string) { changed(workspace, path); },
+    /** Runs before the workspace's files are read: live edits not yet written to them go there first. */
+    onRead(listener: typeof beforeRead) { beforeRead = listener; },
     onChanged(listener: typeof changed) {
       const previous = changed;
       changed = (workspace, path) => { previous(workspace, path); listener(workspace, path); };

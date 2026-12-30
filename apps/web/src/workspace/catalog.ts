@@ -26,6 +26,10 @@ export interface WorkspaceCatalog {
 }
 
 export const LEGACY_WORKSPACE = 'browser-legacy';
+
+/** For the Beta limit: the browser's first workspace does not count while a folder of the person's own is listed beside it. */
+export const workspaceCount = (entries: readonly Pick<WorkspaceEntry, 'id' | 'location'>[]): number =>
+  entries.length - (entries.some((entry) => entry.id === LEGACY_WORKSPACE) && entries.some((entry) => entry.location.kind === 'folder') ? 1 : 0);
 export const catalogStore = createStore<{
   catalog: WorkspaceCatalog | null;
   activeId: string | null;
@@ -72,3 +76,6 @@ export function showProjects(): void {
 export function showCreateWorkspace(): void {
   catalogStore.setState({ creating: true, error: null });
 }
+
+/** Set by boot, which already holds what a project leaves behind: importing it from the storage chunk would cost the first load a file. */
+export const catalogHooks: { left?: (id: string) => void } = {};

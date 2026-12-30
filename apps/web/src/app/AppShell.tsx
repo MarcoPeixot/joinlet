@@ -17,23 +17,28 @@ import { DiagramEditor } from '../editor/DiagramEditor';
 import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
+import { seedPositions } from '../state/seedPositions';
 import { SPRING } from '../ui/motion';
+import { pristineExamples } from '../workspace/boot';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
-import { setSidebarWidth, showToast, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
+import { requestFit, setSidebarWidth, showToast, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
 import PaletteHost from '../panels/PaletteHost';
 import { ITEM_HASH, openHash } from '../workspace/actions';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
-import { useWorkspace } from '../workspace/appWorkspace';
+import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
+import { keepSelection } from './keepSelection';
+import { NewVersionNotice } from './NewVersionNotice';
 import { catalogStore, useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
 import { CodeDock } from './CodeDock';
 import { useSidebarYield } from './dockLayout';
 import { ExternalChangesBanner } from './ExternalChangesBanner';
+import { RepositorySyncGate } from './RepositorySyncGate';
 import { RightDock } from './RightDock';
 import { PageHeading } from './PageHeading';
 import { Sidebar, SidebarToggle } from './Sidebar';
@@ -47,8 +52,10 @@ const SketchView = lazyWithRetry(() => import('../sketch/SketchView').then((m) =
 const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({ default: m.DocModal })));
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
+const RepositoryWatch = lazyWithRetry(() => import('../panels/repositoryWatch').then(m=>({default:m.RepositoryWatch})));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
+const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
 const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
@@ -110,6 +117,12 @@ function ChatDock() {
       <ChunkBoundary key="chat" panel="chat"><Suspense fallback={<PanelSkeleton label={"Chat"} />}><ChatPanel /></Suspense></ChunkBoundary>
     </AnimatePresence>
   );
+}
+
+/** Publication problems and the repository's changes reach a cloud workspace with the panel closed. */
+function CloudRepositoryWatch() {
+  if(!useCatalog(state=>state.cloud))return null;
+  return <ChunkBoundary panel="github"><Suspense fallback={null}><RepositoryWatch/></Suspense></ChunkBoundary>;
 }
 
 /** Repository setup must be reachable from an empty workspace, documents and Overview. */
@@ -198,6 +211,9 @@ export function AppShell() {
     [],
   );
   useEffect(() => startAnnouncements(), []);
+  useEffect(() => seedPositions(diagramStore, requestFit, () => `${workspace.store.getState().source?.label}/${workspace.store.getState().diagram}`), []);
+  const ready = phase.kind === 'ready';
+  useEffect(() => ready ? keepSelection() : undefined, [ready]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -247,6 +263,7 @@ export function AppShell() {
       <div inert={projectsOpen || changingProject || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
+        <NewVersionNotice />
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>
           {/* The bar (absolute, above everything) comes first in the DOM so Tab meets it before the sidebar and the canvas. */}
@@ -257,7 +274,10 @@ export function AppShell() {
           {!presenting && <ChatDock />}
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
+          {!presenting && <CloudRepositoryWatch />}
+          {!presenting && <RepositorySyncGate />}
         </div>
+        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
         <ContextModalMount />

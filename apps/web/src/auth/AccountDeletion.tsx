@@ -30,6 +30,7 @@ export function AccountDeletion() {
     event.preventDefault(); setError(''); setBusy(true);
     try {
       await authRequest('delete-account', account.password ? { password } : {}, account.csrf);
+      sessionStorage.removeItem('joinlet:place:session'); // signed out on purpose; inline: importing place.ts here splits a boot chunk
       location.assign(appUrl());
     } catch (cause) { setError((cause as Error).message); setBusy(false); }
   };

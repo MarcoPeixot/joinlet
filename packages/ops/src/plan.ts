@@ -1,6 +1,6 @@
 import { applyOps, syncLayout } from '@strukt/core';
 import type { DiagramModel, DiagramOp, ID, LayoutState, NodeBox } from '@strukt/core';
-import { placeBatch } from '@strukt/layout';
+import { arrangeSimple, fitsNear, placeBatch } from '@strukt/layout';
 
 export interface PlannedSnapshot {
   model: DiagramModel;
@@ -19,6 +19,8 @@ export function planSnapshot(
   model: DiagramModel,
   layout: LayoutState,
   ops: readonly DiagramOp[],
+  /** For a server: past `fitsNear`, what is new goes in the simple arrangement, whose cost does not depend on shape. */
+  server = false,
 ): { ok: true; planned: PlannedSnapshot } | { ok: false; error: string } {
   let result: ReturnType<typeof applyOps>;
   try {
@@ -28,6 +30,7 @@ export function planSnapshot(
   }
   if (!result.ok) return { ok: false, error: result.error.message };
   const next = result.model;
-  const { positions, autoLayout } = placeBatch(next, syncLayout(layout, next, ops), ops);
+  const synced = syncLayout(layout, next, ops);
+  const { positions, autoLayout } = server && !fitsNear(next, ops.length) ? { positions: arrangeSimple(next, synced), autoLayout: false } : placeBatch(next, synced, ops);
   return { ok: true, planned: { model: next, layout: syncLayout(layout, next, ops, positions), positions, autoLayout } };
 }

@@ -13,6 +13,9 @@ export interface Saver {
   flush(): Promise<void>;
   /** Contents known to be on disk: writing the same text again is skipped. */
   seed(files: Readonly<Record<string, string>>): void;
+  /** Keeps what is scheduled from being written by itself (an explicit `flush` still writes it) until `release`. */
+  hold(): void;
+  release(): void;
   /** Forgets what is known to be on disk (all of it, or one path changed behind the saver's back): it is written again. */
   forget(path?: string): void;
   /** After "não salvo": try again from the first attempt. */
@@ -26,6 +29,8 @@ export interface Saver {
   /** pt-BR reason of the last failure (status 'error'). */
   readonly error: string | null;
   hasPending(): boolean;
+  /** Everything scheduled and not yet confirmed on disk, resolved to its text. */
+  unwritten(): [path: string, text: string | null][];
   subscribe(listener: () => void): () => void;
   dispose(): void;
 }
@@ -54,6 +59,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   const retryDelay = options.retryDelay ?? 1000;
   const queue = new Map<string, FileContent>();
   const known = new Map<string, string>();
+  let writing: [string, FileContent][] = [];
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let chain: Promise<void> = Promise.resolve();
@@ -61,6 +67,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   let status: SaveStatus = 'saved';
   let error: string | null = null;
   let disposed = false;
+  let held = false;
 
   const settled = (value: 'saved' | 'error') => {
     try { options.onSettled?.(value); } catch { /* Observers cannot break persistence or future flushes. */ }
@@ -75,13 +82,14 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
 
   const arm = (ms: number) => {
     clearTimeout(timer);
-    timer = setTimeout(() => void flush(), ms);
+    timer = setTimeout(() => { if (!held) void flush(); }, ms);
   };
 
   const run = async () => {
     if (!queue.size || disposed) return;
     setStatus('saving');
     const taken = [...queue];
+    writing = taken;
     queue.clear();
     let failed: string | null = null;
     let conflict = false;
@@ -148,6 +156,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
         }
       }
     }
+    writing = [];
     if (disposed) return;
     if (failed) {
       // A conflict waits for the person, but what they do next must still be saved.
@@ -182,6 +191,13 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       if (status !== 'error' || failures === 0) arm(delay);
     },
     flush,
+    hold() {
+      held = true;
+    },
+    release() {
+      held = false;
+      if (queue.size) arm(delay);
+    },
     seed(files) {
       for (const [path, text] of Object.entries(files)) known.set(path, text);
     },
@@ -208,6 +224,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       return error;
     },
     hasPending: () => queue.size > 0 || status === 'saving',
+    unwritten: () => [...new Map([...writing, ...queue])].map(([path, content]) => [path, typeof content === 'function' ? content() : content]),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

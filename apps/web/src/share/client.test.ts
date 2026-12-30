@@ -16,12 +16,12 @@ describe('share client', () => {
   it('scopes invitation lists and audit reads to the selected Cloud workspace',async()=>{
     setRequestWorkspace('cloud:second');
     const {client,fetchFn}=setup();await client.status();
-    expect(fetchFn).toHaveBeenCalledWith('/api/share',{method:'GET',headers:{'x-joinlet-workspace':'cloud:second'}});
+    expect(fetchFn).toHaveBeenCalledWith('/api/share',{method:'GET',headers:{'x-joinlet-workspace':'cloud:second'},signal:expect.any(AbortSignal)});
   });
   it('reads the status', async () => {
     const { client, fetchFn } = setup();
     expect(await client.status()).toEqual({ kind: 'ok', status: active });
-    expect(fetchFn).toHaveBeenCalledWith('/api/share', { method: 'GET',headers:{} });
+    expect(fetchFn).toHaveBeenCalledWith('/api/share', { method: 'GET',headers:{},signal:expect.any(AbortSignal) });
   });
 
   it('posts each action as JSON to its own route', async () => {

@@ -35,3 +35,22 @@ export function findFreeSpot(
   }
   return spot;
 }
+
+/**
+ * The free spot closest to `pos` in any direction: rings of a grid one box (plus `gap`) wide, the nearest cell of a
+ * ring first. Unlike `findFreeSpot`, which only slides one way, this keeps a new element near where it was asked for.
+ */
+export function nearestFreeSpot(pos: { x: number; y: number }, size: Size, occupied: readonly Rect[], gap = 24): { x: number; y: number } {
+  const stepX = size.w + gap, stepY = size.h + gap;
+  for (let ring = 0; ring <= 40; ring++) {
+    const spots: { x: number; y: number; far: number }[] = [];
+    for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
+      if (Math.max(Math.abs(i), Math.abs(j)) === ring) spots.push({ x: pos.x + i * stepX, y: pos.y + j * stepY, far: (i * stepX) ** 2 + (j * stepY) ** 2 });
+    }
+    spots.sort((a, b) => a.far - b.far);
+    const free = spots.find((spot) => !occupied.some((other) => intersects(other, { ...spot, ...size }, 12)));
+    if (free) return { x: free.x, y: free.y };
+  }
+  // Nothing free for thousands of pixels around: below everything, which is free by construction.
+  return { x: pos.x, y: Math.max(...occupied.map((other) => other.y + other.h)) + gap };
+}

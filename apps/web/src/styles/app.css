@@ -688,6 +688,8 @@ kbd,
 /* Structural editor panes, like a desktop workbench: one quiet frame per work area. */
 .sk-workspace-surface { --sk-floating-toolbar-bottom: var(--sk-chrome-bottom, var(--sk-header-height)); --sk-content-offset: calc(var(--sk-floating-toolbar-bottom) + 12px); background: var(--sk-bg); }
 .sk-topbar-group { border: 1px solid var(--sk-line-strong); border-radius: 10px; }
+/* The narrowest phones: the bar's buttons sit side by side, so none leaves the screen at 360 px. */
+@media (max-width: 389px) { .sk-workbench-header .sk-topbar-group { gap: 0; padding-inline: 2px; } .sk-workbench-header .sk-topbar-group > span[data-share] { gap: 0; } }
 .sk-workbench-canvas:not([data-presenting]) {
   margin: var(--sk-content-offset) 4px 8px;
   border: 1px solid var(--sk-line-strong); border-radius: 10px;

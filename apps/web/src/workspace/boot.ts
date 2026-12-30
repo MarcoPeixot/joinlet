@@ -1,6 +1,7 @@
 import { agentReturn } from '../auth/agentReturn';
+import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
-import { unsentStore } from './unsent';
+import { unsentStore, hasSavedText } from './unsent';
 import { linkedItem } from './openLink';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
@@ -8,7 +9,7 @@ import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
 import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, isHostedApp, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
-import { getLocale, systemMessage, uiText } from '../i18n';
+import { getLocale, systemMessage, uiText, textIn } from '../i18n';
 import {
   CONTEXT_DIR, DEFAULT_WORKSPACE_NAME, VERSIONS_DIR, parseCommentsPath, createMemoryAdapter, loadWorkspace, newWorkspace, readFiles, replaceFiles, slugify,
   workspaceFiles, writeFiles,
@@ -19,6 +20,7 @@ import { createStore } from 'zustand/vanilla';
 import { downloadBlob } from '../export/png';
 import { flushCodeEdits, hasPendingCodeEdits, hasUnappliedCodeEdits } from '../code/registry';
 import { exampleSnapshot } from '../samples/example';
+import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { diagramStore } from '../state/appStore';
 import { clearSnapshot, loadSnapshot } from '../state/persist';
 import { enforceViewOnly } from '../state/viewOnly';
@@ -26,10 +28,10 @@ import { requestFit, showToast } from '../ui/uiStore';
 import { versionStore } from '../versions/session';
 import { setAccessEndedHandler } from './accessEnded';
 import { workspace } from './appWorkspace';
-import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission } from './folder';
+import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission, hasStash, dropStash } from './folder';
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
-import { folderUnavailable } from './folderUnavailable';
+import { folderError, folderPermissionMessage, folderUnavailable, isOffline } from './folderUnavailable';
 import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
@@ -38,15 +40,20 @@ import type { AnalyzeMessage, AnalyzeProgress, AnalyzeReply, AnalyzeRequest } fr
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
-import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog } from './catalog';
+import { catalogHooks, catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog, workspaceCount } from './catalog';
 import type { WorkspaceLocation } from './catalog';
+
+// A project that left the list takes its kept text along; text still waiting to be written stays.
+catalogHooks.left = (id) => { if (!hasStash(id)) dropStash(id); };
 
 export type BootPhase =
   | { kind: 'loading' }
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
-  | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits };
+  /** Another invite is waiting behind unsent text; `next` accepts it. */
+  | { kind: 'before-invite'; next: string }
+  | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits; denied?: boolean };
 
 /** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
 export interface BootExits { csrf: string; repo?: string }
@@ -138,6 +145,13 @@ export function firstWorkspace(): { data: WorkspaceData; migrated: boolean } {
     : { data: newWorkspace(uiText(DEFAULT_WORKSPACE_NAME), { title: uiText("Exemplo"), snapshot: exampleSnapshot() }), migrated: false };
 }
 
+/** What a first visit writes by itself: anything that differs from it is the person's work. */
+/** What a first visit writes by itself, in each language it may have been visited in. */
+export const pristineExamples = () => (['pt-BR', 'en'] as const).map((locale) => {
+  const t = textIn(locale);
+  return workspaceFiles(newWorkspace(t(DEFAULT_WORKSPACE_NAME), { title: t("Exemplo"), snapshot: exampleSnapshot(t) }));
+});
+
 async function openBrowser(): Promise<void> {
   let migrated = false;
   const init = () => {
@@ -170,7 +184,9 @@ const workspaceGone = (handle: DirHandleLike) => (): WorkspaceData => {
 };
 
 /** `done`: what to say once the folder is open (merged with any load warning). */
-async function openFolder(handle: DirHandleLike, init: () => WorkspaceData, done?: string, projectId?: string): Promise<void> {
+async function openFolder(handle: DirHandleLike, init: () => WorkspaceData, done?: string, id?: string): Promise<void> {
+  // The adapter and the project list share one id, so what a reload leaves unwritten is found again.
+  const projectId = id ?? crypto.randomUUID();
   const warnings = await openWith(createFolderAdapter(handle, projectId), init);
   folder = handle;
   const messages = done ? [done] : [];
@@ -228,8 +244,11 @@ async function openBrowserGuest(): Promise<void> {
     catalogStore.setState({ available: false });
     if (reason(error).includes(uiText("lista de projetos está inválida"))) throw error;
   }
-  const active = catalog?.entries.find(entry => entry.id === catalog.activeId && entry.location.kind === 'browser');
-  if (active) await openRegisteredWorkspace(active.id);
+  const active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  if (active?.location.kind === 'folder' && !(await hasPermission(active.location.handle))) {
+    folder = active.location.handle;
+    bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
+  } else if (active?.location.kind === 'folder' || active?.location.kind === 'browser') await openRegisteredWorkspace(active.id);
   else await openBrowser();
 }
 
@@ -241,6 +260,14 @@ export async function bootWorkspace(): Promise<void> {
   const optional = hosted && allowsOptionalLogin();
   const query = new URLSearchParams(location.search);
   let opening: RemoteSession | null = null;
+  // The server held a new invite back (`#join=`): what was typed under the current one is shown first.
+  const held = new URLSearchParams(location.hash?.slice(1)).get('join');
+  if (held && /^\/join(\/|\?token=)[\w-]+$/.test(held)) {
+    const next = `${held}${held.includes('?') ? '&' : '?'}go=1`;
+    if (hasSavedText()) bootStore.setState({ phase: { kind: 'before-invite', next } });
+    else location.replace(next);
+    return;
+  }
   try {
     if (import.meta.env.DEV && query.has('mock')) return await openMock(query.get('mock') ?? '');
     if (optional && query.get('account') === 'local') return await openBrowserGuest();
@@ -253,16 +280,23 @@ export async function bootWorkspace(): Promise<void> {
     }
     const remote = preview ? null : await remoteSession();
     if (remote?.kind === 'login') {
-      if (optional && query.get('account') !== 'login' && !query.has('workspace')) return await openBrowserGuest();
+      // A tab that was signed in until now (the session expired) asks to sign in again, never a blank local workspace.
+      if (optional && query.get('account') !== 'login' && !query.has('workspace') && !readPlace('session')) return await openBrowserGuest();
       bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: remote.mcpUrl } });
       return;
     }
     if (remote?.kind === 'ended') {
-      bootStore.setState({ phase: { kind: 'failed', message: remote.message, remote: true } });
+      bootStore.setState({ phase: { kind: 'failed', message: remote.message, remote: true, denied: true } });
+      return;
+    }
+    if (remote?.kind === 'denied') {
+      bootStore.setState({ phase: { kind: 'failed', message: uiText("A conta em uso neste navegador não tem acesso a este workspace."), remote: true, denied: true } });
       return;
     }
     if (remote?.kind === 'ready') {
       opening = remote.session;
+      // For a reload after the session expired: this tab was signed in.
+      writePlace('session', true);
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       // The session already carries the plan; only a host that sends none (a shared link) is asked.
       if (remote.session.beta) acceptAccessPlan(remote.session.beta);
@@ -275,10 +309,8 @@ export async function bootWorkspace(): Promise<void> {
       sharedSession = remote.session;
       catalogStore.setState({cloud:remote.session.mode==='cloud'&&remote.session.owner===true});
       // The invite may be revoked or expire while this tab is open: the workspace turns read-only and says why.
-      setAccessEndedHandler((message) => {
-        enforceViewOnly(diagramStore);
-        showToast(message);
-      });
+      // `LiveNotices` shows why; this only stops the editing.
+      setAccessEndedHandler(() => enforceViewOnly(diagramStore));
       if (remote.session.readOnly) enforceViewOnly(diagramStore);
       const remoteAdapter = createRemoteAdapter(remote.session);
       const warnings = await openWith(remoteAdapter, () => {
@@ -506,12 +538,13 @@ export async function reopenFolder(): Promise<void> {
   if (!folder) return;
   try {
     if (!(await requestPermission(folder))) {
-      showToast(uiText("Sem permissão para a pasta."));
+      showToast(folderPermissionMessage());
       return;
     }
-    await openFolder(folder, workspaceGone(folder));
+    const active = catalogStore.getState().catalog?.entries.find((entry) => entry.id === catalogStore.getState().catalog?.activeId);
+    await openFolder(folder, workspaceGone(folder), undefined, active?.location.kind === 'folder' ? active.id : undefined);
   } catch (err) {
-    showToast(uiText("Não foi possível abrir a pasta: {0}", [reason(err)]));
+    showToast(uiText("Não foi possível abrir a pasta: {0}", [folderError(err)]));
   }
 }
 
@@ -541,19 +574,50 @@ workspace.store.subscribe((state, previous) => {
 });
 
 /** The files of a folder's `.arch` that a cloud workspace can hold, or `null` when it has none. */
+/** Names the Joinlet keeps in `.arch`: anything else (hidden files, editor leftovers) would get the whole save refused. */
+export const isFolderArchPath = (path: string): boolean => !/(^|\/)\./.test(path) &&
+  /^((strukt|strukt\.schema|board|evidence|model|concerns|assistants|library|repository|repository-state|sources|sync)\.json|diagrams\/[A-Za-z0-9][\w-]*\.(strukt|layout|flows|perspectives)\.json|docs\/[A-Za-z0-9][\w-]*\.md|sketches\/[A-Za-z0-9][\w-]*\.excalidraw|context\/[\w./-]+\.(md|txt|json))$/.test(path);
 async function readFolderArch(arch: StorageAdapter): Promise<Record<string, string> | null> {
   if ((await arch.read('strukt.json')) === null) return null;
   const files: Record<string, string> = {};
   for (const path of await arch.list()) {
-    if (!/^((strukt|strukt\.schema|board|evidence|model|concerns|assistants|library|repository|repository-state|sources|sync)\.json|diagrams\/[^/]+\.json|docs\/[^/]+\.md|sketches\/[^/]+\.excalidraw|context\/.+)$/.test(path)) continue;
+    if (!isFolderArchPath(path)) continue;
     const text = await arch.read(path);
     if (text !== null) files[path] = text;
   }
   return files;
 }
 
+async function analyzeFolder(request: AnalyzeRequest, onProgress: (progress: AnalyzeProgress) => void = () => {}): Promise<Extract<AnalyzeReply, { changes: unknown }>> {
+  const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
+  const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<AnalyzeMessage>) => { if ('progress' in data) onProgress(data.progress); else resolve(data); };
+    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
+    worker.postMessage(request);
+  }).finally(() => worker.terminate());
+  if ('error' in reply) throw Object.assign(new Error(reply.error), { name: reply.name });
+  return reply;
+}
+
+function sayUnreadable(paths: string[]): void {
+  if (paths.length) showToast(uiText('Não foi possível ler: {0}. O resto foi analisado; confira as permissões e escolha a pasta de novo.', [`${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` (+${paths.length - 5})` : ''}`]));
+}
+
 /** "Escolher pasta do projeto": analyzes the folder in this browser and saves the result in the open workspace. Returns the files read. */
 export async function importFolderArchitecture(handle: DirHandleLike, onProgress: (progress: AnalyzeProgress) => void = () => {}): Promise<number> {
+  for (;;) {
+    try {
+      return await importOnce(handle, onProgress);
+    } catch (error) {
+      if (!isOffline(error)) throw new Error(folderError(error));
+      // The connection dropped: say so, and carry on by itself when it is back.
+      showToast(folderError(error));
+      await new Promise<void>((online) => (globalThis.navigator.onLine ? setTimeout(online, 3_000) : window.addEventListener('online', () => online(), { once: true })));
+    }
+  }
+}
+
+async function importOnce(handle: DirHandleLike, onProgress: (progress: AnalyzeProgress) => void): Promise<number> {
   await workspace.flush();
   const target = adapter, data = workspace.store.getState().data;
   if (!target || !data) throw new Error(uiText('Abra um workspace antes de escolher a pasta.'));
@@ -568,13 +632,10 @@ export async function importFolderArchitecture(handle: DirHandleLike, onProgress
   // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
-  const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
-  const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
-    worker.onmessage = ({ data }: MessageEvent<AnalyzeMessage>) => { if ('progress' in data) onProgress(data.progress); else resolve(data); };
-    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
-    worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() } satisfies AnalyzeRequest);
-  }).finally(() => worker.terminate());
-  if ('error' in reply) throw new Error(reply.error);
+  const gitConfig = await handle.getDirectoryHandle('.git').then((git) => git.getFileHandle('config')).then(async (file) => (await file.getFile()).text(), () => '');
+  const { originUrl, remoteIdentity } = await import('@strukt/workspace/repository-remote');
+  const remote = await remoteIdentity(originUrl(gitConfig) ?? '');
+  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale(), remote }, onProgress);
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
   onProgress({ phase: 'save', completed: 0, total: 0 });
@@ -587,10 +648,36 @@ export async function importFolderArchitecture(handle: DirHandleLike, onProgress
     await workspace.openDiagram('repository');
     requestFit();
   }
+  sayUnreadable(reply.unreadable);
   return reply.files;
 }
 
-/** "Abrir pasta…": opens `<pasta>/.arch`, or copies the current workspace there when it has none. */
+/**
+ * A project with code and no `.arch`: draws it on screen from memory, then asks before writing anything into the
+ * folder. Returns `null` when the folder has nothing to draw, `false` when the person says no.
+ */
+async function drawProject(handle: DirHandleLike, target: StorageAdapter): Promise<boolean | null> {
+  if (typeof Worker === 'undefined') return null;
+  showToast(uiText('Lendo e analisando a pasta…'));
+  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale(), remote: null });
+  if (!reply.files) return null;
+  const drawn = createMemoryAdapter(Object.fromEntries(reply.changes.flatMap(({ path, text }) => (text === null ? [] : [[path, text]]))), uiText('Prévia (nada gravado)'));
+  const previous = { adapter, folder };
+  await openWith(drawn, () => newWorkspace(handle.name));
+  await workspace.openDiagram('repository').catch(() => {});
+  requestFit();
+  // Let the drawing reach the screen before the question covers it.
+  await new Promise((painted) => setTimeout(painted, 600));
+  if (window.confirm(uiText('Esta é a arquitetura de “{0}”, lida de {1} arquivos. Criar {2} na pasta para guardá-la? Nenhum outro arquivo é alterado.', [handle.name, reply.files, target.label]))) {
+    await writeFiles(target, await readFiles(drawn, () => true));
+    sayUnreadable(reply.unreadable);
+    return true;
+  }
+  if (previous.adapter) await openWith(previous.adapter, () => newWorkspace(handle.name), previous.folder);
+  return false;
+}
+
+/** "Abrir pasta…": opens `<pasta>/.arch`; a project without one is drawn first, an empty folder can take a copy. */
 export async function openFolderPicker(): Promise<void> {
   try {
     if(await (await import('./openRepositoryFolder')).openRepositoryFolder())return;
@@ -601,18 +688,31 @@ export async function openFolderPicker(): Promise<void> {
     }
     const handle = await pickFolder();
     if (!handle) return;
+    if (!(await requestPermission(handle))) {
+      showToast(folderPermissionMessage());
+      return;
+    }
     await changeProject(async () => {
       const catalog = catalogStore.getState().catalog;
-      const previous = catalog?.entries.find((entry) => entry.id === catalogStore.getState().activeId)?.location;
+      const activeId = catalogStore.getState().activeId;
+      const previous = catalog?.entries.find((entry) => entry.id === activeId)?.location;
       const target = createFolderAdapter(handle);
       const current = workspace.store.getState().data;
-      const copying = (await target.read('strukt.json')) === null;
-      let projectId = copying ? catalogStore.getState().activeId ?? undefined : undefined;
+      const empty = (await target.read('strukt.json')) === null;
+      // The browser's first workspace stays listed as it is; any other one moves into an empty folder, as before.
+      let projectId = empty && activeId !== LEGACY_WORKSPACE ? activeId ?? undefined : undefined;
+      // Text still waiting for the folder a project is in must not follow it into another one.
+      if (projectId && hasStash(projectId)) projectId = undefined;
       for (const entry of catalog?.entries ?? []) if (entry.location.kind === 'folder' && (entry.location.handle === handle || await handle.isSameEntry?.(entry.location.handle))) projectId = entry.id;
-      if (!projectId) assertBetaGrowth('workspaces', catalog?.entries.length ?? 0, (catalog?.entries.length ?? 0) + 1);
-      if (copying) {
-        if (!current || !window.confirm(uiText("A pasta “{0}” não tem um workspace do Joinlet. Copiar o workspace atual para {1}?", [handle.name, target.label]))) return;
-        if (adapter) await writeFiles(target, await extraFiles(adapter));
+      const entries = catalog?.entries ?? [];
+      if (!projectId) assertBetaGrowth('workspaces', workspaceCount(entries), workspaceCount([...entries, { id: '', location: { kind: 'folder', handle } }]));
+      if (empty) {
+        const drawn = await drawProject(handle, target);
+        if (drawn === false) return;
+        if (drawn === null) {
+          if (!current || !window.confirm(uiText("A pasta “{0}” não tem um workspace do Joinlet. Copiar o workspace atual para {1}?", [handle.name, target.label]))) return;
+          if (adapter) await writeFiles(target, await extraFiles(adapter));
+        }
       }
       await openFolder(handle, () => workspace.store.getState().data!, uiText("Workspace aberto em {0}.", [target.label]), projectId);
       await leaveRepository(previous?.kind === 'repository' ? previous.root : undefined);
@@ -620,7 +720,7 @@ export async function openFolderPicker(): Promise<void> {
       catalogStore.setState({ open: false });
     });
   } catch (err) {
-    showToast(uiText("Não foi possível abrir a pasta: {0}", [reason(err)]));
+    showToast(uiText("Não foi possível abrir a pasta: {0}", [folderError(err)]));
   }
 }
 
@@ -664,11 +764,13 @@ export async function importZip(file: File): Promise<void> {
     const current = workspace.store.getState().data;
     if (!current || !adapter) return;
     assertBetaGrowth('diagrams', current.manifest.diagrams.length, incoming.data.manifest.diagrams.length);
-    if (!window.confirm(uiText("Substituir o workspace “{0}” por “{1}”?", [current.manifest.name, incoming.data.manifest.name]))) return;
+    if (!window.confirm(uiText("O conteúdo do workspace “{0}” será substituído pelo do ZIP (“{1}”). Para manter os dois, cancele e crie um workspace novo antes de importar. Substituir?", [current.manifest.name, incoming.data.manifest.name]))) return;
     // A version comparison locks the diagram store the same way, but it is not the AI lock below: end
     // it first, so only a real pending AI draft still refuses the import.
     versionStore.getState().stopCompare();
-    if (diagramStore.getState().readOnly) {
+    // A diagram behind a shared document waits for its room for as long as it is not on screen: not a pending draft.
+    const lock = diagramStore.getState().readOnly;
+    if (lock && lock !== COLLAB_WAITING_LOCK) {
       showToast(uiText("Aplique ou descarte a proposta da IA antes de importar."));
       return;
     }
@@ -690,6 +792,19 @@ export async function importZip(file: File): Promise<void> {
     // now do we touch the live workspace. `open()` (Task 6) swaps in the new data only once it has
     // loaded back from `target`, so a failure past this point leaves the current workspace live.
     await workspace.flush();
+    if (target.batch) {
+      // Cloud: one transaction over what the host holds now. A file never read here has no `expected`, and writing
+      // one by one stops halfway; this way the open workspace is either replaced whole or left as it was.
+      const read = (await target.snapshot?.()) ?? ((path: string) => target.read(path));
+      const changes = [];
+      for (const path of new Set([...await target.list(), ...Object.keys(imported)])) {
+        changes.push({ path, text: Object.hasOwn(imported, path) ? imported[path]! : null, expected: await read(path) });
+      }
+      await target.batch(changes, { exact: true });
+      announce([], await openWith(target, () => incoming.data));
+      requestFit();
+      return;
+    }
     let swapped = false;
     try {
       await replaceFiles(target, imported);
@@ -714,7 +829,11 @@ export function shouldWarnOnUnload(): boolean {
 
 export function guardUnsavedChanges(): void {
   // Page lifecycle events cannot await asynchronous saves. Flush opportunistically, but never claim durability.
-  const flush = () => { void flushCodeEdits().then(() => workspace.flush()).catch(() => {}); };
+  const flush = () => {
+    // First, synchronously: the async write below may not survive the page.
+    workspace.stash();
+    void flushCodeEdits().then(() => workspace.flush()).catch(() => {});
+  };
   window.addEventListener('beforeunload', (event) => {
     if (!shouldWarnOnUnload()) return;
     flush();

@@ -1,6 +1,6 @@
 import { serializeWorkspaceWrite } from './workspaceWrite';
 import { refreshGeneratedContext } from '@strukt/workspace/context-storage';
-import { SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
+import { isTrashPath, SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
 import { createHash, createHmac, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
@@ -47,15 +47,15 @@ function matches(a: string | undefined | null, b: string): boolean {
   return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 }
 
-function cookie(header: string | null): string | undefined {
-  return header?.split(';').map((part) => part.trim()).find((part) => part.startsWith('strukt_collab='))?.slice('strukt_collab='.length);
+function cookie(header: string | null, name = 'strukt_collab'): string | undefined {
+  return header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const LOOPBACK_ADDRESS = /^(127\.|::1$|::ffff:127\.)/;
 const DENIAL_GAP_MS = 60_000;
 /** Who owns a guest's comments for the write rule (`checkCommentWrite`); the session hands it to the app as `member`. */
-const inviteOwner = (invite: Invite): string => `i:${invite.id}`;
+const inviteOwner = (invite: { id: string }): string => `i:${invite.id}`;
 const INVITE_ENDED = 'Este convite foi revogado ou expirou. Peça um novo link a quem compartilhou.';
 const COOKIE_SECONDS = 86_400;
 /** Writes one invite may make in a window (an editor's saves come in bursts; a flood is not). */
@@ -128,6 +128,9 @@ export function guestWriteRule(path: string): Rule | null {
   if (path === 'strukt.schema.json') return { removable: false, check: (text) => (text === printDiagramJsonSchema() ? null : 'strukt.schema.json é gerado pelo Joinlet.') };
   if (path === LIBRARY_PATH) return { removable: true, check: (text) => { try { parseLibrary(text); return null; } catch (error) { return (error as Error).message; } } };
   if (['board.json', 'evidence.json', 'model.json', 'concerns.json', 'assistants.json'].includes(path)) return jsonFile(true);
+  // What an agent deleted, kept so it can be restored: copies of files, never read as part of the workspace.
+  if (path === '.joinlet-trash/.gitignore') return { removable: false, check: () => null };
+  if (/^\.joinlet-trash\/[a-z0-9-]+\/(item\.json|(diagrams|docs|sketches)\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[a-z]+){1,2})$/.test(path)) return { removable: true, check: () => null };
   let match = new RegExp(`^diagrams/(${SLUG})\\.strukt\\.json$`).exec(path);
   if (match) return {
     removable: true,
@@ -166,7 +169,16 @@ export function guestWriteRule(path: string): Rule | null {
   return null;
 }
 
+/** Every name the Joinlet keeps in `.arch`. */
+export const isArchPath = (path: string): boolean =>
+  ['repository.json', 'repository-state.json', 'sources.json', 'sync.json'].includes(path) || !!guestWriteRule(path) ||
+  /^diagrams\/[a-z0-9][a-z0-9-]*\.strukt(?:\.bak)?$/.test(path) || /^context\/[A-Za-z0-9_./-]+\.(md|txt|json)$/.test(path);
+/** What a connected folder sends: hidden files (`.DS_Store`, editor swaps) and other names stay on the computer. */
+export const isSyncedPath = (path: string): boolean => !/(^|\/)\./.test(path) && isArchPath(path);
+
 export interface CollaborationHandlerOptions {
+  /** Writes the live edits still waiting to be projected, before the files are read. */
+  flush?(): Promise<void>;
   accessPlan?: AccessPlan;
   root: string;
   archDir: string;
@@ -276,7 +288,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (found.status === 'live') return { invite: found.invite };
     if (found.status === 'dead') {
       denied(null, ip, 'ended_invite');
-      return refuse(request, 401, INVITE_ENDED, { code: 'invite_ended' });
+      return refuse(request, 401, INVITE_ENDED, { code: 'invite_ended', member: inviteOwner(found) });
     }
     // Past the limit, tokens that open nothing are refused without counting; the same token is counted once.
     const wait = limiter.blocked(ip);
@@ -321,6 +333,10 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     try { body = JSON.parse(raw); } catch { return response({ error: 'Corpo inválido.' }, 400); }
     if (!body || typeof body !== 'object' || body.repo !== name || typeof body.path !== 'string' || (body.text !== undefined && typeof body.text !== 'string')) return response({ error: 'Arquivo inválido.' }, 400);
     const path = body.path;
+    if (isTrashPath(path) && invite.id !== options.ownerInvite?.()) {
+      denied(invite, ip, 'path_not_allowed', path);
+      return response({ error: 'Arquivo não permitido nesta sessão.' }, 403);
+    }
     const target = parseCommentsPath(path);
     if (invite.role === 'comment' && (!target || body.remove === true)) {
       denied(invite, ip, 'read_only', path);
@@ -365,6 +381,15 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     });
   };
 
+  const frontend = async (url: URL): Promise<Response> => {
+    const path = url.pathname === '/' ? 'index.html' : /^\/app\/?$/.test(url.pathname) ? 'app/index.html' : /^\/setup\/?$/.test(url.pathname) ? 'setup/index.html' : /^\/docs(?:\/[a-zA-Z0-9-]+)*\/?$/.test(url.pathname) ? `${url.pathname.slice(1).replace(/\/$/, '')}/index.html` : decodeURIComponent(url.pathname.slice(1));
+    const file = resolve(dist, path);
+    if (file !== dist && !file.startsWith(`${dist}${sep}`)) return response({ error: 'Caminho inválido.' }, 400);
+    if (path === 'index.html' || path === 'app/index.html') return new Response((await readFile(file, 'utf8')).replace('</head>', '<meta name="strukt-mode" content="remote"></head>'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    if (path === 'setup/index.html') return new Response(await readFile(file, 'utf8'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    return await options.asset(file) ?? new Response('Não encontrado.', { status: 404 });
+  };
+
   const handle = async (request: Request, upgrade: CollaborationUpgrade, info: RequestInfo | undefined, admission: { cookie: string | null }): Promise<Response | undefined> => {
     const url = new URL(request.url);
     const ip = addressOf(request, info);
@@ -372,19 +397,37 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       const entered = authenticate(request, url.searchParams.get('token'), ip);
       if (entered instanceof Response) return entered;
       const { invite } = entered;
+      const secure = originFor(request).startsWith('https:') ? '; Secure' : '';
+      // Another invite replaces who this browser is: a person first sees, in the app, what is unsent under the old one.
+      const before = cookie(request.headers.get('cookie'));
+      const old = before && before !== invite.token ? options.invites.resolve(before) : null;
+      const wantsPage = (request.headers.get('accept') ?? '').includes('text/html');
+      if (old && old.status !== 'unknown' && wantsPage && !url.searchParams.has('go')) {
+        return new Response(null, { status: 302, headers: {
+          location: `/app/#join=${encodeURIComponent(`/join?token=${encodeURIComponent(invite.token)}`)}`,
+          // Lets the app load while the old invite, which still says who typed, is over.
+          'set-cookie': `strukt_next=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${secure}`,
+          'referrer-policy': 'no-referrer',
+          'cache-control': 'no-store',
+        } });
+      }
       admission.cookie = participant(request, invite).cookie;
       audit.record({ type: 'join', invite: invite.name, inviteId: invite.id, role: invite.role, ip: audit.hashIp(ip) });
       // The cookie never outlives the invite (nor a day: the link opens it again).
       const lifetime = invite.expiresAt === null ? COOKIE_SECONDS : Math.max(1, Math.min(COOKIE_SECONDS, Math.floor((invite.expiresAt - now()) / 1000)));
       return new Response(null, { status: 302, headers: {
         location: '/app/',
-        'set-cookie': `strukt_collab=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime}${originFor(request).startsWith('https:') ? '; Secure' : ''}`,
+        'set-cookie': `strukt_collab=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime}${secure}`,
         'referrer-policy': 'no-referrer',
         'cache-control': 'no-store',
       } });
     }
     // No cookie is not a wrong guess: nothing to count (a browser without the invite just asks for it).
     const held = cookie(request.headers.get('cookie'));
+    const next = cookie(request.headers.get('cookie'), 'strukt_next');
+    // Only the public frontend: everything under /api still asks the invite this browser is in.
+    if (next && held && request.method === 'GET' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mcp')
+      && options.invites.resolve(held).status === 'dead' && options.invites.resolve(next).status === 'live') return frontend(url);
     if (!held) return refuse(request, 401, 'Abra o convite de colaboração para entrar.');
     const entered = authenticate(request, held, ip);
     if (entered instanceof Response) return entered;
@@ -423,17 +466,19 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (url.pathname === '/api/remote/workspace' && request.method === 'GET') {
       if (url.searchParams.get('repo') !== name) return response({ error: 'Sessão inválida.' }, 401);
       const path = url.searchParams.get('path');
-      try { return path ? response({ text: await options.adapter().read(path) }) : response({ files: await options.adapter().list() }); }
+      await options.flush?.();
+      // The trash is the owner's: a guest neither lists nor reads it.
+      const owner = invite.id === options.ownerInvite?.();
+      try {
+        if (path) return response({ text: isTrashPath(path) && !owner ? null : await options.adapter().read(path) });
+        if (url.searchParams.has('trash')) return response({ files: owner ? await options.adapter().trashFiles!() : [] });
+        return response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) });
+      }
       catch { return response({ error: 'Caminho inválido.' }, 400); }
     }
     if (url.pathname === '/api/remote/workspace' && request.method === 'POST') return write(request, invite, ip);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/mcp')) return response({ error: 'Endpoint indisponível nesta sessão.' }, 404);
-    const path = url.pathname === '/' ? 'index.html' : /^\/app\/?$/.test(url.pathname) ? 'app/index.html' : /^\/setup\/?$/.test(url.pathname) ? 'setup/index.html' : /^\/docs(?:\/[a-zA-Z0-9-]+)*\/?$/.test(url.pathname) ? `${url.pathname.slice(1).replace(/\/$/, '')}/index.html` : decodeURIComponent(url.pathname.slice(1));
-    const file = resolve(dist, path);
-    if (file !== dist && !file.startsWith(`${dist}${sep}`)) return response({ error: 'Caminho inválido.' }, 400);
-    if (path === 'index.html' || path === 'app/index.html') return new Response((await readFile(file, 'utf8')).replace('</head>', '<meta name="strukt-mode" content="remote"></head>'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    if (path === 'setup/index.html') return new Response(await readFile(file, 'utf8'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
-    return await options.asset(file) ?? new Response('Não encontrado.', { status: 404 });
+    return frontend(url);
   };
 
   return async (request: Request, upgrade: CollaborationUpgrade, info?: RequestInfo): Promise<Response | undefined> => {

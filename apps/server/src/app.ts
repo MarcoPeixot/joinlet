@@ -234,6 +234,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     const repositoryAi=provider(); if(repositoryAi) ws.repositoryAnalyzer=repositoryAnalyzer(repositoryAi.client,repositoryAi.models.edit);
     if (integrations) ws.notify = (event) => void integrations.notify(event);
+    if (share) ws.sealItem = async (kind, slug) => (await share.seal(dir, `${kind}:${slug}`)) ?? (async () => {});
     const server = createStruktServer(ws, { runner: withGithubToken(runner, token, oauthConfigured()) });
     await server.connect(transport);
     return transport.handleRequest(c.req.raw);
@@ -616,6 +617,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     try {
       const storage = createFsAdapter(ws.archDir);
       if (path) return c.json({ text: await storage.read(path) });
+      if (c.req.query('trash')) return c.json({ files: await storage.trashFiles!() });
       const files = await storage.list();
       const stamps = Object.fromEntries(await Promise.all(files.filter((file) => !file.startsWith('versions/') && !file.startsWith('context/') && !file.startsWith('comments/')).map(async (file) => [file, (await stat(join(ws.archDir, file))).mtimeMs] as const)));
       return c.json({ files, stamps, root: ws.root });

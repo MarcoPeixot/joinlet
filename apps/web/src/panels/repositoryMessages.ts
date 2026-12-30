@@ -1,6 +1,34 @@
 import { registerTranslations,uiText } from '../i18n';
 
 registerTranslations({
+  "Sincronizar": "Sync",
+  "O Joinlet não conseguiu publicar no GitHub. Ele tenta de novo sozinho; se continuar, desconecte e conecte o repositório.": "Joinlet could not publish to GitHub. It retries by itself; if this persists, disconnect and reconnect the repository.",
+  "A arquitetura precisa de reparo antes de publicar: {0}": "The architecture needs repair before publishing: {0}",
+  "O Joinlet não está publicando no GitHub": "Joinlet is not publishing to GitHub",
+  "Suas alterações continuam salvas na nuvem.": "Your changes are still saved in the cloud.",
+  "O Joinlet tenta de novo sozinho.": "Joinlet tries again by itself.",
+  "O GitHub não aceita mais a autorização do Joinlet. Autorize o GitHub de novo.": "GitHub no longer accepts Joinlet’s authorization. Authorize GitHub again.",
+  "O Joinlet perdeu a permissão de escrita neste repositório. Devolva o acesso no GitHub ou peça a quem administra o repositório.": "Joinlet lost write access to this repository. Restore access on GitHub or ask whoever manages the repository.",
+  "O repositório está arquivado no GitHub. Desarquive-o nas configurações do repositório.": "The repository is archived on GitHub. Unarchive it in the repository settings.",
+  "O repositório está desativado no GitHub. Fale com quem administra o repositório ou com o suporte do GitHub.": "The repository is disabled on GitHub. Contact whoever manages it or GitHub support.",
+  "O GitHub não encontra o repositório: ele foi removido, renomeado ou o acesso do Joinlet foi retirado. Restaure o repositório ou o acesso, ou desconecte e conecte outro.": "GitHub cannot find the repository: it was removed, renamed or Joinlet’s access was withdrawn. Restore the repository or the access, or disconnect and connect another one.",
+  "A branch conectada não existe mais no GitHub. Recrie a branch, ou desconecte e conecte outra.": "The connected branch no longer exists on GitHub. Recreate it, or disconnect and connect another one.",
+  "Uma regra de proteção de branch recusou o envio. Nas configurações do repositório no GitHub, libere as branches strukt/* nas regras e na proteção de branch, depois use Sincronizar no painel do GitHub.": "A branch protection rule refused the push. In the repository settings on GitHub, allow the strukt/* branches in rulesets and branch protection, then use Sync in the GitHub panel.",
+  "O GitHub não está respondendo. Você não precisa fazer nada.": "GitHub is not responding. There is nothing you need to do.",
+  "Conflito entre a branch do projeto e a do Joinlet. Resolva no pull request (Resolve conflicts) ou feche o pull request.": "The project branch and the Joinlet branch conflict. Resolve it in the pull request (Resolve conflicts) or close the pull request.",
+  "O GitHub e o editor mudaram o mesmo arquivo: {0}. Feche o pull request para publicar a versão do editor, ou desfaça a mudança no GitHub.": "GitHub and the editor changed the same file: {0}. Close the pull request to publish the editor’s version, or undo the change on GitHub.",
+  "O GitHub recusou a publicação. O Joinlet tenta de novo; se continuar, desconecte e conecte o repositório.": "GitHub refused the publication. Joinlet will retry; if it persists, disconnect and reconnect the repository.",
+  "O Joinlet não conseguiu concluir o pedido sobre o repositório. Confira a conexão e as permissões.": "Joinlet could not complete this repository request. Check the connection and permissions.",
+  "O repositório foi renomeado no GitHub para {0}. A publicação continua lá.": "The repository was renamed on GitHub to {0}. Publication continues there.",
+  "Abrir pull request": "Open pull request",
+  "Pull request aberto": "Pull request open",
+  "Pull request juntado": "Pull request merged",
+  "Pull request fechado sem juntar": "Pull request closed without merging",
+  "Abrir painel do GitHub": "Open GitHub panel",
+  "Autorizar GitHub de novo": "Authorize GitHub again",
+  "Você cancelou a autorização no GitHub. Nada mudou.": "You cancelled the authorization on GitHub. Nothing changed.",
+  "O GitHub não concluiu a autorização. Nada mudou.": "GitHub did not complete the authorization. Nothing changed.",
+  "Tentar de novo": "Try again",
   "A conexão com GitHub ainda não foi habilitada pelo administrador do Joinlet.": "GitHub connections have not been enabled by the Joinlet administrator yet.",
   "Nenhum repositório com acesso de escrita foi encontrado. Instale a GitHub App nos repositórios desejados e confira suas permissões.": "No repositories with write access were found. Install the GitHub App on the desired repositories and check your permissions.",
   "Instalar ou configurar a GitHub App": "Install or configure the GitHub App",
@@ -57,6 +85,7 @@ registerTranslations({
   "Conectando ao GitHub…": "Connecting to GitHub…",
   "Carregando seus repositórios…": "Loading your repositories…",
   "Arquitetura criada": "Architecture created",
+  "Sem código para ler: pasta vazia ou ignorada pelo Git": "No code to read: the folder is empty or ignored by Git",
   "Aguardando o comando. Esta tela avança sozinha quando a pasta conectar.": "Waiting for the command. This screen moves on by itself once the folder connects.",
   "Próximo passo": "Next step",
   "Próximo passo: deixe seu agente caprichar": "Next step: let your agent polish it",
@@ -100,10 +129,50 @@ registerTranslations({
   "O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.": "The document was edited manually. Review the generated update before replacing it.",
   "O diagrama existente não tem base de análise. Revise a primeira mesclagem.": "The existing diagram has no analysis baseline. Review its first merge.",
   "Pasta sem Git; a sincronização local continua disponível.": "This folder has no Git repository; local synchronization remains available.",
-  "Git não está instalado; a sincronização da pasta continua disponível.": "Git is not installed; folder synchronization remains available."
+  "Git não está instalado; a sincronização da pasta continua disponível.": "Git is not installed; folder synchronization remains available.",
+  "Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.": "Left out, no permission to read it: {0}. Allow reading it in the .arch folder.",
+  "Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.": "Left out, larger than 1 MB: {0}. Split the file or move it out of .arch.",
+  "Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, \"-\" e \"_\".": "Left out, Joinlet does not use this name: {0}. Use unaccented letters, numbers, \"-\" and \"_\".",
+  "Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.": "Left out because it is a symbolic link: {0}. Replace the link with a copy of the file.",
+  "Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.": "More files were left out and are not shown here: {0}. The terminal lists all of them."
 });
 
+const PROBLEM: Record<string, string> = {
+  authorization: 'O GitHub não aceita mais a autorização do Joinlet. Autorize o GitHub de novo.',
+  permission: 'O Joinlet perdeu a permissão de escrita neste repositório. Devolva o acesso no GitHub ou peça a quem administra o repositório.',
+  archived: 'O repositório está arquivado no GitHub. Desarquive-o nas configurações do repositório.',
+  disabled: 'O repositório está desativado no GitHub. Fale com quem administra o repositório ou com o suporte do GitHub.',
+  not_found: 'O GitHub não encontra o repositório: ele foi removido, renomeado ou o acesso do Joinlet foi retirado. Restaure o repositório ou o acesso, ou desconecte e conecte outro.',
+  branch_missing: 'A branch conectada não existe mais no GitHub. Recrie a branch, ou desconecte e conecte outra.',
+  protected: 'Uma regra de proteção de branch recusou o envio. Nas configurações do repositório no GitHub, libere as branches strukt/* nas regras e na proteção de branch, depois use Sincronizar no painel do GitHub.',
+  unavailable: 'O GitHub não está respondendo. Você não precisa fazer nada.',
+};
+const LEFT_OUT: Record<string, string> = {
+  'no permission to read it': 'Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.',
+  'larger than 1 MB': 'Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.',
+  'Joinlet does not use this name': 'Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, "-" e "_".',
+  'it is a symbolic link': 'Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.',
+  'more files not listed here': 'Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.',
+};
+/** Why publication stopped and what to do about it. */
+export function problemMessage(connection: { problem?: string | null; error?: string }): string {
+  const { problem, error = '' } = connection;
+  // A refusal by protection waits for the person: repeating it on a timer would only be refused again.
+  if (problem && Object.hasOwn(PROBLEM, problem)) return uiText(PROBLEM[problem]!) + (problem === 'protected' ? '' : ' ' + uiText('O Joinlet tenta de novo sozinho.'));
+  if (problem === 'conflict') {
+    const file = /changed the same file: (.+)$/.exec(error);
+    return file ? uiText('O GitHub e o editor mudaram o mesmo arquivo: {0}. Feche o pull request para publicar a versão do editor, ou desfaça a mudança no GitHub.', [file[1]!]) : uiText('Conflito entre a branch do projeto e a do Joinlet. Resolva no pull request (Resolve conflicts) ou feche o pull request.');
+  }
+  const known = repositoryMessage(error);
+  return problem === 'other' && known === error ? uiText('O Joinlet não conseguiu publicar no GitHub. Ele tenta de novo sozinho; se continuar, desconecte e conecte o repositório.') : known;
+}
+
 export function repositoryMessage(message: string): string {
+  if(message.startsWith('Architecture needs repair: '))return uiText('A arquitetura precisa de reparo antes de publicar: {0}',[message.slice('Architecture needs repair: '.length)]);
+  if(message==='GitHub refused the publication.')return uiText('O GitHub recusou a publicação. O Joinlet tenta de novo; se continuar, desconecte e conecte o repositório.');
+  if(message.startsWith('Joinlet could not complete this repository request'))return uiText('O Joinlet não conseguiu concluir o pedido sobre o repositório. Confira a conexão e as permissões.');
+  const renamed=/^The repository was renamed on GitHub to (\S+)\. Publication continues there\.$/.exec(message);
+  if(renamed)return uiText('O repositório foi renomeado no GitHub para {0}. A publicação continua lá.',[renamed[1]!]);
   const preserved=/^Existing diagram preserved: (\S+)\. Discovered source was assigned to (\S+); review \.arch\/sources\.json\.$/.exec(message);
   if(preserved)return uiText('O diagrama {0} foi preservado. A fonte foi vinculada a {1}; revise os mapeamentos antes de compartilhar.',[preserved[1]!,preserved[2]!]);
   if(message==='GitHub repository connections are not configured on this Joinlet server.')return uiText('A conexão com GitHub ainda não foi habilitada pelo administrador do Joinlet.');
@@ -122,6 +191,8 @@ export function repositoryMessage(message: string): string {
   if(message.startsWith('Repository changed during analysis'))return uiText('O código mudou durante a análise. Sincronize novamente para usar a revisão atual.');
   if(message.startsWith('Inventory limit')||message.startsWith('AI analysis budget'))return uiText('O limite da análise foi atingido. Ajuste as regras de inclusão e exclusão.');
   if(message.startsWith('Unreadable, binary or oversized file: '))return uiText('Arquivo ilegível, binário ou grande demais: {0}',[message.split(': ').slice(1).join(': ')]);
+  const out=/^Left out, (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|more files not listed here): ([\s\S]*)$/.exec(message);
+  if(out)return uiText(LEFT_OUT[out[1]!]!,[out[2]!]);
   if(message.startsWith('AI input requires a narrower file: '))return uiText('Divida ou exclua este arquivo para análise de IA: {0}',[message.split(': ').slice(1).join(': ')]);
   if(message.startsWith('Repository architecture document was edited manually'))return uiText('O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.');
   if(message.startsWith('An existing repository diagram has no managed baseline'))return uiText('O diagrama existente não tem base de análise. Revise a primeira mesclagem.');
