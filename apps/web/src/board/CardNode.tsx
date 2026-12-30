@@ -4,7 +4,7 @@ import type { BoardCard, ItemKind } from '@strukt/workspace';
 import { NodeToolbar, Position } from '@xyflow/react';
 import { ArrowUpRight } from 'lucide-react';
 import type { NodeProps } from '@xyflow/react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../docs/markdown';
 import { sketchThumbnail } from '../sketch/thumbnail';
 import { useUi } from '../ui/uiStore';
@@ -87,6 +87,22 @@ function OpenCard({ card }: { card: BoardCard }) {
 
 function NoteBody({ card, autoFocus, overview }: { card: BoardCard; autoFocus: boolean; overview: OverviewScope }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // Text that was not typed here (a note kept as a copy, a reload) starts a fresh textarea: the browser's own undo
+  // would otherwise apply what was typed on top of the other text.
+  const value = card.text ?? '';
+  const typed = useRef(value);
+  const swaps = useRef(0);
+  const refocus = useRef(false);
+  if (value !== typed.current) {
+    typed.current = value;
+    swaps.current++;
+    refocus.current = document.activeElement === ref.current;
+  }
+  const swap = swaps.current;
+  useLayoutEffect(() => {
+    if (refocus.current) ref.current?.focus({ preventScroll: true });
+    refocus.current = false;
+  }, [swap]);
   // `preventScroll`: focusing must not scroll the board's pane (the note is already placed in view).
   useEffect(() => {
     if (autoFocus) ref.current?.focus({ preventScroll: true });
@@ -95,12 +111,16 @@ function NoteBody({ card, autoFocus, overview }: { card: BoardCard; autoFocus: b
     <>
       <div className="strukt-card__grip" aria-hidden />
       <textarea
+        key={swap}
         ref={ref}
         className="strukt-card__note nodrag nowheel"
         aria-label={uiText("Texto da nota")}
         placeholder={uiText("Escreva…")}
-        value={card.text ?? ''}
-        onChange={(event) => overview.setNote(card.id, { text: event.target.value })}
+        value={value}
+        onChange={(event) => {
+          typed.current = event.target.value;
+          overview.setNote(card.id, { text: event.target.value });
+        }}
       />
     </>
   );
