@@ -8,6 +8,8 @@ export interface StorageAdapter {
   readonly kind: 'memory' | 'indexeddb' | 'folder';
   /** Shown in the UI: "Navegador" or the folder name. */
   readonly label: string;
+  /** Set when this reader may never write: loading then skips the conversions it would persist. */
+  readonly readOnly?: boolean;
   read(path: string): Promise<string | null>;
   write(path: string, text: string): Promise<void>;
   /** Removing a missing file is not an error. */

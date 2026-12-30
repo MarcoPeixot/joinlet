@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
@@ -8,6 +9,9 @@ import { join } from 'node:path';
 // The agent is the real MCP SDK client (discovery, dynamic registration, PKCE), as Claude Code uses it.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+// The agent authorization pages follow the browser's language.
+test.use({ locale: 'pt-BR' });
 
 let root: string, origin: string, seeded: { tokenA: string; loja: string; tokenB: string }, backend: ReturnType<typeof spawn>;
 const checkout = new URL('../../..', import.meta.url).pathname;
@@ -109,4 +113,62 @@ test('the chat connects a local agent over OAuth and its edits show live on the 
   await expect(canvas.getByText('Redis', { exact: true })).toBeVisible({ timeout: 30_000 });
   await agent.close();
   receiver.close();
+});
+
+/** What an agent does before opening the browser: registers itself and builds the authorization address. */
+async function authorization(name: string) {
+  const redirect = 'http://localhost:41699/callback', verifier = 'e2e-agent-verifier-'.repeat(3);
+  const client = await (await fetch(`${origin}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: name, redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }) })).json() as { client_id: string };
+  const url = `${origin}/authorize?${new URLSearchParams({ client_id: client.client_id, redirect_uri: redirect, response_type: 'code', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'strukt', resource: `${origin}/mcp`, state: 'e2e' })}`;
+  const token = async (code: string) => await (await fetch(`${origin}/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: client.client_id, code, redirect_uri: redirect, code_verifier: verifier }) })).json() as { access_token: string; scope: string };
+  return { url, redirect, token };
+}
+
+test('a signed-out person creates an account on the way, gives read-only access and disconnects it in Settings', async ({ page }) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(20_000);
+  const agent = await authorization('Agente só leitura');
+  // The agent's own loopback address: the browser only has to reach it.
+  let callback: URL | undefined;
+  await page.route(`${agent.redirect}*`, route => { callback = new URL(route.request().url()); return route.fulfill({ body: 'ok' }); });
+
+  await page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+  await page.goto(agent.url);
+  await page.getByRole('link', { name: 'Entrar no Joinlet' }).click();
+  await expect(page.getByRole('heading', { name: 'Entre para autorizar o agente' })).toBeVisible();
+  await page.getByRole('button', { name: 'Criar uma conta' }).click();
+  await page.getByLabel('E-mail', { exact: true }).fill('new-person@example.test');
+  await page.getByLabel('Senha', { exact: true }).fill('synthetic!pass');
+  await page.getByLabel('Confirmar senha', { exact: true }).fill('synthetic!pass');
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+
+  await expect(page.getByRole('heading', { name: 'Autorizar agente no Joinlet' })).toBeVisible();
+  await page.getByLabel('Somente leitura').check();
+  await page.getByRole('button', { name: 'Autorizar' }).click();
+  await expect.poll(() => callback?.searchParams.get('code')).toBeTruthy();
+  const tokens = await agent.token(callback!.searchParams.get('code')!);
+  expect(tokens.scope).toBe('strukt:read');
+  const call = () => fetch(`${origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) });
+  const tools = await (await call()).text();
+  expect(tools).toContain('list_diagrams');
+  expect(tools).not.toContain('"write_doc"');
+
+  await page.goto(`${origin}/app/?lang=pt-BR`);
+  await page.getByRole('button', { name: 'Configurações (⌘,)' }).click();
+  const row = page.getByRole('region', { name: 'Agentes conectados' }).getByRole('listitem', { name: 'Agente só leitura' });
+  await expect(row).toContainText('My workspace · Somente leitura');
+  await expect(row).toContainText('Último uso em');
+  await row.getByRole('button', { name: 'Desconectar' }).click();
+  await expect(page.getByText('Nenhum agente tem acesso à sua conta.')).toBeVisible();
+  expect((await call()).status).toBe(401);
+});
+
+test('refusing tells the agent right away', async ({ page }) => {
+  const agent = await authorization('Agente recusado');
+  let callback: URL | undefined;
+  await page.route(`${agent.redirect}*`, route => { callback = new URL(route.request().url()); return route.fulfill({ body: 'ok' }); });
+  await page.goto(agent.url);
+  await page.getByRole('button', { name: 'Recusar' }).click();
+  await expect.poll(() => callback?.searchParams.get('error')).toBe('access_denied');
+  expect(callback!.searchParams.get('state')).toBe('e2e');
 });
