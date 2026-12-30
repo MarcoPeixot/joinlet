@@ -1540,10 +1540,16 @@
         "snippet": "55b590d7"
       },
       {
-        "contains": "import { anyChange, diffRefs, diffWorktree, renderDiffMarkdown } from './diff';",
+        "contains": "import { access, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';",
         "line": 1,
         "path": "packages/git/src/publish.ts",
-        "snippet": "1b818389"
+        "snippet": "a9fb6f00"
+      },
+      {
+        "contains": "'node:path'",
+        "line": 2,
+        "path": "packages/git/src/publish.ts",
+        "snippet": "abb64694"
       },
       {
         "contains": "import { execFile } from 'node:child_process';",
@@ -1552,10 +1558,16 @@
         "snippet": "21428736"
       },
       {
-        "contains": "import type { CommandResult, CommandRunner } from './run';",
+        "contains": "import { execFileSync } from 'node:child_process';",
         "line": 1,
         "path": "packages/git/src/testing.ts",
-        "snippet": "8dfcb120"
+        "snippet": "ff18bd9f"
+      },
+      {
+        "contains": "'node:fs'",
+        "line": 2,
+        "path": "packages/git/src/testing.ts",
+        "snippet": "41ec76bf"
       }
     ],
     "repo_86104d06094ed0": [
