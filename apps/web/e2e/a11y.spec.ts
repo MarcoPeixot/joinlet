@@ -29,6 +29,8 @@ test('deleting a diagram offers "Desfazer" and undoing restores title and nodes'
   await sidebar(page).getByRole('button', { name: 'Novo diagrama' }).click();
   await page.getByRole('textbox', { name: 'Nome do diagrama' }).fill('Pagamentos');
   await page.keyboard.press('Enter');
+  // The new diagram opens a moment later: a node added before that lands in the one being left.
+  await expect(node(page, 'Kafka')).toHaveCount(0);
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
   await page.keyboard.type('Stripe');
   await page.keyboard.press('Enter');
