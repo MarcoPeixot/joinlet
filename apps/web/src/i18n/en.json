@@ -3225,5 +3225,9 @@
   "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
   "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
   "Sem trocar a sua branch, commita": "Without switching your branch, commits",
-  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject.",
+  "Abrindo o novo item. Pode começar a digitar.": "Opening the new item. You can start typing.",
+  "Texto digitado": "Typed text",
+  "O documento não abriu. O que você digitou está aqui: copie antes de fechar.": "The document did not open. What you typed is here: copy it before closing.",
+  "Quadro do diagrama": "Diagram board"
 }
