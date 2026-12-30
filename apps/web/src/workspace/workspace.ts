@@ -49,6 +49,8 @@ const PREVIOUS_UNSAVED = uiText("Algumas mudanças do workspace anterior não pu
  * computed from (and sent to) the workspace that queued it, never the new one.
  */
 interface Session {
+  /** The trash as last listed on screen. */
+  trashed?: TrashEntry[];
   data: WorkspaceData;
   adapter: StorageAdapter;
 }
@@ -65,6 +67,12 @@ export async function flushAndDispose(saver: Saver, stop: () => void): Promise<v
     saver.dispose();
   }
 }
+
+/** A host refuses a guest the name of a missing file that its trash holds: that file is taken too. */
+const exists = (adapter: StorageAdapter, path: string): Promise<boolean> => adapter.read(path).then((text) => text !== null, (error) => {
+  if (error instanceof StorageConflict) return true;
+  throw error;
+});
 
 function createWorkspaceStore() {
   return createStore<WorkspaceState>()(() => ({
@@ -177,7 +185,8 @@ export interface Workspace {
   reload(): Promise<string[]>;
   /** What an agent deleted and can still be brought back. */
   trash(): Promise<TrashEntry[]>;
-  restoreDeleted(id: string): Promise<void>;
+  /** `false`: someone else brought it back (or threw it away) first. */
+  restoreDeleted(id: string): Promise<boolean>;
   emptyTrash(): Promise<void>;
   close(): Promise<void>;
 }
@@ -631,7 +640,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       if (!owner || !slug || current.view.kind !== 'diagram' || state.readOnly || state.pending) throw new Error(uiText("Abra um diagrama editável para dividir."));
       const snapshots = splitDiagram(state.model, state.layout, parts);
       const files = await owner.adapter.list();
-      const occupied = (id: string) => files.some(path => path.startsWith(`diagrams/${id}.`) || path.startsWith(`versions/${id}/`) || path === `comments/diagram-${id}.json`);
+      const trashed = await listTrash(owner.adapter).catch(() => []);
+      const occupied = (id: string) => trashed.some(entry => entry.kind === 'diagram' && entry.slug === id) || files.some(path => path.startsWith(`diagrams/${id}.`) || path.startsWith(`versions/${id}/`) || path === `comments/diagram-${id}.json`);
       const folder = before.manifest.diagrams.find(item => item.slug === slug)?.folder;
       let next = renameItem(before, 'diagram', slug, parts[0]!.title);
       const slugs = [slug];
@@ -639,7 +649,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         // A stale file on disk or a deletion inside its undo window must never be overwritten.
         let title = part.title;
         let added = addItem(next, 'diagram', title, part);
-        while ([...versionGuards].some(g => g(added.slug)) || occupied(added.slug) || await owner.adapter.read(diagramPath(added.slug)) !== null) {
+        while ([...versionGuards].some(g => g(added.slug)) || occupied(added.slug) || await exists(owner.adapter, diagramPath(added.slug))) {
           signal.throwIfAborted();
           title = `${part.title} ${crypto.randomUUID().slice(0, 8)}`;
           added = addItem(next, 'diagram', title, part);
@@ -685,7 +695,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       const taken = new Set(data().manifest[ITEM_LIST[kind]].map((item) => item.slug));
       // A name in the agent's trash stays reserved, so bringing that item back finds its history. A host that takes
       // the creation in one write refuses it itself: asking first would lose an item whose tab closes right away.
-      if (owner && !(isCollaborativeSource(owner.adapter.label) && owner.adapter.batch)) for (const entry of await listTrash(owner.adapter).catch(() => [])) if (entry.kind === kind) taken.add(entry.slug);
+      // With one write, the list already on screen picks a free name at once: a tab closing right away keeps the item.
+      const held = !owner ? [] : isCollaborativeSource(owner.adapter.label) && owner.adapter.batch ? owner.trashed ?? [] : await listTrash(owner.adapter).catch(() => []);
+      for (const entry of held) if (entry.kind === kind) taken.add(entry.slug);
       let slug = uniqueSlug(name, taken);
       let claimed: Record<string, string> = {};
       let inOneWrite = false;
@@ -771,12 +783,14 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       if (!valid()) throw new Error(uiText("O workspace mudou ou está em modo somente leitura. Peça a criação novamente."));
       if (!items.length || items.length > 8 || items.some(item => !item.title.trim() || item.title.length > 120 || item.folder && !normalizeFolder(item.folder))) throw new Error(uiText("Criação inválida: use até oito itens com título e pasta válidos."));
       const files = await owner!.adapter.list();
+      const trashed = await listTrash(owner!.adapter).catch(() => []);
       let next = before;
       const created: RemovedItem[] = [];
       for (const item of items) {
         signal.throwIfAborted();
         const key = ITEM_LIST[item.kind];
         const taken = new Set(next.manifest[key].map(entry => entry.slug));
+        for (const entry of trashed) if (entry.kind === item.kind) taken.add(entry.slug);
         for (const path of files) {
           const match = new RegExp(`^${key}/([^/.]+)[.]`).exec(path);
           if (match) taken.add(match[1]!);
@@ -787,7 +801,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         }
         let slug = uniqueSlug(item.title, taken);
         const pathOf = item.kind === 'diagram' ? diagramPath : item.kind === 'doc' ? docPath : sketchPath;
-        while ((item.kind === 'diagram' && [...versionGuards].some(g => g(slug))) || await owner!.adapter.read(pathOf(slug)) !== null) {
+        while ((item.kind === 'diagram' && [...versionGuards].some(g => g(slug))) || await exists(owner!.adapter, pathOf(slug))) {
           signal.throwIfAborted(); taken.add(slug); slug = uniqueSlug(item.title, taken);
         }
         const added = addItem(next, item.kind, slug, item.content);
@@ -1288,22 +1302,25 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // A folder opened in the browser has nothing else running to expire its trash. Elsewhere the host does, by its
       // own clock: this device's may be wrong.
       if (session.adapter.expiresTrash) await emptyTrash(session.adapter, 'expired').catch(() => {});
-      return listTrash(session.adapter);
+      return session.trashed = await listTrash(session.adapter);
     },
 
     async emptyTrash() {
-      if (session) await emptyTrash(session.adapter);
+      if (!session) return;
+      await emptyTrash(session.adapter);
+      session.trashed = [];
     },
 
     restoreDeleted(id) {
       // One at a time: each rewrites the list, and two at once would drop the first item from it.
       const run = restoring.then(async () => {
-        if (!session) return;
+        if (!session) return true;
         await saver?.flush();
-        await restoreTrash(session.adapter, id);
+        const back = await restoreTrash(session.adapter, id);
         await api.reload();
+        return back !== null;
       });
-      restoring = run.catch(() => {});
+      restoring = run.then(() => {}, () => {});
       return run;
     },
 

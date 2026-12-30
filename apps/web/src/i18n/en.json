@@ -1430,6 +1430,7 @@
   "Restaurar {0}": "Restore {0}",
   "Restaurar": "Restore",
   "Não foi possível restaurar. Tente de novo.": "Could not restore. Try again.",
+  "Este item já voltou.": "This item is already back.",
   "Não foi possível desfazer agora; tente de novo.": "Could not undo right now; try again.",
   "Sem perder o contexto.": "Without losing context.",
   "Sem permissão para a pasta.": "No permission for this folder.",
