@@ -228,3 +228,13 @@ describe('sealing a room before its item is deleted', () => {
     expect(release.live).toEqual({ 'docs/a.md': 'typed' });
   });
 });
+
+describe('reading a workspace', () => {
+  it('waits for its own rooms only, never for one of another workspace', async () => {
+    const rooms = createCollaborationRooms({
+      load: (name) => name.startsWith('["b"') ? new Promise<Y.Doc>(() => {}) : Promise.resolve(new Y.Doc()), append: async () => {}, project: () => {},
+    });
+    void rooms.join('["b","doc:notas"]', { id: 'p', send: () => {}, close: () => {} });
+    await expect(rooms.flush('a')).resolves.toBeUndefined();
+  });
+});

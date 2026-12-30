@@ -19,6 +19,9 @@ import { errorInfo, logEvent } from './requestLog';
 
 /** Live connections of one account at once: each may hold a whole room's state in its send buffer. */
 export const ACCOUNT_SOCKETS = 500;
+/** Guests of an account: what one of them may hold, and what stays for the owner whatever they all do. */
+export const GUEST_SOCKETS = 50;
+export const OWNER_SOCKETS = 100;
 const TOO_MANY_TABS = 'Há abas e convidados demais conectados nesta conta. Feche algumas: a conexão volta sozinha. Nada foi perdido. / Too many tabs and guests are connected on this account. Close some: the connection comes back by itself. Nothing was lost.';
 
 const vanishedWorkspace = (repo: string): StorageAdapter => ({
@@ -158,10 +161,16 @@ export function createRemoteCollaboration(
           send: (packet: Uint8Array) => { if (websocket.bufferedAmount > 2_000_000) websocket.close(1013); else websocket.send(packet); },
           close: (code: number) => websocket.close(code),
         };
-        const account = accountOf(scope), open = (sessions.get(account) ?? 0) + 1;
-        sessions.set(account, open);
-        websocket.once('close', () => { const left = sessions.get(account)! - 1; if (left) sessions.set(account, left); else sessions.delete(account); });
-        const joined = open > ACCOUNT_SOCKETS
+        const account = accountOf(scope);
+        const limits: [string, number][] = [[account, ACCOUNT_SOCKETS]];
+        if (cloud && !cloud.owner) limits.push([`${account} guests`, ACCOUNT_SOCKETS - OWNER_SOCKETS], [`${account} ${member}`, GUEST_SOCKETS]);
+        // Only admitted connections count: a refused one that never finishes closing must not hold a place.
+        const full = limits.some(([key, limit]) => (sessions.get(key) ?? 0) >= limit);
+        if (!full) {
+          for (const [key] of limits) sessions.set(key, (sessions.get(key) ?? 0) + 1);
+          websocket.once('close', () => { for (const [key] of limits) { const left = sessions.get(key)! - 1; if (left) sessions.set(key, left); else sessions.delete(key); } });
+        }
+        const joined = full
           ? (peer.send(collaborationPacket(COLLAB_ERROR, new TextEncoder().encode(TOO_MANY_TABS))), Promise.reject(new CollaborationBusy(TOO_MANY_TABS)))
           : rooms.join(room, peer);
         void joined.then(() => {
