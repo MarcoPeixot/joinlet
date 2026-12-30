@@ -159,7 +159,9 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
   return {
     /** Before a workspace is read: applies the updates in flight, then writes what is still waiting to be projected. */
     async flush(scope: string): Promise<void> {
-      await Promise.all([...rooms.values()].map(async (pending) => (await pending.catch(() => null))?.queue.catch(() => {})));
+      // Only this scope's: a read must not wait for a room of someone else.
+      const own = `[${JSON.stringify(scope)},`;
+      await Promise.all([...rooms].filter(([name]) => name.startsWith(own)).map(async ([, pending]) => (await pending.catch(() => null))?.queue.catch(() => {})));
       await store.flushScope?.(scope);
     },
     /** Everyone connected to any room, once each (by client id; a guest without one counts once per connection). */
