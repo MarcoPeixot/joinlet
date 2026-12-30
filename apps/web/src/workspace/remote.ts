@@ -88,11 +88,17 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   }
   /** A read-only link sends no write; a `comment` link still writes comments (the host holds it to its own rule). */
   const blocked = (path: string) => session.readOnly === true && !(session.role === 'comment' && path.startsWith('comments/'));
+  /** Bytes being sent with `keepalive`: the browser allows 64 KB at a time. */
+  let leaving = 0;
   const post = async (path: string, body: Record<string, unknown>) => {
+    const text = JSON.stringify({ repo: session.repo, ...body });
+    // A save still on its way when the tab closes or reloads is delivered anyway. A larger one only has the warning.
+    const size = new TextEncoder().encode(text).length, keepalive = leaving + size <= 60_000;
+    if (keepalive) leaving += size;
     const data = await request(path, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
-      body: JSON.stringify({ repo: session.repo, ...body }),
-    });
+      body: text, keepalive,
+    }).finally(() => { if (keepalive) leaving -= size; });
     if (typeof data.revision === 'number') {
       revision = data.revision;
       revisionCheckedAt = Date.now();
@@ -159,7 +165,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);
     },
-    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[]) {
+    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[], options?: {claim?:string}) {
       const writable = changes.filter(change => !(session.mode === 'cloud' && change.path.startsWith('context/')) && !blocked(change.path));
       if (!writable.length) return;
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
@@ -189,6 +195,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             for(const change of sent) {
               const theirs=(await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string|null;
               if(theirs===change.expected){next.push(change);continue;}
+              // A new item whose file is taken: nothing is written, the caller picks another name.
+              if(change.path===options?.claim)throw error;
               moved=true;
               let text=change.text;
               if(change.path===MANIFEST_PATH) {
