@@ -22,6 +22,16 @@ test('cold production editor stays within the complete JavaScript loading budget
  await page.reload();await expect(page.locator('.cm-editor').first()).toBeVisible();
 });
 
+test('something is on screen before the app and its styles arrive, in the chosen language and theme',async({page,context})=>{
+ await context.route(/\/assets\/.*\.(js|css)$/,()=>{});
+ await page.addInitScript(()=>{localStorage.setItem('joinlet:locale','pt-BR');localStorage.setItem('strukt:theme','light');});
+ await page.goto('/app/',{waitUntil:'commit'});
+ await expect.poll(()=>page.evaluate(()=>performance.getEntriesByName('first-contentful-paint').length)).toBe(1);
+ await expect(page.locator('#boot')).toHaveText(/Abrindo workspace…/,{useInnerText:true});
+ await expect(page.locator('#boot')).not.toContainText('Opening',{useInnerText:true});
+ await expect(page.locator('#boot')).toHaveCSS('background-color','rgb(251, 252, 254)');
+});
+
 for(const consent of ['allowed','declined'] as const)test(`production analytics respects ${consent} consent and keeps the editor usable`,async({page,context})=>{
  const events:unknown[]=[];
  await context.route('**/app/**',async route=>{if(route.request().resourceType()!=='document')return route.continue();const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace('<head>','<head><meta name="joinlet-analytics" content="/telemetry"><meta name="joinlet-analytics-source" content="editor">')});});
