@@ -1,6 +1,8 @@
 import { Download, GitBranch } from 'lucide-react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useEffect, useState } from 'react';
-import { systemMessage, uiText } from '../i18n';
+import { uiText } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
@@ -26,7 +28,7 @@ export function LocalGitBranches({ root, refresh, publishing }: { root: string; 
         if (!response.ok) throw new Error(body.error);
         if (!controller.signal.aborted) { setInfo(body); setBranch(body.current); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+        if (!controller.signal.aborted) setError(errorText(cause));
       }
     })();
     return () => controller.abort();
@@ -47,7 +49,7 @@ export function LocalGitBranches({ root, refresh, publishing }: { root: string; 
       requestFit();
       await refresh();
     } catch (cause) {
-      setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+      setError(errorText(cause));
     } finally {
       reload(value => value + 1);
       setBusy(false);
@@ -68,7 +70,7 @@ export function LocalGitBranches({ root, refresh, publishing }: { root: string; 
       </div>
       <p className="text-caption text-muted">{info.upstream ? uiText("Upstream: {0}", [info.upstream]) : uiText("A branch atual não tem upstream configurada.")}</p>
     </>}
-    {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
     {busy && <Modal open onClose={() => {}} closeLabel={null} label={uiText("Atualizando branch…")}>
       <p className="p-4 text-body" role="status">{uiText("Atualizando branch…")}</p>
     </Modal>}

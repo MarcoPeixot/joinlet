@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import type { ComponentPreset } from '@strukt/core';
 import { emptyLibrary } from '@strukt/workspace';
 import type { DiagramSnapshot, StorageAdapter, WorkspaceLibrary } from '@strukt/workspace';
@@ -48,5 +49,5 @@ export function removeCustomComponent(id: string): void {
       if (workspace.storage() !== owner) return showToast(uiText("Abra o workspace anterior para editar sua biblioteca."));
       updateWorkspaceLibrary((library) => ({ ...library, components: [...library.components.filter((entry) => entry.id !== id), existing] }));
     } });
-  } catch (error) { showToast(error instanceof Error ? error.message : uiText("Não foi possível editar a biblioteca.")); }
+  } catch (error) { showToast(errorText(error)); }
 }

@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { compareModels, diffModels, renamesIn } from '@strukt/core';
 import type { LayoutState } from '@strukt/core';
 import { deserializeDiagram, emptyShared, parseFlows, parseShared, printFlows, stableStringify } from '@strukt/workspace';
@@ -69,7 +70,7 @@ export const branchCompareStore = createStore<BranchCompareState>()((set, get) =
     set({ status: 'ready', error: null, ref: response.ref, preview, oldLayout: parsed.snapshot.layout, details });
     return true;
     } catch (error) {
-      if (id === requestId) set({ status: 'error', error: error instanceof Error ? error.message : uiText("Não foi possível comparar os diagramas.") });
+      if (id === requestId) set({ status: 'error', error: errorText(error) });
       return false;
     }
   },
