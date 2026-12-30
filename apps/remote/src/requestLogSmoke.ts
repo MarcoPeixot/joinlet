@@ -25,7 +25,7 @@ const server = remote.app.listen(port, '127.0.0.1');
 server.on('upgrade', (req, socket, head) => void collaboration.upgrade(req, socket, head));
 
 try {
-  const account = remote.auth.accounts.register(`${MARK}@example.test`, `${MARK}-password`);
+  const account = remote.auth.accounts.register(`${MARK}@example.test`, `${MARK}-password`)!;
   const session = remote.auth.createWebSession(account.id), workspace = remote.hosted.store.workspaceFor(account.id);
   const headers = { cookie: `joinlet_session=${session.token}; other=${MARK}`, 'x-forwarded-for': IP, 'user-agent': MARK };
   const call = (path: string, body?: unknown, extra: Record<string, string> = {}) => fetch(`${origin}${path}`, {
