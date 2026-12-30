@@ -61,7 +61,20 @@ try{
  const mcp=await(await request(`/api/repositories/${connected.id}/mcp`,{})).json() as {token:string};
  const client=new Client({name:'repository-test',version:'1'});
  await client.connect(new StreamableHTTPClientTransport(new URL(base+`/mcp/repositories/${connected.id}`),{requestInit:{headers:{authorization:`Bearer ${mcp.token}`}}}));
- try{const status=await client.callTool({name:'get_sync_status',arguments:{}});assert.ok(!status.isError,JSON.stringify(status));assert.match(JSON.stringify(status),/partial|coverage/);const task=await client.callTool({name:'request_repository_sync',arguments:{}});assert.ok(!task.isError,JSON.stringify(task));}finally{await client.close();}
+ try{
+  // The advanced token shows with the account's agents; only its own account can see it or end it.
+  const listed=async(cookie:string)=>(await(await fetch(base+'/api/agents',{headers:{cookie}})).json() as {agents:{id:string;repositoryToken?:boolean;target:string;usedAt:number|null}[]}).agents;
+  const mine=`joinlet_session=${session.token}`,other=remote.auth.accounts.register('someone-else@example.test','synthetic')!,otherSession=remote.auth.createWebSession(other.id);
+  const disconnect=(cookie:string,csrf:string)=>fetch(base+'/api/agents/disconnect',{method:'POST',headers:{cookie,'x-strukt-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({id:`repository:${connected.id}`})});
+  const[entry]=await listed(mine);assert.ok(entry?.repositoryToken);assert.equal(entry.target,'repo');assert.ok(entry.usedAt);
+  assert.deepEqual(await listed(`joinlet_session=${otherSession.token}`),[]);
+  assert.equal((await disconnect(`joinlet_session=${otherSession.token}`,otherSession.csrf)).status,404);
+  assert.equal((await disconnect(mine,'wrong')).status,401);
+  const status=await client.callTool({name:'get_sync_status',arguments:{}});assert.ok(!status.isError,JSON.stringify(status));assert.match(JSON.stringify(status),/partial|coverage/);const task=await client.callTool({name:'request_repository_sync',arguments:{}});assert.ok(!task.isError,JSON.stringify(task));
+  assert.equal((await disconnect(mine,session.csrf)).status,200);
+  assert.deepEqual(await listed(mine),[]);
+  await assert.rejects(()=>client.callTool({name:'get_sync_status',arguments:{}}));
+  }finally{await client.close();}
  assert.equal(remote.auth.accounts.get(account.id)!.github_id,null);assert.equal(remote.hosted.store.workspaceFor(account.id),primary);
  assert.equal(await remote.hosted.store.adapter(primary).read('diagrams/repository.strukt.json'),null);
  console.log('Joinlet GitHub worker smoke passed: pinned snapshots, source updates, one PR, batched commits and password account preservation.');
