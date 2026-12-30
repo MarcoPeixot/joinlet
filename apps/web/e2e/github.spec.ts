@@ -271,3 +271,21 @@ test('raw errors become a sentence with the technical detail collapsed', async (
     await expect(alert).toContainText(raw ?? 'Failed to fetch');
   }
 });
+
+test('an error toast stays until closed, and its open detail is not clipped on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/app/');
+  await page.evaluate(async () => {
+    const [{ showToast }, { errorText }] = await Promise.all([import('/src/ui/uiStore.ts' as string), import('/src/i18n/errors.ts' as string)]);
+    showToast(errorText(new Error(`fatal: ${'uma recusa bem comprida do Git '.repeat(6)}`)));
+    showToast('outro aviso');
+  });
+  const toast = page.getByRole('status').filter({ hasText: 'O Git recusou' });
+  await toast.getByRole('button', { name: 'Detalhe técnico' }).click();
+  await page.waitForTimeout(4500);
+  await expect(toast).toBeVisible();
+  // The first characters stay inside the rounded box.
+  await expect(toast.getByText('O Git recusou')).toBeInViewport({ ratio: 1 });
+  await toast.getByRole('button', { name: 'Fechar' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'outro aviso' })).toBeVisible();
+});

@@ -1,14 +1,16 @@
 import { AnimatePresence, m } from 'motion/react';
+import { X } from 'lucide-react';
+import { uiText } from '../i18n';
 import { ErrorText } from './ErrorText';
 import { useEffect, useRef } from 'react';
 import { SPRING } from './motion';
 import type { ToastAction } from './uiStore';
-import { pauseToast, resumeToast, runToastAction, uiStore, useUi } from './uiStore';
+import { dismissToast, pauseToast, resumeToast, runToastAction, staysOpen, uiStore, useUi } from './uiStore';
 
 export function ToastBody({ message, action, actionRef }: { message: string; action: ToastAction | null; actionRef?: React.Ref<HTMLButtonElement> }) {
   return (
     <>
-      <span><ErrorText text={message} /></span>
+      <span className="min-w-0 break-words"><ErrorText text={message} /></span>
       {action && (
         <button ref={actionRef} type="button" className="-my-1 rounded-full px-2 py-1 font-semibold underline underline-offset-2 hover:opacity-80" onClick={runToastAction}>
           {action.label}
@@ -69,20 +71,21 @@ export function Toast() {
               focusInside.current = false;
               sync();
             }}
-            className="pointer-events-auto relative flex max-w-[520px] items-center gap-3 overflow-hidden rounded-full bg-(--sk-tooltip-bg) px-4 py-2 text-body font-medium text-(--sk-tooltip-ink) shadow-pop"
+            className="pointer-events-auto relative flex max-h-[60vh] max-w-[520px] overflow-y-auto items-center gap-3 overflow-hidden rounded-[22px] bg-(--sk-tooltip-bg) px-4 py-2 text-body font-medium text-(--sk-tooltip-ink) shadow-pop"
             initial={{ opacity: 0, y: 14, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING }}
             exit={{ opacity: 0, y: 6, scale: 0.98, transition: { duration: 0.14 } }}
           >
             <ToastBody message={message} action={action} actionRef={button} />
+            {staysOpen(message) && <button type="button" aria-label={uiText('Fechar')} className="-mr-1 shrink-0 self-start rounded-full p-1 hover:opacity-80" onClick={dismissToast}><X size={14} /></button>}
             {/* Time left, frozen while the timer is held (hover/focus); decorative. */}
-            <span
+            {!staysOpen(message) && <span
               key={id}
               aria-hidden
               data-testid="toast-progress"
               className="sk-toast-bar"
               style={{ animationDuration: `${ms}ms`, animationPlayState: paused ? 'paused' : 'running' }}
-            />
+            />}
           </m.div>
         )}
       </AnimatePresence>

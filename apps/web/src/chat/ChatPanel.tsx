@@ -120,6 +120,7 @@ export function ChatPanel() {
   const conversation = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [away, setAway] = useState(false);
+  const markdownReady = useMarkdownReady();
   const jumpToLatest = () => {
     follow.current = true; setAway(false);
     const el = conversation.current;
@@ -153,7 +154,8 @@ export function ChatPanel() {
   useEffect(() => { jumpToLatest(); }, [activeId]);
   useLayoutEffect(() => {
     if (follow.current) jumpToLatest();
-  }, [messages.length, messages[messages.length - 1]?.content.length, status, error]);
+    // `markdownReady`: the first answer grows when its Markdown replaces the plain text.
+  }, [messages.length, messages[messages.length - 1]?.content.length, status, error, markdownReady]);
   const openChat = (id: string) => { chatStore.getState().openChat(id); setHistoryView(false); input.current?.focus(); };
   const newChat = () => { chatStore.getState().newChat(); setHistoryView(false); input.current?.focus(); };
   const send = (text: string) => {
@@ -244,7 +246,7 @@ export function ChatPanel() {
         }
       />
       {(title || historyView) && <div className="sk-chat-session-title"><span className="truncate" title={title}>{historyView ? uiText("Histórico de conversas") : title}</span>{historyView && <button type="button" onClick={() => setHistoryView(false)} className="shrink-0 text-caption text-muted hover:text-ink">{uiText("Voltar")}</button>}</div>}
-      {historyView ? <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4"><ChatHistory onOpen={openChat} /></div> : <div ref={conversation} role="log" aria-label={uiText("Mensagens da conversa")} aria-busy={loading}
+      {historyView ? <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4"><ChatHistory onOpen={openChat} /></div> : <div ref={conversation} role="log" aria-label={uiText("Mensagens da conversa")} aria-busy={loading} tabIndex={0}
         onScroll={(event) => {
           const el = event.currentTarget;
           const paused = el.scrollHeight - el.scrollTop - el.clientHeight > 64;
