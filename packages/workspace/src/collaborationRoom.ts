@@ -25,11 +25,15 @@ export const COLLAB_CLOSE_REVOKED = 4403;
  * What a guest is told about a failure: a refusal's own message (pt-BR, safe), never an adapter's or SQLite's (they
  * carry the host's paths). The real cause goes to the host's log.
  */
-function guestMessage(error: unknown, fallback: string): string {
+function guestMessage(error: unknown, fallback: string, report: ReportFailure): string {
   if (error instanceof CollaborationRefusal) return error.message;
-  console.warn(`Colaboração: ${fallback} ${error instanceof Error ? error.message : String(error)}`);
+  report(error, fallback);
   return fallback;
 }
+
+/** A failure whose cause the peers are not told. `what` is a fixed sentence; `error.message` may carry user data. */
+export type ReportFailure = (error: unknown, what: string) => void;
+const warnFailure: ReportFailure = (error, what) => console.warn(`Colaboração: ${what} ${error instanceof Error ? error.message : String(error)}`);
 
 export function collaborationPacket(kind: number, payload: Uint8Array = new Uint8Array()): Uint8Array {
   const packet = new Uint8Array(payload.length + 1);
@@ -75,7 +79,8 @@ interface Room {
  * sent to every peer, the sender included, as one more update. Clients never repair; the repair runs only for an
  * incoming update or a load, never for its own transaction, and a clean doc gets none.
  */
-export function createCollaborationRooms(store: CollaborationRoomStore) {
+/** `report` defaults to the console, for the local host; a host with a public log gives its own. */
+export function createCollaborationRooms(store: CollaborationRoomStore, report: ReportFailure = warnFailure) {
   const rooms = new Map<string, Promise<Room>>();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -131,7 +136,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore) {
     async error(name: string, error: unknown): Promise<void> {
       const room = await rooms.get(name)?.catch(() => null);
       if (!room) return;
-      const packet = collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao gravar as mudanças no host.')));
+      const packet = collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao gravar as mudanças no host.', report)));
       for (const peer of room.peers.keys()) peer.send(packet);
     },
     /** Rejects when the room cannot open; a `CollaborationRefusal` is told to the peer first (the host then closes it). */
@@ -195,7 +200,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore) {
         });
         try { await room.queue; }
         catch (error) {
-          peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao salvar a edição no host.'))));
+          peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao salvar a edição no host.', report))));
           peer.close(1011);
         }
       } else if (packet[0] === COLLAB_PRESENCE) {
