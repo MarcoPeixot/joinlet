@@ -45,6 +45,8 @@ export function repositoryQueue(db: Database, now = Date.now) {
     finish(id: string, phase: string) { db.query('UPDATE repository_jobs SET phase=?,lease=0 WHERE id=?').run(phase,id); },
     command(id: string, data: unknown) { const key=crypto.randomUUID(); db.query('INSERT INTO repository_commands(id,connection,data,created) VALUES (?,?,?,?)').run(key,id,JSON.stringify(data),now()); return key; },
     commands: (id: string) => db.query('SELECT id,data FROM repository_commands WHERE connection=? AND acknowledged=0 ORDER BY created,rowid LIMIT 100').all(id) as {id:string;data:string}[],
+    /** Every command waiting, not only the next ones a poll takes. */
+    allCommands: (id: string) => db.query('SELECT id,data FROM repository_commands WHERE connection=? AND acknowledged=0 ORDER BY created,rowid').all(id) as {id:string;data:string}[],
     ack(id: string, command: string) { db.query('DELETE FROM repository_commands WHERE connection=? AND id=?').run(id,command); },
     remove: db.transaction((id: string) => { db.query('DELETE FROM repository_jobs WHERE connection=?').run(id);db.query('DELETE FROM repository_commands WHERE connection=?').run(id); db.query('DELETE FROM repository_connections WHERE id=?').run(id); }),
   };
