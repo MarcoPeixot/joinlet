@@ -92,6 +92,25 @@ describe('createSaver', () => {
     expect(write).toHaveBeenCalledOnce();
   });
 
+  it('forget() during a write beats it: what another writer changed meanwhile is written again', async () => {
+    const adapter = createMemoryAdapter();
+    let release = () => {};
+    const saver = createSaver({ ...adapter, write: async (path, text) => { await new Promise<void>((done) => { release = done; }); adapter.files.set(path, text); } });
+    saver.schedule('a', 'mine');
+    const first = saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    saver.forget('a'); // somebody else's content arrived
+    release();
+    await first;
+    adapter.files.set('a', 'theirs');
+    saver.schedule('a', 'mine');
+    const second = saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+    await second;
+    expect(adapter.files.get('a')).toBe('mine');
+  });
+
   it('forget() drops what it knew was on disk: unchanged text is written again', async () => {
     const adapter = createMemoryAdapter();
     const write = vi.spyOn(adapter, 'write');
