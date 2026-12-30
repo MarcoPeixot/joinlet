@@ -78,7 +78,7 @@ async function populate(id: number, tag: 'a' | 'b') {
   needles.push(tokenHash(session.token));
   // Workspaces, files, versions, an invitation with a guest, AI settings.
   const first = store.workspaceFor(id), second = store.createWorkspace(id, 'Second');
-  for (const workspace of [first, second]) { await store.adapter(workspace).write('docs/notes.md', `secret-notes-${tag}`); await store.adapter(workspace).write('versions/a/1.json', '{}'); }
+  for (const workspace of [first, second]) { await store.adapter(workspace).write('docs/notes.md', `secret-notes-${tag}`); await store.adapter(workspace).write('versions/a/1.json', '{}'); await store.adapter(workspace).write('.joinlet-trash/x/docs/notes.md', `secret-notes-${tag}`); }
   needles.push(first, second);
   store.createInvite(store.access({ userId: id, csrf: 'x' }, first), { name: `guest-${tag}`, role: 'edit', ttl: '24h' });
   const invite = store.invites(first, options.publicUrl)[0]!;
@@ -109,11 +109,15 @@ async function populate(id: number, tag: 'a' | 'b') {
   remote.repositories.queue.enqueue(connection); remote.repositories.queue.command(connection, { type: 'sync' });
   needles.push(connection, second);
   db.query('INSERT INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(connection, `baseline-${tag}.json`, '{}');
+  db.query('INSERT INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run(connection, `conflict-${tag}.json`, '{}');
+  db.query('INSERT INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run(connection, `discarded-${tag}.json`, '{}', '{}', 1);
+  db.query('INSERT INTO repository_listed(connection,manifest) VALUES (?,?)').run(connection, '{}');
   db.query('INSERT INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(`reply-${tag}`, connection, values.seal('{}', `repository-reply:${connection}`), time);
   db.query('INSERT INTO repository_credentials(owner,value,version) VALUES (?,?,?)').run(id, values.seal('{"token":"synthetic"}', `repository-github:${id}`), 0);
   db.query('INSERT INTO repository_oauth(state,owner,session,expires,workspace) VALUES (?,?,?,?,?)').run(`oauth-${tag}`, id, tokenHash(session.token), time + 600_000, first);
   db.query('INSERT INTO repository_pairing(code,owner,workspace,expires,version) VALUES (?,?,?,?,?)').run(`pairing-${tag}`, id, first, time + 600_000, 0);
   db.query('INSERT INTO repository_archives(workspace,files) VALUES (?,?)').run(second, '{}');
+  db.query('INSERT INTO hosted_imports(owner,draft,workspace) VALUES (?,?,?)').run(id, `draft-${tag}`, second);
   db.query('INSERT INTO repository_analysis_cache(key,value,created) VALUES (?,?,?)').run(`cache-${tag}`, values.seal('{"files":[]}', `repository-analysis:${id}`), time);
   needles.push(`reply-${tag}`, `oauth-${tag}`, `pairing-${tag}`, `cache-${tag}`);
   // Live editing: a room per socket, plus a stored room with a pending update.

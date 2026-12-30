@@ -4,11 +4,14 @@ import { digest, sourcePath, sourceText } from '@strukt/workspace/repository-rul
 import type { DirHandleLike, FileHandleLike } from './folder';
 
 /** A picked folder as the analysis reads it: the same exclusions and `.gitignore` rules as the local connector. */
-export function folderReader(root: DirHandleLike): RepositoryReader {
+export function folderReader(root: DirHandleLike): RepositoryReader & { unreadable: string[] } {
   const files = new Map<string, FileHandleLike>();
   let entries: RepositoryEntry[] = [];
+  const unreadable: string[] = [];
   return {
+    unreadable,
     async list() {
+      unreadable.length = 0;
       files.clear();
       entries = [];
       const rules: { base: string; rule: ReturnType<typeof ignore> }[] = [];
@@ -30,11 +33,18 @@ export function folderReader(root: DirHandleLike): RepositoryReader {
           if (++visited > 100_000) throw new Error('Repository inventory limit reached. Narrow the selected directory.');
           const path = base + child.name;
           if (!sourcePath(path) || ignored(path, child.kind === 'directory')) continue;
-          if (child.kind === 'directory') await walk(child, path + '/');
-          else {
-            const file = await child.getFile();
-            files.set(path, child);
-            entries.push({ path, revision: `${file.lastModified}:${file.size}`, bytes: file.size });
+          // What the system will not let us read is reported; the rest of the project is still analyzed.
+          try {
+            if (child.kind === 'directory') await walk(child, path + '/');
+            else {
+              const file = await child.getFile();
+              files.set(path, child);
+              entries.push({ path, revision: `${file.lastModified}:${file.size}`, bytes: file.size });
+            }
+          } catch (error) {
+            if ((error as Error).message.startsWith('Repository inventory')) throw error;
+            rules.length = depth + (own !== null ? 1 : 0);
+            unreadable.push(child.kind === 'directory' ? path + '/' : path);
           }
         }
         rules.length = depth;

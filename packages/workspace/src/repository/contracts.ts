@@ -6,6 +6,8 @@ export interface RepositoryReader {
   revision(): Promise<string>;
   list(): Promise<RepositoryEntry[]>;
   read(path: string): Promise<string | null>;
+  /** Paths the last `list` could not open: the run then adds and updates, and removes nothing. */
+  unreadable?: readonly string[];
 }
 export interface SourceRef { path: string; line: number; contains: string }
 export interface RepositoryTechnology { id: string; refs: SourceRef[] }
@@ -41,6 +43,10 @@ export interface RepositoryStatus {
   git?: { available: boolean; version: string; repository: boolean; branch: string | null; upstream: string | null; ahead: number | null; behind: number | null; remoteFresh: boolean; dirty: boolean };
   error?: string; initialized?: boolean; root?: string;
   knowledge?: {documents:number;connections:number};
+  /** Why nothing is being synchronized, drawn (`folder_missing`, `no_code`) or published, for the person to act on. */
+  problem?: string | null;
+  /** Cloud GitHub connections: changes when the workspace was rewritten. */
+  updatedWorkspace?: string;
 }
 export interface RepositoryJob extends RepositoryStatus { created: number; updated: number }
 export const REPOSITORY_CONFIG = 'repository.json';

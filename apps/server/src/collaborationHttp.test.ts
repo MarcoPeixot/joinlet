@@ -124,6 +124,19 @@ describe('the read-only link', () => {
     expect((await call('/join?token=outro', { headers: { cookie: '' } }))!.status).toBe(401);
   });
 
+  it('holds another invite back from a browser until the app has shown what is unsent', async () => {
+    const browser = { cookie: `strukt_collab=${TOKEN}`, accept: 'text/html' };
+    const held = (await call(`/join?token=${VIEW}`, { headers: browser }))!;
+    expect(held.headers.get('location')).toBe(`/app/#join=${encodeURIComponent(`/join?token=${VIEW}`)}`);
+    expect(held.headers.get('set-cookie')).not.toContain('strukt_collab=');
+    const accepted = (await call(`/join?token=${VIEW}&go=1`, { headers: browser }))!;
+    expect(accepted.headers.get('location')).toBe('/app/');
+    expect(accepted.headers.get('set-cookie')).toContain(`strukt_collab=${VIEW}`);
+    // The same invite again, and anything that is not a browser, enter as before.
+    expect((await call(`/join?token=${TOKEN}`, { headers: browser }))!.headers.get('location')).toBe('/app/');
+    expect((await call(`/join?token=${VIEW}`))!.headers.get('location')).toBe('/app/');
+  });
+
   it('tells the web app the session is read-only, and never hands out the edit token or invite', async () => {
     const body = await (await call('/api/remote/session', { headers: viewer }))!.json() as Record<string, unknown>;
     expect(body).toEqual({ repo: name, csrf: VIEW, mcpUrl: ORIGIN, mode: 'lan', role: 'view', member: expect.stringMatching(/^i:[0-9a-f-]{36}$/), readOnly: true });

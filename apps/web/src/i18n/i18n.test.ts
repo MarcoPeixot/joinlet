@@ -62,4 +62,22 @@ describe('Joinlet language', () => {
     expect(location.assign).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
+  it('follows the browser until the person chooses, and a link only for that visit', async () => {
+    const stored = new Map<string, string>();
+    const open = async (search: string, language: string) => {
+      vi.resetModules();
+      vi.stubGlobal('window', {});
+      vi.stubGlobal('navigator', { language });
+      vi.stubGlobal('location', { search, href: 'http://localhost/app/', assign: vi.fn() });
+      vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value) });
+      const i18n = await import('./index');
+      return [i18n.getLocale(), i18n.isLocaleChosen()];
+    };
+    expect(await open('', 'pt-PT')).toEqual(['pt-BR', false]);
+    expect(await open('', 'fr-FR')).toEqual(['en', false]);
+    expect(await open('?lang=en', 'pt-BR')).toEqual(['en', true]);
+    expect(await open('', 'pt-BR')).toEqual(['pt-BR', false]);
+    stored.set('joinlet:locale', 'en');
+    expect(await open('', 'pt-BR')).toEqual(['en', true]);
+  });
 });

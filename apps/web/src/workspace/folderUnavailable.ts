@@ -17,3 +17,20 @@ export function folderUnavailable(access: FolderAccess): { message: string; sign
   if (access.hosted) return { message: uiText('Para abrir uma pasta, abra um workspace seu do Joinlet Cloud e conecte este computador, ou use o Chrome ou o Edge.'), signIn: false };
   return { message: uiText('Execute joinlet open no computador para escolher uma pasta.'), signIn: false };
 }
+
+const NETWORK = /Failed to fetch|NetworkError|Load failed|dynamically imported module|importScripts/i;
+export const isOffline = (error: unknown): boolean =>
+  globalThis.navigator?.onLine === false || NETWORK.test(error instanceof Error ? error.message : String(error));
+
+export const folderPermissionMessage = (): string =>
+  uiText('Sem permissão para a pasta. Clique no ícone ao lado do endereço, libere a edição de arquivos e tente de novo.');
+
+/** A browser or network failure while working with a folder, as what happened and what to do. */
+export function folderError(error: unknown): string {
+  if (isOffline(error)) return uiText('Sem conexão com a internet. Confira a rede; nada foi perdido e o envio continua quando ela voltar.');
+  const name = (error as { name?: string } | null)?.name ?? '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return folderPermissionMessage();
+  if (['NotReadableError', 'NoModificationAllowedError', 'InvalidModificationError'].includes(name)) return uiText('O computador não deixa ler ou gravar nesta pasta. Confira as permissões dela no sistema e tente de novo.');
+  if (name === 'NotFoundError') return uiText('A pasta não foi encontrada. Ela pode ter sido movida ou apagada: escolha a pasta de novo.');
+  return error instanceof Error ? error.message : String(error);
+}

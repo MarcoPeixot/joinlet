@@ -1,7 +1,7 @@
 import { assertBetaGrowth, isWorkspaceLogo } from '@strukt/workspace';
 import { uiText } from '../i18n';
 import { openDb } from './idb';
-import { catalogStore, LEGACY_WORKSPACE } from './catalog';
+import { catalogHooks, catalogStore, LEGACY_WORKSPACE, workspaceCount } from './catalog';
 import type { WorkspaceCatalog, WorkspaceEntry, WorkspaceLocation } from './catalog';
 
 async function readMetadata(key: string): Promise<unknown> {
@@ -68,21 +68,29 @@ export function parseCatalog(value: unknown): WorkspaceCatalog | null {
   return catalog;
 }
 
+/** This browser's projects, without touching the open list (a Cloud session shows the account's instead). */
+export async function readCatalog(): Promise<WorkspaceCatalog | null> {
+  return parseCatalog(await readMetadata('catalog'));
+}
+
 export async function loadCatalog(): Promise<WorkspaceCatalog | null> {
-  const catalog = parseCatalog(await readMetadata('catalog'));
+  const catalog = await readCatalog();
   catalogStore.setState({ catalog, available: true });
   return catalog;
 }
 
 export async function updateCatalog(change: (current: WorkspaceCatalog | null) => WorkspaceCatalog): Promise<WorkspaceCatalog> {
+  let left: string[] = [];
   const catalog = await updateMetadata('catalog', (value) => {
     const before = parseCatalog(value);
     const next = change(before);
-    assertBetaGrowth('workspaces', before?.entries.length ?? 0, next.entries.length);
+    assertBetaGrowth('workspaces', workspaceCount(before?.entries ?? []), workspaceCount(next.entries));
     parseCatalog(next);
+    left = (before?.entries ?? []).map((entry) => entry.id).filter((id) => !next.entries.some((entry) => entry.id === id));
     return next;
   });
   catalogStore.setState({ catalog, available: true });
+  left.forEach((id) => catalogHooks.left?.(id));
   return catalog;
 }
 

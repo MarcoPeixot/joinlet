@@ -29,7 +29,9 @@
     "./repository-cache": "./src/repository/cache.ts",
     "./repository-agents": "./src/repository/agentInstructions.ts",
     "./repository-guidance": "./src/repository/guidance.ts",
-    "./repository-source-access": "./src/repository/sourceAccess.ts"
+    "./repository-source-access": "./src/repository/sourceAccess.ts",
+    "./repository-merge": "./src/repository/merge.ts",
+    "./repository-remote": "./src/repository/remoteId.ts"
   },
   "scripts": {
     "test": "vitest run",

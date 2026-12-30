@@ -33,3 +33,4 @@ export type { WorkspaceOp } from './workspaceEdit';
 export * from './aiProviders';
 
 export { catalogMatches } from './catalogSearch';
+export * from './textMerge';

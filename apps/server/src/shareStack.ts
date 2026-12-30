@@ -55,7 +55,7 @@ let selected = root;
 const app = createApp({ accessPlan, share, sharedWorkspaceDir: join(config, 'shared-workspaces'), allowedOrigins: allowedOrigins({}, ownerPort), selectedRepo: { get: () => selected, set: async (root) => { selected = root ?? ''; } } });
 serve({ port: ownerPort, hostname: '127.0.0.1', websocket, async fetch(request, server) {
   const url = new URL(request.url);
-  if (url.pathname.startsWith('/api/')) return app.fetch(request, server);
+  if (url.pathname.startsWith('/api/') || url.pathname === '/mcp') return app.fetch(request, server);
   const path = url.pathname === '/app/' ? 'app/index.html' : url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
   const target = resolve(dist, path);
   if (!target.startsWith(resolve(dist) + sep)) return new Response(null, { status: 404 });

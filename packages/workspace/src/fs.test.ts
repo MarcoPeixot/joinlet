@@ -64,6 +64,15 @@ describe('findArchDir', () => {
     expect(await findArchDir(arch)).toEqual({ root, archDir: arch });
   });
 
+  it('never answers for a path that does not exist with the project above it', async () => {
+    const root = await tempDir();
+    await mkdir(join(root, '.arch'), { recursive: true });
+    await writeFile(join(root, '.arch', 'strukt.json'), '{}', 'utf8');
+    expect(await findArchDir(join(root, 'mistyped'))).toBeNull();
+    await writeFile(join(root, 'flow.mmd'), 'flowchart LR\n', 'utf8');
+    expect(await findArchDir(join(root, 'flow.mmd'))).toBeNull();
+  });
+
   it('returns null without a workspace', async () => {
     expect(await findArchDir(await tempDir())).toBeNull();
   });
@@ -89,6 +98,7 @@ describe('openWorkspaceAt and writeWorkspace', () => {
     await writeFile(join(arch, 'strukt.json'), printManifest(manifest), 'utf8');
     await writeFile(join(arch, 'diagrams', 'a.strukt'), 'API > DB\n', 'utf8');
 
+    await mkdir(join(root, 'apps'), { recursive: true });
     const opened = (await openWorkspaceAt(join(root, 'apps')))!;
     expect(opened.root).toBe(root);
     expect(opened.warnings[0]).toContain('convertido para diagrams/a.strukt.json');
@@ -105,4 +115,14 @@ describe('openWorkspaceAt and writeWorkspace', () => {
     expect(await writeWorkspace(opened.adapter, withoutA, data)).toEqual(['diagrams/a.layout.json', 'diagrams/a.strukt.json', 'strukt.json']);
     expect(await opened.adapter.read('diagrams/a.strukt.json')).toBeNull();
   });
+});
+
+it('leaves the trash out of what is listed, and lists it apart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'strukt-trash-'));
+  const adapter = createFsAdapter(dir);
+  await adapter.write('.joinlet-trash/a/docs/x.md', 'x');
+  await adapter.write('docs/y.md', 'y');
+  expect(await adapter.list()).toEqual(['docs/y.md']);
+  expect(await adapter.trashFiles!()).toEqual(['.joinlet-trash/a/docs/x.md']);
+  await rm(dir, { recursive: true, force: true });
 });

@@ -3,7 +3,7 @@ import { localReader } from '@strukt/workspace/repository-reader';
 import { planSync, renderSyncReport, implementationPlan } from '@strukt/workspace/sync';
 import { isAbsolute } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { refresh } from './workspace';
+import { hasSource, refresh } from './workspace';
 import type { McpWorkspace } from './workspace';
 import { syncAgentInstructions } from '@strukt/workspace/repository-agents';
 
@@ -12,6 +12,7 @@ import { syncAgentInstructions } from '@strukt/workspace/repository-agents';
  * three-way merge in memory) and reports per source and diagram what would change. Nothing is written.
  */
 export function registerSync(server: McpServer, ws: McpWorkspace): void {
+  if (!hasSource(ws)) return;
   const repositoryReader = async () => ws.repositoryReader ?? (isAbsolute(ws.root) ? await localReader(ws.root) : null);
   server.registerTool('request_repository_sync', {
     title: 'Synchronize repository architecture',

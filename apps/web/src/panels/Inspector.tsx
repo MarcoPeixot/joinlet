@@ -1,4 +1,5 @@
 import '../onboarding/journeyMessages';
+import { DRAFT_LOCK } from '../state/locks';
 import {useStore} from 'zustand';
 import { journey } from '../onboarding/journey';
 import { uiText } from '../i18n';
@@ -42,7 +43,8 @@ const inherit = { value: '' as const, label: uiText("Herdar") };
 const clearSelection = () => diagramStore.getState().select({ nodes: [], edges: [] });
 
 function DeleteFooter() {
-  return <footer className="sk-inspector-footer">
+  const locked = useDiagram((s) => s.readOnly !== null);
+  return locked ? null : <footer className="sk-inspector-footer">
     <span className="flex items-center gap-1.5 text-meta text-faint"><Check size={13} />{uiText("Edição com salvamento automático")}</span>
     <IconButton label={uiText("Excluir")} className="hover:text-danger" onClick={deleteSelection}><Trash2 size={14} /></IconButton>
   </footer>;
@@ -210,8 +212,10 @@ function DiagramPicker({ el }: { el: DiagramElement }) {
   </div>;
 }
 
+/** When nothing would be saved, every field keeps its value and takes no input. */
 function Scroll({ children }: { children: ReactNode }) {
-  return <div className="sk-inspector-scroll">{children}</div>;
+  const locked = useDiagram((s) => s.readOnly !== null);
+  return <div className="sk-inspector-scroll"><fieldset disabled={locked} className="contents">{children}</fieldset></div>;
 }
 
 const TABS = [
@@ -453,7 +457,7 @@ export function Inspector() {
   // While it animates out (selection cleared, element deleted) it keeps showing what it last showed.
   const present = useIsPresent();
   const last = useRef<ReactNode>(null);
-  const content = readOnly ? (
+  const content = readOnly === DRAFT_LOCK ? (
     <LockedPanel reason={readOnly} />
   ) : element ? (
     <ElementPanel key={element.id} el={element} />
@@ -463,5 +467,8 @@ export function Inspector() {
     <MultiPanel nodes={selection.nodes} total={total} />
   ) : null;
   if (present && content) last.current = content;
-  return <SidePanel label={uiText("Propriedades")} className="sk-inspector" overlay>{present && content ? content : last.current}</SidePanel>;
+  return <SidePanel label={uiText("Propriedades")} className="sk-inspector" overlay>
+    {readOnly && readOnly !== DRAFT_LOCK && <p role="status" className="px-5 pt-3 text-caption text-muted">{readOnly}</p>}
+    {present && content ? content : last.current}
+  </SidePanel>;
 }

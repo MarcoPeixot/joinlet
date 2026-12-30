@@ -6,6 +6,9 @@ import { diagramStore } from '../state/appStore';
 import { showToast } from '../ui/uiStore';
 import { isCollaborativeSource } from './collaborativeSource';
 import { createExternalWatcher } from './external';
+import { createStore } from 'zustand/vanilla';
+import type { StorageAdapter } from '@strukt/workspace';
+import { folderNotices } from './folder';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
@@ -52,6 +55,37 @@ workspace.store.subscribe((state, prev) => {
   if (state.external === null && prev.external !== null) void externalWatcher.resync();
 });
 externalWatcher.start();
+
+/** Versions kept aside because disk and screen changed the same place: listed until the person closes them. */
+export interface KeptCopy { adapter: StorageAdapter; path: string; copy: string; listed(): Promise<boolean>; dismiss(): void }
+export const keptCopies = createStore<{ list: KeptCopy[] }>(() => ({ list: [] }));
+export const closeCopy = (copy: string) => keptCopies.setState(({ list }) => {
+  list.find((c) => c.copy === copy)?.dismiss();
+  return { list: list.filter((c) => c.copy !== copy) };
+});
+
+/** Puts the kept version on screen and keeps the one leaving it in its place, so this can be undone too. */
+export async function useKeptVersion({ adapter, path, copy, listed }: KeptCopy): Promise<void> {
+  await workspace.flush();
+  const other = await adapter.read(copy), current = workspace.files()[path];
+  if (other === null || current === undefined || !await listed() || workspace.storage() !== adapter) throw new Error(uiText("O arquivo mudou depois da escolha, então ela não foi desfeita."));
+  await adapter.write(copy, current);
+  await adapter.write(path, other);
+  await workspace.adoptDisk(adapter, path, current, other);
+}
+
+folderNotices.merged = ({ adapter, path, sent, disk, copy, adopted, dismiss, listed }) => {
+  if (copy) keptCopies.setState(({ list }) => ({ list: [...list.filter((c) => c.path !== path), { adapter, path, copy, dismiss, listed }] }));
+  else showToast(uiText("O disco também tinha mudado: as duas mudanças foram juntadas."));
+  if (!sent) return;
+  // Into the screen as it is now, without reloading: nothing typed is dropped and the cursor stays.
+  void flushCodeEdits().then(() => workspace.adoptDisk(adapter, path, sent, disk)).then((shown) => {
+    if (!shown) return;
+    adopted();
+    if (workspace.store.getState().external?.files.every((file) => file === path)) workspace.dismissExternal();
+  }).catch(() => workspace.setExternal([path]));
+};
+folderNotices.stashFailed = () => showToast(uiText("Não foi possível guardar neste navegador o que ainda não foi gravado (armazenamento cheio ou bloqueado). Espere aparecer “Salvo” antes de fechar ou recarregar."));
 
 /** "Recarregar do disco" (banner and ⌘K): drops pending writes after confirming, then re-reads. */
 export async function reloadWorkspace(): Promise<void> {

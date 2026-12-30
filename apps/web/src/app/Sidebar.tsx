@@ -1,4 +1,5 @@
 import { siteUrl } from '../ui/urls';
+import AgentTrash from './AgentTrash';
 import { isBrowserGuest } from '../settings/publicAccess';
 import { CloudSignIn } from '../auth/GuestCloudPrompt';
 import { openSettings } from '../settings/store';
@@ -8,7 +9,9 @@ import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
 import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { m } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { lazyWithRetry } from '../ui/lazyWithRetry';
+import { ChunkBoundary } from '../ui/ChunkBoundary';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
@@ -34,6 +37,7 @@ import { useEditors } from '../editor/session';
 import type { Editing, FolderEditing } from './SidebarSection';
 
 export { sectionLabel } from './SidebarSection';
+
 
 /** Sections listed in the sidebar, in order. */
 const SECTIONS: ItemKind[] = ['diagram', 'doc', 'sketch'];
@@ -63,6 +67,7 @@ function WorkspaceHeader() {
   const busy = useCatalog((s) => s.busy);
   const cloud = useCatalog((s) => s.cloud);
   const available = useCatalog((s) => s.available);
+  const drafts = useUi((s) => s.drafts);
   return (
     <>
       <Menu
@@ -91,6 +96,7 @@ function WorkspaceHeader() {
           }}>{entry.name}</MenuCheckItem>)}
           <MenuSeparator />
         </>}
+        {drafts !== 'none' && <MenuItem icon={<Upload size={15} />} onSelect={() => { uiStore.setState({ drafts: 'open' }); closeSidebarOnMobile(); }}>{uiText("Trazer o que fiz sem conta")}</MenuItem>}
         {githubOwnerSession() && <GithubSessionWorkspaces session={githubOwnerSession()!} />}
         {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
@@ -215,6 +221,7 @@ export function Sidebar({ divider }: { divider?: ReactNode }) {
         {SECTIONS.map((kind) => (
           <Section key={kind} kind={kind} editing={editing} setEditing={setEditing} folderEditing={folderEditing} setFolderEditing={setFolderEditing} />
         ))}
+        {!isViewOnly() && <AgentTrash />}
       </div>
       <ReviewLinks />
       <Checklist />

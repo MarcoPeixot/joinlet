@@ -40,11 +40,11 @@ export function FirstRunChip() {
     <div
       role="status"
       aria-label={uiText("Primeiro acesso")}
-      className="sk-float pointer-events-auto absolute left-1/2 top-[calc(var(--sk-chrome-bottom,var(--sk-header-height))+12px)] z-20 max-sm:top-[calc(var(--sk-header-height)+72px)] flex w-max max-w-[calc(100%-136px)] max-sm:max-w-[calc(100%-16px)] sm:max-w-[calc(100%-9rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-0.5 gap-y-1 rounded-panel py-1 pl-3 pr-1 text-caption"
+      className="sk-float pointer-events-auto absolute left-1/2 top-[calc(var(--sk-chrome-bottom,var(--sk-header-height))+12px)] z-20 max-sm:top-auto max-sm:bottom-[76px] flex w-max max-w-[calc(100%-136px)] max-sm:max-w-[calc(100%-16px)] sm:max-w-[calc(100%-9rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-0.5 gap-y-1 rounded-panel py-1 pl-3 pr-1 text-caption"
     >
       <Sparkles size={13} className="mr-1 text-accent max-sm:hidden" aria-hidden />
-      {/* Short enough on a phone to keep the note on one line. */}
-      <span className="mr-1 text-muted"><span className="max-sm:hidden">{uiText("Este é um exemplo editável.")}</span><span className="sm:hidden">{uiText("Exemplo editável.")}</span></span>
+      {/* A short phone screen has no room for two rows between the toolbar and the zoom controls: only the actions stay. */}
+      <span className="mr-1 text-muted max-sm:[@media(max-height:500px)]:sr-only"><span className="max-sm:hidden">{uiText("Este é um exemplo editável.")}</span><span className="sm:hidden">{uiText("Exemplo editável.")}</span></span>
       <Button size="sm" variant="ghost" onClick={done(clear)}>{uiText("Limpar")}</Button>
       <Button size="sm" variant="ghost" onClick={done(() => void createItem('diagram', uiText("Meu diagrama")))}>{uiText("Começar do zero")}</Button>
       <IconButton label={uiText("Dispensar aviso")} className="h-7 min-w-7" onClick={done()}>

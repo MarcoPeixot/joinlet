@@ -9,3 +9,4 @@ export * from './elk';
 export * from './composition';
 export * from './sequence';
 export * from './sketch';
+export * from './arrange';

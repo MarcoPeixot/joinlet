@@ -1144,7 +1144,7 @@
           "contains": "import { serve, file } from 'bun';",
           "line": 1,
           "path": "apps/server/src/connector.ts",
-          "snippet": "fb65ca87"
+          "snippet": "98ea3972"
         },
         {
           "contains": "import { file } from 'bun';",

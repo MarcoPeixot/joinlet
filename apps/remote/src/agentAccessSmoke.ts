@@ -72,6 +72,11 @@ try {
   assert.match(english, /Sign in to Joinlet/);
   assert.match(english, /Deny/);
 
+  // An account whose first workspace is made by this page gets it in the browser's language.
+  const fresh = remote.auth.accounts.register('fresh@example.test', 'synthetic')!;
+  const freshPage = await (await request(`/mcp/consent?state=${pending}`, { headers: { cookie: `joinlet_session=${remote.auth.createWebSession(fresh.id).token}`, 'accept-language': 'pt-BR,pt;q=0.9' } })).text();
+  assert.match(freshPage, /Meu workspace/);
+
   // Tampered requests authorize nothing.
   assert.equal((await form('/mcp/consent', { state: pending, csrf: other.csrf, workspace: owner.workspace }, { cookie: owner.cookie })).status, 403, 'another session token');
   assert.equal((await form('/mcp/consent', { state: pending, csrf: other.csrf, workspace: owner.workspace }, { cookie: other.cookie })).status, 400, 'another account, this workspace');
@@ -112,7 +117,7 @@ try {
   assert.deepEqual(offered.filter(tool => !READ_ONLY_TOOLS.has(tool.name)), []);
   assert(offered.some(tool => tool.name === 'get_doc') && offered.length > 10);
   const hidden = everything.filter(name => !offered.some(tool => tool.name === name));
-  for (const name of ['write_doc', 'create_diagram', 'apply_ops', 'save_version', 'add_evidence', 'generate_context', 'organize_workspace', 'request_repository_sync']) assert(hidden.includes(name), name);
+  for (const name of ['write_doc', 'create_diagram', 'apply_ops', 'save_version', 'add_evidence', 'generate_context', 'organize_workspace', 'edit_doc', 'delete_item']) assert(hidden.includes(name), name);
   for (const name of hidden) await refused(reading, name, { title: 'x', markdown: 'x', diagram: 'mapa', ops: [{ op: 'add_node', id: 'Y' }], summary: 'x', message: 'x' });
   assert.equal((await reading.callTool({ name: 'get_diagram', arguments: { diagram: 'mapa' } })).isError ?? false, false);
   assert.equal(await files(owner.workspace), before, 'nothing changed');
