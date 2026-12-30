@@ -685,6 +685,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // Creating never touches what is there: a name whose file exists (another writer's, not in this tab's manifest yet)
       // gets another file, and in a shared workspace the file is claimed on the host before anything is scheduled.
       const owner = session;
+      const { view: viewed, diagram: open } = store.getState();
       const taken = new Set(data().manifest[ITEM_LIST[kind]].map((item) => item.slug));
       let slug = uniqueSlug(name, taken);
       let claimed: Record<string, string> = {};
@@ -742,8 +743,11 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         await saver?.flush();
         if (saver?.hasPending()) throw new Error(uiText("Salve o novo item antes de iniciar a colaboração."));
       }
-      if (kind === 'diagram') await openDiagram(slug);
-      else await show({ kind, slug });
+      // Saving can take long on a slow network: whatever the person opened meanwhile stays open.
+      if (store.getState().view === viewed && store.getState().diagram === open) {
+        if (kind === 'diagram') await openDiagram(slug);
+        else await show({ kind, slug });
+      }
       // Creating an empty item alone is not activation.
       return slug;
     },

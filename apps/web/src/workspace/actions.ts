@@ -39,6 +39,9 @@ export async function openItem(kind: ItemKind, slug: string): Promise<void> {
 export async function createItem(kind: ItemKind, title: string, folder?: string): Promise<void> {
   try {
     const slug = await workspace.create(kind, title, undefined, folder);
+    const { view, diagram } = workspace.store.getState();
+    // The person may have opened something else while it was being saved.
+    if (view.kind !== kind || (view.kind === 'diagram' ? diagram : view.slug) !== slug) return;
     keepEditor({ kind, slug }); // a new item is never a preview tab
     closeSidebarOnMobile();
     if (kind === 'diagram') requestFit();
