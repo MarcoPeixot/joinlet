@@ -2,7 +2,7 @@
 import { mkdir, cp, writeFile, readFile, rm } from 'node:fs/promises';
 import { resolve, join, dirname, basename } from 'node:path';
 
-const targets=process.argv.includes('--all')?['bun-darwin-arm64','bun-darwin-x64','bun-linux-x64','bun-linux-arm64','bun-windows-x64']:[`bun-${process.platform==='win32'?'windows':process.platform}-${process.arch}`];
+const targets=process.argv.includes('--all')?['bun-darwin-arm64','bun-darwin-x64','bun-linux-x64','bun-linux-arm64']:[`bun-${process.platform==='win32'?'windows':process.platform}-${process.arch}`];
 for(const target of targets){
  const directory=resolve('dist/connectors',target);await mkdir(directory,{recursive:true});
  const filename=join(directory,target.includes('windows')?'joinlet.exe':'joinlet');

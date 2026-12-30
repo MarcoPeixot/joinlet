@@ -218,4 +218,6 @@ test('the panel\'s button confirms what was created and offers the agent step, e
   await expect(page.getByRole('status').filter({ hasText: /Architecture created from \d+ files\. To update it/ })).toBeVisible({ timeout: 60000 });
   await expect(page.getByLabel('Next step')).toBeVisible();
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByText(/Architecture created from \d+ files\. To update it/)).toHaveCount(0);
 });

@@ -1,0 +1,32 @@
+name: Installer
+# After a release: the command on the connect screen must download and run on a clean machine.
+# A workflow of its own, so it never holds the release concurrency group (and a rollback) in line.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+permissions: {}
+
+jobs:
+  installer:
+    name: Installer on a clean machine
+    if: github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: The command on the connect screen downloads and runs
+        env:
+          VERSION: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"; mkdir "$HOME"
+          curl -fsSL https://app.joinlet.co/install.sh | sh | tee "$RUNNER_TEMP/install.log"
+          # A new release must be the one installed; a redeploy of an older tag installs the newest.
+          [[ "$EVENT" != push ]] || grep -qF "Joinlet $VERSION " "$RUNNER_TEMP/install.log"
+          "$HOME/.local/bin/joinlet" --help
