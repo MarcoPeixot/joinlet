@@ -1,4 +1,5 @@
 import { identifyNavigation } from './navigation';
+import { keepText } from './unsent';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
 import { BOARD_PATH, MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
@@ -175,6 +176,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
         for (const [path, value] of merged) diverged.set(path, value);
         seenManifest = manifest;
       };
+    },
+    keepRefused(path, text) {
+      keepText(session.repo, `file:${path}`, text);
     },
     async snapshot() {
       const data = await request(`${endpoint}&all=1`);

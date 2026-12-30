@@ -206,6 +206,34 @@ describe('a folder that also changes on disk', () => {
     expect(await adapter.read(copies[0]!)).toBe(lines('mudou fora'));
   });
 
+  it('does not recreate a document deleted while being edited: the text is kept where the notice says', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await createFolderAdapter(root).remove('docs/a.md');
+    const copies = keptCopies();
+    await adapter.write('docs/a.md', lines('digitado'));
+    expect(await adapter.list()).toEqual([]);
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('digitado'));
+  });
+
+  it('brings the notice of a kept copy back after a reload, until it is dismissed', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('disco'));
+    await adapter.write('docs/a.md', lines('tela'));
+    let notices: { copy: string | null; dismiss(): void }[] = [];
+    folderNotices.merged = (merge) => void notices.push(merge);
+    await createFolderAdapter(root, 'p1').snapshot!();
+    await vi.waitFor(() => expect(notices.at(-1)?.copy).toContain('.joinlet-disco/docs/a.md.'));
+    notices.at(-1)!.dismiss();
+    notices = [];
+    await createFolderAdapter(root, 'p1').snapshot!();
+    await new Promise((done) => setTimeout(done));
+    expect(notices).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
   it('keeps only the last few copies of a file', async () => {
     const { adapter } = await opened(lines('um'));
     const copies = keptCopies();

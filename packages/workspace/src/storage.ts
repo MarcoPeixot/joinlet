@@ -24,6 +24,8 @@ export interface StorageAdapter {
   stash?(files: readonly (readonly [path: string, text: string | null])[]): void;
   /** Keeps a version that lost its place where the person can find it (never read back as content). */
   keepAside?(path: string, text: string): Promise<void>;
+  /** Shared storage: what is stored stays, and this text goes where the person can copy it back. */
+  keepRefused?(path: string, text: string): void;
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart

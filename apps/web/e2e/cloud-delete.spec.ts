@@ -365,3 +365,37 @@ test('undo brings the item back when someone else wrote it while it was being de
   await reload(page);
   await expect(row(page, 'Ata')).toBeVisible();
 });
+
+test('typing in a document while the cloud reads the workspace again loses nothing and keeps the focus', async ({ page }) => {
+  test.setTimeout(90_000);
+  let changed = false, reading = 0, read = 0;
+  await page.route('**/api/repositories', (route) => route.fulfill({ json: { connections: changed ? [{ id: 'c', kind: 'github', phase: 'ready', updatedWorkspace: 'now' }] : [] } }));
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, async (route) => {
+    if (!changed) return route.continue();
+    reading++;
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 5000));
+    await route.fulfill({ response });
+    read++;
+  });
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('notas', 'Notas', 'base\n');
+  await reload(page);
+  await row(page, 'Notas').click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await expect(editor).toContainText('base');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await cloud.add('colega', 'Do colega', 'x\n');
+  changed = true;
+  await expect.poll(() => reading, { timeout: 15_000 }).toBeGreaterThan(0);
+  const typed: string[] = [];
+  while (!read) { typed.push(`t${typed.length};`); await page.keyboard.type(typed.at(-1)!, { delay: 60 }); }
+  await expect(row(page, 'Do colega')).toBeVisible();
+  typed.push('depois.');
+  await page.keyboard.type('depois.');
+  await expect(editor).toContainText(typed.join(''));
+  await expect(editor).toBeFocused();
+  await expect.poll(() => cloud.read('docs/notas.md'), { timeout: 20_000 }).toContain(typed.join(''));
+});

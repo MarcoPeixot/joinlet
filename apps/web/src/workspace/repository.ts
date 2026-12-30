@@ -29,12 +29,12 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
    */
   async function merge(changes: Change[], refused: unknown, send: (merged: Change[]) => Promise<unknown>): Promise<void> {
     if (!(refused instanceof StorageConflict) || !changes.every((change) => isWatchedPath(change.path))) throw refused;
-    const { mergeFile } = await import('@strukt/workspace/repository-merge');
+    const { join } = await import('./join');
     const touched: string[] = [];
     const merged = await Promise.all(changes.map(async (change) => {
       const disk = await read(change.path);
       if (disk === change.expected) return change;
-      const file = mergeFile(change.path, change.expected, change.text, disk, 'cloud');
+      const file = change.text === null || disk === null ? { text: null, conflict: true } : join(change.path, change.expected, change.text, disk, 'cloud');
       if (file.conflict) throw refused;
       touched.push(change.path);
       return { path: change.path, text: file.text, expected: disk };
@@ -69,6 +69,13 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       const mutations = changes.filter(change => !change.path.startsWith('context/')).map(change => ({ ...change, expected: baseline.get(change.path) ?? change.expected }));
       try { await post(mutations); } catch (error) { await merge(mutations, error, post); }
       for (const change of mutations) baseline.set(change.path, change.text);
+    },
+    checkpoint() {
+      const kept = new Map(baseline);
+      return () => {
+        baseline.clear();
+        for (const [path, text] of kept) baseline.set(path, text);
+      };
     },
     async list() { return (await response(endpoint)).files as string[]; },
     async stamps() { return (await response(endpoint)).stamps as Record<string, number>; },

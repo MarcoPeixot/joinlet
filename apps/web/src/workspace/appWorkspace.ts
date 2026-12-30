@@ -57,9 +57,12 @@ workspace.store.subscribe((state, prev) => {
 externalWatcher.start();
 
 /** Versions kept aside because disk and screen changed the same place: listed until the person closes them. */
-export interface KeptCopy { adapter: StorageAdapter; path: string; copy: string; canUndo: boolean }
+export interface KeptCopy { adapter: StorageAdapter; path: string; copy: string; dismiss(): void }
 export const keptCopies = createStore<{ list: KeptCopy[] }>(() => ({ list: [] }));
-export const closeCopy = (copy: string) => keptCopies.setState(({ list }) => ({ list: list.filter((c) => c.copy !== copy) }));
+export const closeCopy = (copy: string) => keptCopies.setState(({ list }) => {
+  list.find((c) => c.copy === copy)?.dismiss();
+  return { list: list.filter((c) => c.copy !== copy) };
+});
 
 /** Puts the kept version on screen and keeps the one leaving it in its place, so this can be undone too. */
 export async function useKeptVersion({ adapter, path, copy }: KeptCopy): Promise<void> {
@@ -71,8 +74,8 @@ export async function useKeptVersion({ adapter, path, copy }: KeptCopy): Promise
   await workspace.adoptDisk(adapter, path, current, other);
 }
 
-folderNotices.merged = ({ adapter, path, sent, disk, copy, adopted }) => {
-  if (copy) keptCopies.setState(({ list }) => ({ list: [...list.filter((c) => c.path !== path), { adapter, path, copy, canUndo: !!sent || !!disk }] }));
+folderNotices.merged = ({ adapter, path, sent, disk, copy, adopted, dismiss }) => {
+  if (copy) keptCopies.setState(({ list }) => ({ list: [...list.filter((c) => c.path !== path), { adapter, path, copy, dismiss }] }));
   else showToast(uiText("O disco também tinha mudado: as duas mudanças foram juntadas."));
   if (!sent) return;
   // Into the screen as it is now, without reloading: nothing typed is dropped and the cursor stays.

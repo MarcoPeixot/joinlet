@@ -13,6 +13,9 @@ import { toFlow } from '../diagram/toFlow';
 import { createDiagramStore } from '../state/diagramStore';
 import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { computeRoutes, startRouting } from '../state/routing';
+import { createRemoteAdapter } from './remote';
+import { createRepositoryAdapter } from './repository';
+import { keptStore } from './unsent';
 import { createWorkspace, flushAndDispose } from './workspace';
 
 beforeEach(() => vi.useFakeTimers());
@@ -445,6 +448,108 @@ describe('workspace', () => {
     workspace.setDoc(doc, 'um\n\ndois\n\ntrês digitado\n');
     await workspace.adoptDisk(adapter, 'docs/notas.md', 'um\n\ndois\n\ntrês\n', 'um no disco\n\ndois\n\ntrês\n');
     expect(workspace.store.getState().data!.docs[doc]).toBe('um no disco\n\ndois\n\ntrês digitado\n');
+  });
+
+  describe('a reload that finds the same place changed in shared storage', () => {
+    const colleagues = jsonOf({ op: 'add_node', id: 'API' }, { op: 'add_node', id: 'Fila' }, { op: 'add_node', id: 'Um' }, { op: 'add_node', id: 'Dois' }, { op: 'connect', from: 'API', to: 'Fila' });
+
+    /** The host of the three shared storages, enough of it: reads, and writes checked against `expected`. */
+    function host() {
+      const files = new Map<string, string>();
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+        const query = new URL(url, 'http://host').searchParams;
+        if (!init?.body) {
+          if (query.has('all')) return reply({ files: [...files.keys()], contents: Object.fromEntries(files), revision: 1 });
+          const path = query.get('path');
+          return reply(path === null ? { files: [...files.keys()], stamps: {} } : { text: files.get(path) ?? null });
+        }
+        type Change = { path: string; text?: string | null; expected?: string | null; remove?: boolean };
+        const body = JSON.parse(String(init.body)) as Change & { changes?: Change[]; writes?: Change[] };
+        const changes = body.changes ?? body.writes ?? [body];
+        if (changes.some((c) => c.expected !== undefined && c.expected !== (files.get(c.path) ?? null))) return reply({ error: 'conflito' }, 409);
+        for (const c of changes) if (c.remove || c.text === null) files.delete(c.path); else files.set(c.path, c.text!);
+        return reply({ revision: 2 });
+      });
+      return files;
+    }
+
+    async function meet(adapter: StorageAdapter, files: Map<string, string>) {
+      const diagram = createDiagramStore();
+      const workspace = createWorkspace(diagram, { saveDelay: 50 });
+      await workspace.open(adapter, () => newWorkspace('Loja', { title: 'Visão geral', snapshot: diagram.getState() }));
+      const doc = await workspace.create('doc', 'Notas');
+      workspace.setDoc(doc, 'um\n\ndois\n');
+      await workspace.openDiagram('visao-geral');
+      diagram.getState().apply([{ op: 'add_node', id: 'API' }, { op: 'add_node', id: 'Fila' }], { API: { x: 0, y: 0 }, Fila: { x: 200, y: 0 } });
+      await workspace.flush();
+      // A shared room would own the open diagram: leave it, so it is joined like any file.
+      const colleague = () => { files.set('docs/notas.md', 'um do colega\n\ndois\n'); files.set('diagrams/visao-geral.strukt.json', colleagues); };
+      colleague();
+      let typed = false;
+      const type = () => {
+        if (typed) return;
+        typed = true;
+        workspace.setDoc(doc, 'um meu\n\ndois\n');
+        diagram.getState().apply([{ op: 'remove', id: 'Fila' }, { op: 'add_node', id: 'Minha' }], { Minha: { x: 400, y: 0 } });
+      };
+      const served = globalThis.fetch;
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => { const answer = await served(url, init); if (!init?.body) type(); return answer; });
+      return { workspace, doc };
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([['na nuvem', 'cloud'], ['no GitHub', undefined]] as const)('%s: what is stored stays and what was typed goes to the box', async (_name, mode) => {
+      const files = host();
+      const { workspace, doc } = await meet(createRemoteAdapter({ repo: 'a/b', csrf: 'x', ...(mode && { mode }) } as never), files);
+      await workspace.reload();
+      await workspace.flush();
+      expect(workspace.store.getState().data!.docs[doc]).toBe('um do colega\n\ndois\n');
+      expect(files.get('docs/notas.md')).toBe('um do colega\n\ndois\n');
+      const box = keptStore.getState().kept.splice(0);
+      expect(box.find((entry) => entry.item === 'file:docs/notas.md')?.text).toBe('um meu\n\ndois\n');
+    });
+
+    it('no motor local, que não tem caixa: nada é trocado e nenhum lado é gravado por cima', async () => {
+      const files = host();
+      const { workspace, doc } = await meet(createRepositoryAdapter('/repo'), files);
+      await expect(workspace.reload()).rejects.toThrow('nada foi trocado');
+      expect(workspace.store.getState().data!.docs[doc]).toBe('um meu\n\ndois\n');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(files.get('docs/notas.md')).toBe('um do colega\n\ndois\n');
+      expect(files.get('diagrams/visao-geral.strukt.json')).toBe(colleagues);
+      expect(workspace.store.getState().save).toBe('error');
+    });
+
+    it('a document deleted there while typed here goes to the box instead of coming back off the list', async () => {
+      const { workspace, adapter } = await setup();
+      const doc = await workspace.create('doc', 'Notas');
+      workspace.setDoc(doc, 'um\n');
+      await workspace.flush();
+      const box: [string, string][] = [];
+      adapter.keepRefused = (path, text) => void box.push([path, text]);
+      adapter.files.set('strukt.json', printManifest({ ...workspace.store.getState().data!.manifest, docs: [] }));
+      adapter.files.delete('docs/notas.md');
+      const read = adapter.read.bind(adapter);
+      let typed = false;
+      vi.spyOn(adapter, 'read').mockImplementation(async (path) => {
+        if (!typed) { typed = true; workspace.setDoc(doc, 'um digitado\n'); }
+        return read(path);
+      });
+      await workspace.reload();
+      await workspace.flush();
+      expect(box).toEqual([['docs/notas.md', 'um digitado\n']]);
+      expect(adapter.files.has('docs/notas.md')).toBe(false);
+    });
+  });
+
+  it('takes a sketch merged on disk as a whole, never line by line', async () => {
+    const { workspace, adapter } = await setup();
+    const sketch = await workspace.create('sketch', 'Fluxo');
+    const scene = (a: number, b: number) => `{\n"a": ${a},\n\n"b": ${b}\n}`;
+    workspace.setSketch(sketch, scene(9, 2));
+    await workspace.adoptDisk(adapter, `sketches/${sketch}.excalidraw`, scene(1, 2), scene(1, 8));
+    expect(workspace.store.getState().data!.sketches[sketch]).toBe(scene(9, 2));
   });
 
   it('reload refuses while the diagram store is read-only and keeps the doc view when it still exists', async () => {

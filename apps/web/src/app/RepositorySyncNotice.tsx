@@ -22,7 +22,7 @@ registerTranslations({
   'A outra versão de {0} está guardada.': 'The other version of {0} is kept.',
   'Voltar para a outra versão': 'Go back to the other version',
   'Fechar': 'Close',
-  'O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a outra está guardada em .arch/{0}.': 'The same place changed on screen and on disk. The screen version was kept; the other one is in .arch/{0}.',
+  'O arquivo mudou ou foi apagado no disco enquanto era editado. A versão que não ficou está guardada em .arch/{0}.': 'The file changed or was deleted on disk while being edited. The version that was not kept is in .arch/{0}.',
   'O arquivo mudou depois da escolha, então ela não foi desfeita.': 'The file changed after the choice, so it was not undone.',
   'Mudanças feitas no Joinlet ainda não chegaram à pasta. Veja o terminal do "joinlet connect": ele diz o que impede. Se ele estiver parado, rode o comando de novo.': 'Changes made in Joinlet have not reached the folder yet. Check the "joinlet connect" terminal: it says what is in the way. If it stopped, run the command again.',
   'A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.': 'The folder analysis failed and synchronization is stopped. Check the terminal; Synchronize, in the Repository panel, tries again.',
@@ -58,6 +58,12 @@ export function RepositorySyncNotice() {
   retry.current = saveFailed;
   const [closed, setClosed] = useState<string[]>([]);
   const source = useWorkspace((s) => s.source);
+  const manifest = useWorkspace((s) => s.data?.manifest);
+  // A deleted item has no version to go back to.
+  const listed = (path: string) => {
+    const item = /^(diagrams|docs|sketches)\/(.+?)\.(?:strukt\.json|layout\.json|md|excalidraw)$/.exec(path);
+    return !item || !!manifest?.[item[1] as 'diagrams' | 'docs' | 'sketches'].some((entry) => entry.slug === item[2]);
+  };
   const copies = useStore(keptCopies, (s) => s.list).filter((c) => source && c.adapter === workspace.storage());
   const [busyPort] = useState(() => new URLSearchParams(location.search).get('busy-port'));
 
@@ -102,7 +108,7 @@ export function RepositorySyncNotice() {
       {[...messages].map((message) => <p key={message} className="flex items-start gap-2"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-danger" />{message}</p>)}
       {conflicted.map(({ id, path, github }) => <Conflict key={id + path} id={id} path={path} github={github} onFail={() => setFailed(true)} onDone={update} />)}
       {undoable.map(({ id, path }) => <KeptVersion key={id + path} message={uiText('A outra versão de {0} está guardada.', [`.arch/${path}`])} undo={() => call(`/api/repositories/${encodeURIComponent(id)}/conflicts/undo`, { path }).then((c) => update(c as Connection))} onClose={() => setClosed((all) => [...all, id + path])} />)}
-      {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a outra está guardada em .arch/{0}.', [c.copy])} undo={c.canUndo ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
+      {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O arquivo mudou ou foi apagado no disco enquanto era editado. A versão que não ficou está guardada em .arch/{0}.', [c.copy])} undo={listed(c.path) ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
       {failed && <p role="alert" className="text-danger">{uiText('Não foi possível resolver o conflito. Tente de novo.')}</p>}
     </div>
   );
