@@ -324,7 +324,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     try { body = JSON.parse(raw); } catch { return response({ error: 'Corpo inválido.' }, 400); }
     if (!body || typeof body !== 'object' || body.repo !== name || typeof body.path !== 'string' || (body.text !== undefined && typeof body.text !== 'string')) return response({ error: 'Arquivo inválido.' }, 400);
     const path = body.path;
-    if (isTrashPath(path)) {
+    if (isTrashPath(path) && invite.id !== options.ownerInvite?.()) {
       denied(invite, ip, 'path_not_allowed', path);
       return response({ error: 'Arquivo não permitido nesta sessão.' }, 403);
     }
@@ -430,8 +430,13 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (url.pathname === '/api/remote/workspace' && request.method === 'GET') {
       if (url.searchParams.get('repo') !== name) return response({ error: 'Sessão inválida.' }, 401);
       const path = url.searchParams.get('path');
-      // Everyone here is a guest: the trash is the owner's.
-      try { return path ? response({ text: isTrashPath(path) ? null : await options.adapter().read(path) }) : response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) }); }
+      // The trash is the owner's: a guest neither lists nor reads it.
+      const owner = invite.id === options.ownerInvite?.();
+      try {
+        if (path) return response({ text: isTrashPath(path) && !owner ? null : await options.adapter().read(path) });
+        if (url.searchParams.has('trash')) return response({ files: owner ? await options.adapter().trashFiles!() : [] });
+        return response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) });
+      }
       catch { return response({ error: 'Caminho inválido.' }, 400); }
     }
     if (url.pathname === '/api/remote/workspace' && request.method === 'POST') return write(request, invite, ip);

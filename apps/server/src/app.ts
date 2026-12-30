@@ -617,6 +617,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     try {
       const storage = createFsAdapter(ws.archDir);
       if (path) return c.json({ text: await storage.read(path) });
+      if (c.req.query('trash')) return c.json({ files: await storage.trashFiles!() });
       const files = await storage.list();
       const stamps = Object.fromEntries(await Promise.all(files.filter((file) => !file.startsWith('versions/') && !file.startsWith('context/') && !file.startsWith('comments/')).map(async (file) => [file, (await stat(join(ws.archDir, file))).mtimeMs] as const)));
       return c.json({ files, stamps, root: ws.root });
