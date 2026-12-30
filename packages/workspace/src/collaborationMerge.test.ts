@@ -42,6 +42,25 @@ describe('mergeTexts', () => {
   it('does not bring the old block back when the file sums it up', () => {
     expect(mergeTexts(block, typed, '# Plano\nresumo\nfim\n')).toBe('# Plano\nvelho 3 oi\nresumo\nfim\n');
   });
+  it.each([
+    ['O deploy não é automático.', 'O deploy é automático.', 'O deploy ainda não é automático.', 'O deploy ainda é automático.'],
+    ['A fila usa Redis com TTL curto.', 'Hoje A usa Redis com TTL curto.', 'Nota.\nA fila usa Redis com curto.', 'Nota.\nHoje A usa Redis com curto.'],
+  ])('does not bring back what one side removed where the other inserts: %s', (base, one, other, expected) => {
+    expect(mergeTexts(base, one, other)).toBe(expected);
+    expect(mergeTexts(base, other, one)).toBe(expected);
+  });
+  it.each([false, true])('keeps a whole line the file inserted before the line typed into, behind: %s', (behind) => {
+    expect(mergeTexts('l1.\nl2.\n', 'l1.\nhoje l2.\n', 'l1.\n## Título\nl2.\n', behind)).toBe('l1.\n## Título\nhoje l2.\n');
+  });
+  it.each([
+    ['custo 10.50 reais', 'custo 20.50 reais', 'custo 10.99 reais'],
+    ['dia 2026-12-30.', 'dia 2026-11-30.', 'dia 2026-12-31.'],
+  ])('keeps both lines rather than making up a value: %s', (base, ours, theirs) => {
+    expect(mergeTexts(base, ours, theirs)).toBe(`${ours}\n${theirs}`);
+  });
+  it('still joins a sentence with commas and periods', () => {
+    expect(mergeTexts('Hoje, o gato dorme. Depois come.', 'Ontem, o gato dorme. Depois come.', 'Hoje, o gato dorme. Depois bebe.')).toBe('Ontem, o gato dorme. Depois bebe.');
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
@@ -64,7 +83,8 @@ describe('mergeTexts', () => {
     const base = numbered(16_000, line), typed = `${numbered(16_000, (i) => `${line(i)} novo`)}mais\n`;
     const started = performance.now();
     mergeTexts(base, typed, base.replace(line(0), 'agente'), true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Quadratic took 40 s here. Loose, because a loaded machine runs the whole suite ten times slower.
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
   it.each([
     ['a word changed in 1,600 lines', 1_600, (i: number) => `linha ${i} texto novo fim.`],
