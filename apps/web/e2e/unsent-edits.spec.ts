@@ -170,7 +170,7 @@ test('a connection that dies without closing is noticed, and the text typed into
 });
 
 test('a tab nobody touches notices its dead connection and shows what was written meanwhile', async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const context = await browser.newContext(), doc = await signedIn(context), diagram = await context.newPage();
   const elsewhere = await browser.newContext(), writer = await signedIn(elsewhere), drawer = await elsewhere.newPage();
   // Sockets already open stop delivering either way and are never closed; new ones work.
@@ -199,7 +199,7 @@ test('a tab nobody touches notices its dead connection and shows what was writte
   await drawer.locator('.strukt-label-input').fill('Fila');
   await drawer.keyboard.press('Enter');
   await expect.poll(() => saved(writer, 'diagrams/mapa.strukt.json'), { timeout: 20_000 }).toContain('Fila');
-  await expect(editor(doc)).toContainText('escrito por outro', { timeout: 60_000 });
+  await expect(editor(doc)).toContainText('escrito por outro', { timeout: 75_000 });
   await expect(diagram.locator('.react-flow__node[data-id="API"]')).toContainText('Fila', { timeout: 60_000 });
   await context.close();
   await elsewhere.close();

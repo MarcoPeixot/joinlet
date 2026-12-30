@@ -33,21 +33,69 @@ describe('opening a shared session', () => {
 describe('the remote adapter', () => {
   const session = { repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' as const };
 
-  it('repeating a write the host saved without answering is no conflict', async () => {
-    const stored = new Map<string, string>(), answers = { lost: true };
+  /** A host that can save and lose the answer, or fail without saving. */
+  const flakyHost = () => {
+    const stored = new Map<string, string>(), next = { answer: 'ok' as 'ok' | 'lost' | 'failed' };
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (init?.method !== 'POST') return json({ text: stored.get(new URL(url, 'http://x').searchParams.get('path')!) ?? null });
-      const { path, text, expected } = JSON.parse(String(init.body)) as { path: string; text: string; expected: string | null };
-      if ((stored.get(path) ?? null) !== expected) return json({ error: 'This file changed.' }, 409);
-      stored.set(path, text);
-      if (answers.lost) throw new DOMException('deadline', 'TimeoutError');
+      const body = JSON.parse(String(init.body)) as { path: string; text: string; expected: string | null; writes?: { path: string; text: string; expected: string | null }[] };
+      const items = body.writes ?? [body];
+      const answer = next.answer;
+      next.answer = 'ok';
+      if (answer === 'failed') return json({ error: 'Bad gateway.' }, 502);
+      if (items.some(({ path, expected }) => (stored.get(path) ?? null) !== expected)) return json({ error: 'This file changed.' }, 409);
+      for (const { path, text } of items) stored.set(path, text);
+      if (answer === 'lost') throw new DOMException('deadline', 'TimeoutError');
       return json({ ok: true });
     });
-    const adapter = createRemoteAdapter(session);
-    await expect(adapter.write('sketches/a.excalidraw', 'um')).rejects.toThrow('deadline');
-    answers.lost = false;
-    await adapter.write('sketches/a.excalidraw', 'um dois');
-    expect(stored.get('sketches/a.excalidraw')).toBe('um dois');
+    return { stored, next };
+  };
+  const path = 'sketches/a.excalidraw';
+  /** A shared session saves file by file; GitHub mode (no `mode`) sends `writes`. */
+  describe.each([['cloud'], ['lan'], [undefined]] as const)('after an answer that never came (%s)', (mode) => {
+    const open = () => {
+      const adapter = createRemoteAdapter({ ...session, mode });
+      return { write: (text: string) => mode ? adapter.write(path, text) : adapter.writeBatch!([{ path, text }]) };
+    };
+
+    it('writing again is no conflict', async () => {
+      const host = flakyHost(), { write } = open();
+      host.next.answer = 'lost';
+      await expect(write('um')).rejects.toThrow('deadline');
+      await write('um dois');
+      expect(host.stored.get(path)).toBe('um dois');
+    });
+
+    it('a failure in between does not bring the conflict back', async () => {
+      const host = flakyHost(), { write } = open();
+      host.next.answer = 'lost';
+      await expect(write('um')).rejects.toThrow('deadline');
+      host.next.answer = 'failed';
+      await expect(write('um dois')).rejects.toThrow();
+      await write('um dois três');
+      expect(host.stored.get(path)).toBe('um dois três');
+    });
+
+    it('two answers lost in a row and a failure still end in no conflict', async () => {
+      const host = flakyHost(), { write } = open();
+      host.next.answer = 'lost';
+      await expect(write('um')).rejects.toThrow('deadline');
+      host.next.answer = 'failed';
+      await expect(write('um dois')).rejects.toThrow();
+      host.next.answer = 'failed';
+      await expect(write('um dois três')).rejects.toThrow();
+      await write('um dois três quatro');
+      expect(host.stored.get(path)).toBe('um dois três quatro');
+    });
+
+    it('someone else writing in between is still a conflict and keeps their text', async () => {
+      const host = flakyHost(), { write } = open();
+      host.next.answer = 'lost';
+      await expect(write('um')).rejects.toThrow('deadline');
+      host.stored.set(path, 'de outra pessoa');
+      await expect(write('um dois')).rejects.toBeInstanceOf(StorageConflict);
+      expect(host.stored.get(path)).toBe('de outra pessoa');
+    });
   });
 
   it('cuts silence, not a slow download', async () => {

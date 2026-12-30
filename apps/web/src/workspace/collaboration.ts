@@ -25,6 +25,9 @@ const PROBE_MS = 20_000;
 /** Long enough for the shared list to have dropped a deleted item. */
 const MAX_REJOINS = 5;
 const GONE_RECHECK_MS = 5_000;
+/** The answer can be queued behind a large update on a slow link: each wait that runs out doubles the next one. */
+const PROBE_TIMEOUT_MS = 30_000;
+const MAX_WAIT_MS = 120_000;
 /** The room state can be large and slow to load. */
 const JOIN_TIMEOUT_MS = 15_000;
 const ITEM_GONE = uiText("Este item foi excluído.");
@@ -91,6 +94,8 @@ export class CollaborationClient {
   private attempt = 0;
   /** True while waiting for any answer to a `check`. */
   private probing = false;
+  /** Probes and joins that ran out since the room last answered in full. */
+  private misses = 0;
   private beat: ReturnType<typeof setInterval> | null = null;
   private readonly wake = () => this.check();
   private openedAt = 0;
@@ -272,9 +277,11 @@ export class CollaborationClient {
   private check(): void {
     if (!this.synced || this.deadline || this.socket?.readyState !== WebSocket.OPEN) return;
     this.probing = true;
-    this.expect(ACK_TIMEOUT_MS * 2);
+    this.expect(this.patient(PROBE_TIMEOUT_MS));
     this.socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
   }
+
+  private patient(ms: number): number { return Math.min(ms * 2 ** this.misses, MAX_WAIT_MS); }
 
   private unwatch(): void {
     if (this.beat) clearInterval(this.beat);
@@ -286,6 +293,8 @@ export class CollaborationClient {
   private expect(ms: number): void {
     if (this.deadline) clearTimeout(this.deadline);
     this.deadline = ms ? setTimeout(() => {
+      // Not for an unconfirmed edit: only the waits that a large download can hold back.
+      if (this.probing || !this.synced) this.misses++;
       const socket = this.socket!;
       const closed = socket.onclose;
       // Closing a dead socket can take minutes to report back: stop listening and reconnect now.
@@ -362,7 +371,7 @@ export class CollaborationClient {
       this.full = false;
       this.unwritten = false; // the host says so again on join if the file is still behind
       this.unprojected = false;
-      this.expect(JOIN_TIMEOUT_MS);
+      this.expect(this.patient(JOIN_TIMEOUT_MS));
       socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
       this.sendPresence();
       this.emit();
@@ -392,6 +401,7 @@ export class CollaborationClient {
         if (!this.synced && this.serverVector) {
           if (this.stranded()) return this.discard(ROOM_REPLACED, this.text);
           this.synced = true;
+          this.misses = 0;
           this.expect(0);
           // Only now: an open socket proves nothing on a network that swallows what it carries.
           if (this.status !== 'error') this.status = 'connected';
@@ -466,7 +476,7 @@ export class CollaborationClient {
     };
     socket.onerror = () => socket.close();
     // The handshake too: on a network that swallows it, the browser waits minutes before giving up.
-    this.expect(JOIN_TIMEOUT_MS);
+    this.expect(this.patient(JOIN_TIMEOUT_MS));
   }
 
   destroy() {
