@@ -415,3 +415,31 @@ test('two people rewriting one note keep both versions, and the rest goes on bei
   await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(1);
   expect(await texts()).toEqual(['a minha', 'da outra pessoa']);
 });
+
+for (const [name, status, failures] of [['cut', 0, 1], ['500', 500, 1], ['cut twice', 0, 2]] as const) test(`undo keeps the item listed when its first save fails (${name}) after an unconfirmed deletion`, async ({ page }) => {
+  const cloud = await withDoc(page);
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  let offlineNow = false;
+  await page.route(match, async route => {
+    if (offlineNow) return route.abort();
+    if (route.request().method() !== 'POST') return route.fallback();
+    offlineNow = true; // the host applies it, the answer is lost, and the network stays down
+    await route.fetch();
+    await route.abort();
+  });
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  await page.unroute(match);
+  // The network is back, but the next writes fail while reads work.
+  let left: number = failures;
+  await page.route(match, route => route.request().method() === 'POST' && left-- > 0 ? (status ? route.fulfill({ status, json: { error: 'Workspace unavailable.' } }) : route.abort()) : route.fallback());
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  if (failures > 1) {
+    // Nothing is retried on its own any more: the item is listed, unsaved, until the person retries.
+    await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+    await expect(row(page, 'Ata')).toBeVisible();
+    await unsaved(page).click();
+  }
+  await stored(page, cloud);
+});
