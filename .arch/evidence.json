@@ -2267,7 +2267,7 @@
       },
       {
         "contains": "export async function loadConnectorCredentials",
-        "line": 31,
+        "line": 32,
         "path": "apps/server/src/connectorCredentials.ts",
         "snippet": "e97f1317"
       },
@@ -2691,7 +2691,7 @@
         "contains": "post('/api/repository-connector/update'",
         "line": 207,
         "path": "apps/server/src/connector.ts",
-        "snippet": "eff1cbdf"
+        "snippet": "4c09391d"
       }
     ],
     "edge:Connector→Local": [

@@ -7,8 +7,8 @@ import { say } from './terminal';
 /** The most one file may weigh: what the Joinlet accepts (`hostedStore.ts`). */
 const MAX_FILE = 1_000_000;
 export type Reason = 'unreadable' | 'large' | 'name' | 'link' | 'kept';
-/** A document as last sent: its inode and a digest of its text. */
-export type Sent = [number, string];
+/** A document as last sent: its file identity, a digest of its text and, once renamed out, the name it went to. */
+export type Sent = [string, string, string?];
 export const digest = (text: string) => createHash('sha1').update(text).digest('hex');
 /** What editors and systems leave around, and Joinlet's own files that stay on the computer: said to nobody. */
 const SILENT = /(^|\/)(Thumbs\.db|desktop\.ini|Icon\r|4913|#[^/]*#)$|(~|\.tmp|\.swp|\.swo|___jb_(tmp|old)___)$|^(cloud|agent)\.json$/;
@@ -20,12 +20,13 @@ export interface ArchScan {
   /** Files (and whole folders) that stay out, and why. They exist: none of them was deleted. */
   leftOut: Map<string, Reason>;
   isLeftOut(path: string): boolean;
-  inodes: Map<string, number>;
+  /** Inode and birth time: Linux gives the inode of a deleted file to the next one created. */
+  inodes: Map<string, string>;
 }
 
 /** Reads `.arch` for sending: one bad file never stops the others. */
 export async function scanArch(arch: string): Promise<ArchScan> {
-  const texts = new Map<string, string>(), leftOut = new Map<string, Reason>(), inodes = new Map<string, number>();
+  const texts = new Map<string, string>(), leftOut = new Map<string, Reason>(), inodes = new Map<string, string>();
   const visit = async (relative: string): Promise<void> => {
     const entries = await readdir(join(arch, relative), { withFileTypes: true }).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -43,7 +44,7 @@ export async function scanArch(arch: string): Promise<ArchScan> {
       if (!entry.isFile()) continue;
       try {
         const info = await lstat(join(arch, path));
-        inodes.set(path, info.ino);
+        inodes.set(path, `${info.ino}:${info.birthtimeMs}`);
         if (!isSyncedPath(path)) leftOut.set(path, 'name');
         else if (info.size > MAX_FILE) leftOut.set(path, 'large');
         else texts.set(path, await readFile(join(arch, path), 'utf8'));
@@ -59,15 +60,23 @@ export async function scanArch(arch: string): Promise<ArchScan> {
 
 /**
  * The documents sent before that are gone only because they were renamed to a name, or are now a size, that stays
- * out: the same inode, or the same text, turned up among the files left out. They were not deleted.
+ * out: the same file, or the same text, turned up among the files left out. They were not deleted. The new name is
+ * then followed while it stays out: an editor that saves through a temporary file changes both file and text.
+ * shortcut: a rename and such a save both made while the connector is off leave nothing to match; it reads as deleted.
  */
 export async function renamedOut(arch: string, scan: ArchScan, sent: Iterable<string>, known: Map<string, Sent>): Promise<string[]> {
   const gone = [...sent].filter((path) => known.has(path) && !scan.texts.has(path) && !scan.isLeftOut(path));
   if (!gone.length) return [];
-  const out = [...scan.leftOut].filter(([, reason]) => reason === 'name' || reason === 'large');
-  const inodes = new Set(out.map(([path]) => scan.inodes.get(path))), texts = new Set<string>();
-  for (const [path, reason] of out) if (reason === 'name') await readFile(join(arch, path), 'utf8').then((text) => { if (text.length <= MAX_FILE) texts.add(digest(text)); }, () => {});
-  return gone.filter((path) => inodes.has(known.get(path)![0]) || texts.has(known.get(path)![1]));
+  const out = [...scan.leftOut].filter(([, reason]) => reason === 'name' || reason === 'large'), texts = new Map<string, string>();
+  for (const [path, reason] of out) if (reason === 'name') await readFile(join(arch, path), 'utf8').then((text) => { if (text.length <= MAX_FILE) texts.set(path, digest(text)); }, () => {});
+  return gone.filter((path) => {
+    const [file, text, followed] = known.get(path)!;
+    const now = followed && scan.leftOut.has(followed) ? followed
+      : out.find(([other]) => scan.inodes.get(other) === file || texts.get(other) === text)?.[0];
+    if (now === undefined) return false;
+    known.set(path, [scan.inodes.get(now) ?? file, texts.get(now) ?? text, now]);
+    return true;
+  });
 }
 
 /** The web app translates these (`repositoryMessages.ts`). */

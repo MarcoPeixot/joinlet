@@ -204,7 +204,9 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       for(const[path,text]of texts)if(uploaded.get(path)!==text)files[path]=text;
       if(stable)for(const path of uploaded.keys())if(!texts.has(path)&&!scan.isLeftOut(path))files[path]=null;
       for(const path of recheck)if(!scan.isLeftOut(path))files[path]=scan.texts.get(path)??null;
-      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending:pendingList(scan.leftOut,lastStatus.pending??[]),
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,
+        // The Joinlet merges the status: an error left out would stay on screen after the repair.
+        ...(stable?{error:lastStatus.error??null}:{}),pending:pendingList(scan.leftOut,lastStatus.pending??[]),
         // The system's own message says nothing to the person: the list below names the files.
         ...(failed&&scan.leftOut.size&&!lastStatus.error?.startsWith('Architecture needs repair')?{error:'A file left out of .arch stopped the diagram update.'}:{})},files,ack});
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
