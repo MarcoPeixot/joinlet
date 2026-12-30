@@ -16,6 +16,8 @@ export interface Saver {
   /** Keeps what is scheduled from being written by itself (an explicit `flush` still writes it) until `release`. */
   hold(): void;
   release(): void;
+  /** Whether something is known to be on disk at `path`. */
+  isStored(path: string): boolean;
   /** Forgets what is known to be on disk (all of it, or one path changed behind the saver's back): it is written again. */
   forget(path?: string): void;
   /** After "não salvo": try again from the first attempt. */
@@ -201,6 +203,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     seed(files) {
       for (const [path, text] of Object.entries(files)) known.set(path, text);
     },
+    isStored: (path) => known.has(path),
     forget(path) {
       if (path === undefined) known.clear();
       else known.delete(path);

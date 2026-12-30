@@ -1,9 +1,12 @@
 import { uiText } from '../i18n';
 import { analyticsEdit, analyticsSave, analyticsWorkspaceChanged, analyticsEnabled } from '../analytics/client';
 import { isWorkspaceLogo, normalizeFolder, uniqueSlug } from '@strukt/workspace';
+import { showToast } from '../ui/uiStore';
+import type { RemoteAdapter } from './remote';
+import { mergeJsonTexts } from './manifestMerge';
 import {
   SCHEMA_PATH, StorageConflict, organizeWorkspace, BOARD_PATH, CONCERNS_PATH, parseManifest, reconcileBoard, EVIDENCE_PATH, ITEM_KINDS, ITEM_LIST, MANIFEST_PATH, SHARED_PATH, addItem, applyEntity, applyRelation, createFolder, createSaver, defaultDoc, deleteFolder, diagramPath, docPath, emptyDiagram, emptyShared, followRelationIds, flowsPath, layoutPath, loadWorkspace, moveItem,
-  emptyTrash, listTrash, restoreTrash, deserializeDiagram, snapshotItem, printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary,
+  emptyTrash, listTrash, restoreTrash, deserializeDiagram, snapshotItem, printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary, parseBoard,
 } from '@strukt/workspace';
 import type { ItemSnapshot, Board, Concern, DiagramSnapshot, Evidence, FileContent, Flow, ItemKind, SaveStatus, Saver, StorageAdapter, WorkspaceData, WorkspaceLibrary, TrashEntry } from '@strukt/workspace';
 import { ASSISTANTS_PATH, checkAssistants, printAssistants } from '@strukt/workspace';
@@ -106,6 +109,8 @@ export interface Workspace {
   remove(kind: ItemKind, slug: string): Promise<ItemSnapshot | null>;
   /** Puts a deleted item (snapshot from `snapshotItem`) back where it was and opens it; rejects when its slug is taken again. */
   restore(snapshot: ItemSnapshot): Promise<void>;
+  /** A deleted item someone else wrote to meanwhile: it was not removed and is back in the list. */
+  onDeletionRefused(listener: (snapshot: ItemSnapshot) => void): () => void;
   setName(name: string): void;
   setDetails(details: { name: string; description: string; logo: string | null }): void;
   setLibrary(library: WorkspaceLibrary): void;
@@ -498,6 +503,40 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
   /** The files that are one item and nothing else. */
   const itemPaths = (kind: ItemKind, slug: string) => kind === 'diagram' ? [diagramPath(slug), layoutPath(slug), perspectivesPath(slug), flowsPath(slug)]
     : [kind === 'doc' ? docPath(slug) : sketchPath(slug)];
+  /** Items created while the host could not be reached: until the saver writes one, there is nothing to read back. */
+  const offlineItems = new Set<string>();
+  const neverStored = (kind: ItemKind, slug: string) => offlineItems.has(itemPaths(kind, slug)[0]!) && !saver?.isStored(itemPaths(kind, slug)[0]!);
+  /** Deletions from a shared workspace, to give an item back if the host refuses to remove it. */
+  let deletions: ItemSnapshot[] = [];
+  const refusedListeners = new Set<(snapshot: ItemSnapshot) => void>();
+  const removalRefused = (paths: string[]) => {
+    // Every deletion the host refused comes back, the newest of each item.
+    const refused = new Map(deletions.filter((item) => itemPaths(item.kind, item.slug).some((path) => paths.includes(path))).map((item) => [`${item.kind}:${item.slug}`, item]));
+    // Outside the save that found it: restoring saves too.
+    setTimeout(() => void (async () => {
+      for (const snapshot of refused.values()) {
+        try { await api.restore(snapshot); } catch { continue; }
+        for (const listener of refusedListeners) listener(snapshot);
+      }
+    })(), 0);
+  };
+  const notesCopied = ({ sent, stored, copies }: { sent: string; stored: string; copies: { id: string; copy: string }[] }) => {
+    // What was typed while the save was on its way goes to the copy too.
+    const current = parseBoard(printBoard(data().board));
+    const mine = parseBoard(sent);
+    const newest = new Map<string, string | undefined>();
+    for (const { id, copy } of copies) {
+      const card = current.cards.find((item) => item.id === id);
+      if (!card) continue;
+      newest.set(copy, card.text);
+      card.text = mine.cards.find((item) => item.id === id)?.text;
+    }
+    const board = parseBoard(mergeJsonTexts(printBoard(mine), printBoard(current), stored) ?? stored);
+    for (const card of board.cards) if (newest.has(card.id)) card.text = newest.get(card.id);
+    setData({ ...data(), board });
+    scheduleBoard();
+    showToast(uiText("Outra pessoa mudou a mesma nota: a sua versão ficou numa cópia ao lado."));
+  };
   /**
    * Reads what the host stores for an item and returns how to put it into the workspace data (nothing changes until
    * then, so a failed read loses nothing). `content` false keeps the body this tab has (an open room is ahead of the files).
@@ -597,6 +636,11 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         collaborativeDiagram = shared ? first : null;
         collaborativeDoc = null;
         collaborativeDocs.clear();
+        offlineItems.clear();
+        deletions = [];
+        const remote = adapter as Partial<RemoteAdapter>;
+        remote.onRemovalRefused?.((paths) => { if (session?.adapter === adapter) removalRefused(paths); });
+        remote.onNotesCopied?.((update) => { if (session?.adapter === adapter) notesCopied(update); });
         store.setState({
           data: opened,
           diagram: first,
@@ -750,6 +794,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
             if (!(error instanceof StorageConflict)) {
               // The host cannot be reached: the item stays on screen, unsaved, under a file name nobody else has.
               slug = `${slug}-${crypto.randomUUID().slice(0, 4)}`;
+              offlineItems.add((kind === 'diagram' ? diagramPath : kind === 'doc' ? docPath : sketchPath)(slug));
               break;
             }
           }
@@ -892,7 +937,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       const s = session;
       const shared = !!s && isCollaborativeSource(s.adapter.label);
       let snapshot = snapshotItem(data(), kind, slug);
-      const gone: string[] = [];
+      const gone: Record<string, string> = {};
       if (s && shared) {
         // What this tab still has to save goes first: after it, the host's copy is the newest there is.
         await saver?.flush();
@@ -900,19 +945,26 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         const live = kind === 'diagram' ? collaborativeDiagram === slug && view.kind === 'diagram'
           : kind === 'doc' && (collaborativeDocs.has(slug) || collaborativeDoc === slug && view.kind === 'doc' && view.slug === slug);
         const entry = data().manifest[ITEM_LIST[kind]].find((item) => item.slug === slug);
-        const stored = entry && await readStored(s.adapter, entry, kind, !live);
-        // Every read comes before the first change: one that fails leaves the item where it was.
-        for (const path of itemPaths(kind, slug)) if (await s.adapter.read(path) !== null) gone.push(path);
+        // Every read comes before the first change: one that fails leaves the item where it was. What is removed is
+        // read before what Undo gives back, so a write in between keeps the item instead of being lost.
+        const unsaved = neverStored(kind, slug);
+        if (!unsaved) for (const path of itemPaths(kind, slug)) {
+          const text = await s.adapter.read(path);
+          if (text !== null) gone[path] = text;
+        }
+        const stored = entry && !unsaved ? await readStored(s.adapter, entry, kind, !live) : null;
+        (s.adapter as Partial<RemoteAdapter>).pinRemovals?.(gone);
         if (stored) setData(stored(data()));
         snapshot = snapshotItem(data(), kind, slug);
         if (kind === 'diagram' && collaborativeDiagram === slug) collaborativeDiagram = null;
         if (kind === 'doc') { if (collaborativeDoc === slug) collaborativeDoc = null; collaborativeDocs.delete(slug); }
       }
       const next = removeItem(data(), kind, slug);
+      if (shared && snapshot) deletions = [...deletions.slice(-19), snapshot];
       setData(next);
       scheduleItem(kind, slug);
       // The files leave in the same batch as the list: never a listed item whose file is already gone.
-      for (const path of gone) saver?.schedule(path, null);
+      for (const path of Object.keys(gone)) saver?.schedule(path, null);
       if (kind === 'diagram') scheduleFlows(slug);
       if (kind === 'diagram') schedulePerspectives(slug);
       if (kind === 'diagram') scheduleEvidence();
@@ -930,6 +982,11 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       return snapshot;
     },
 
+    onDeletionRefused(listener) {
+      refusedListeners.add(listener);
+      return () => void refusedListeners.delete(listener);
+    },
+
     async restore(snapshot) {
       const taken = () => new Error(uiText("Já existe um item com esse nome; não foi possível desfazer."));
       const preview = restoreItem(data(), snapshot);
@@ -941,7 +998,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // Read first: a failed read leaves everything as it was, and the person can undo again.
       // A file that is there is newer than this snapshot: it is kept, never written over.
       const entry = preview.manifest[ITEM_LIST[snapshot.kind]].find((item) => item.slug === snapshot.slug)!;
-      const stored = shared ? await readStored(owner.adapter, entry, snapshot.kind, true) : null;
+      const stored = shared && !neverStored(snapshot.kind, snapshot.slug) ? await readStored(owner.adapter, entry, snapshot.kind, true) : null;
       if (session !== owner) throw new Error(uiText("O workspace mudou; não dá para desfazer a exclusão."));
       const restored = restoreItem(data(), snapshot);
       if (!restored) throw taken();
@@ -1115,6 +1172,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       };
       if (!removed.length && printManifest(final) === printManifest(s.data.manifest) && !loaded) return unchanged;
       setData(next);
+      // A list write scheduled before this still names what was removed; write the merged one instead.
+      if (removed.length) scheduleManifest();
       const { view, diagram: open } = store.getState();
       const lostDiagram = removed.some((item) => item.kind === 'diagram' && item.slug === open);
       const lostView = view.kind !== 'board' && view.kind !== 'diagram' && removed.some((item) => item.kind === view.kind && item.slug === view.slug);
