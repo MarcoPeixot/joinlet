@@ -217,13 +217,13 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 
 ### Evidências no código
 
-- `Agents`: `apps/mcp/src/server.ts#L43` — trecho esperado: `export function createStruktServer`
+- `Agents`: `apps/mcp/src/server.ts#L53` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
-- `AI`: `apps/remote/src/hostedAi.ts#L150` — trecho esperado: `export function createHostedAi`
+- `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
-- `Browser`: `apps/web/src/workspace/boot.ts#L696` — trecho esperado: `export function shouldWarnOnUnload`
+- `Browser`: `apps/web/src/workspace/boot.ts#L704` — trecho esperado: `export function shouldWarnOnUnload`
 - `Browser`: `apps/web/src/workspace/boot.test.ts#L437` — trecho esperado: `warns for the actual memory fallback`
 - `Domain`: `packages/core/src/model.ts#L127` — trecho esperado: `export interface DiagramModel`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
@@ -235,18 +235,18 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
 - `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
 - `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
-- `Remote`: `apps/remote/src/app.ts#L27` — trecho esperado: `export function createRemoteApp`
+- `Remote`: `apps/remote/src/app.ts#L35` — trecho esperado: `export function createRemoteApp`
 - `Remote`: `apps/remote/src/config.ts#L40` — trecho esperado: `JOINLET_DEPLOYMENT_MODE`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L8` — trecho esperado: `export function createPasswordAuth`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L9` — trecho esperado: `export function createPasswordAuth`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L144` — trecho esperado: `Joinlet password smoke passed:`
 - `Remote`: `apps/remote/src/accountDirectory.ts#L7` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts#L57` — trecho esperado: `Joinlet profile smoke passed:`
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
 - `Remote`: `apps/remote/src/hostedStore.ts#L193` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L95` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L96` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
-- `Remote`: `apps/web/src/auth/AuthForm.tsx#L23` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
+- `Remote`: `apps/web/src/auth/AuthForm.tsx#L25` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`
 - `Remote`: `apps/remote/src/repositoryRoutes.ts` — trecho esperado: `export function repositoryRoutes`
 - `Remote`: `apps/remote/src/auth.ts` — trecho esperado: `selectWebRepo(token:`
@@ -277,10 +277,10 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/workspace/ProjectsView.tsx` — trecho esperado: `Um workspace por enquanto`
 - `Web`: `apps/web/e2e/publicPreview.spec.ts` — trecho esperado: `name: 'One workspace for now'`
 - `Web`: `apps/web/src/onboarding/journey.ts#L10` — trecho esperado: `export function createJourney`
-- `Web`: `apps/web/src/workspace/boot.ts#L244` — trecho esperado: `if (optional && query.get('account') === 'local')`
-- `Web`: `apps/web/src/workspace/boot.ts#L247` — trecho esperado: `if (optional && query.get('account') !== 'login'`
+- `Web`: `apps/web/src/workspace/boot.ts#L245` — trecho esperado: `if (optional && query.get('account') === 'local')`
+- `Web`: `apps/web/src/workspace/boot.ts#L255` — trecho esperado: `if (optional && query.get('account') !== 'login'`
 - `Web`: `apps/remote/src/config.ts#L44` — trecho esperado: `optionalLogin: env.JOINLET_OPTIONAL_LOGIN === '1'`
-- `Web`: `apps/web/src/auth/AuthForm.tsx#L56` — trecho esperado: `{allowsOptionalLogin() && \<Button`
+- `Web`: `apps/web/src/auth/AuthForm.tsx#L58` — trecho esperado: `allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
 - `Web`: `apps/web/src/canvas/scope.tsx#L26` — trecho esperado: `export interface CanvasScope`
 - `Web`: `apps/web/src/canvas/DiagramCanvas.tsx#L128` — trecho esperado: `export function DiagramCanvas`
@@ -866,13 +866,13 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:Engine→Architecture`: `packages/workspace/src/repository/engine.ts#L255` — trecho esperado: `await writeBatch(this.adapter`
 - `edge:Engine→Importers`: `packages/workspace/src/repository/engine.ts#L241` — trecho esperado: `await synchronizeDiscoveredSources`
 - `edge:Engine→Knowledge`: `packages/workspace/src/repository/engine.ts#L185` — trecho esperado: `const projected=projectRepositoryDocuments`
-- `edge:Hub→Runtime`: `apps/remote/src/repositoryHub.ts#L315` — trecho esperado: `queue.command(c.id,{type:'apply'`
+- `edge:Hub→Runtime`: `apps/remote/src/repositoryHub.ts#L317` — trecho esperado: `queue.command(c.id,{type:'apply'`
 - `edge:Knowledge→Architecture`: `packages/workspace/src/repository/knowledge.ts#L55` — trecho esperado: `export function connectRepositoryKnowledge`
 - `edge:Local→Engine`: `apps/server/src/repositories.ts#L53` — trecho esperado: `new RepositoryEngine(reader, storage, analyzer())`
-- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L294` — trecho esperado: `new RepositoryEngine(source,adapter,analyzer)`
-- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L295` — trecho esperado: `const instructions=target.syncAgentInstructions()`
-- `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L301` — trecho esperado: `const pullRequest=await target.flush()`
-- `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L277` — trecho esperado: `const job=queue.claim()`
+- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L296` — trecho esperado: `new RepositoryEngine(source,adapter,analyzer)`
+- `edge:Worker→Engine`: `apps/remote/src/repositoryHub.ts#L297` — trecho esperado: `const instructions=target.syncAgentInstructions()`
+- `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L303` — trecho esperado: `const pullRequest=await target.flush()`
+- `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L279` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L24` — trecho esperado: `export function RepositoryConnection`
 - `Editor`: `apps/web/src/workspace/remote.ts#L25` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L27` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
@@ -901,9 +901,9 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Engine`: `packages/workspace/src/repository/technologies.test.ts#L21` — trecho esperado: `it('detects frameworks`
 - `Engine`: `packages/workspace/src/repository/facts.ts#L50` — trecho esperado: `export async function extractRepositoryFacts`
 - `GitHub`: `apps/remote/src/repositorySnapshot.ts#L9` — trecho esperado: `export async function githubSnapshot(token: string, repo: string, branch: string, fetcher?: typeof fetch): Promise\<RepositoryReader & { sha: string }\> {`
-- `Hub`: `apps/remote/src/repositoryHub.ts#L36` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
+- `Hub`: `apps/remote/src/repositoryHub.ts#L37` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
 - `Hub`: `apps/remote/src/hostedStore.ts#L193` — trecho esperado: `const createWorkspace = db.transaction`
-- `Hub`: `apps/remote/src/repositoryHub.ts#L118` — trecho esperado: `session.workspace;res.json({connections:`
+- `Hub`: `apps/remote/src/repositoryHub.ts#L120` — trecho esperado: `session.workspace;res.json({connections:`
 - `Hub`: `apps/remote/src/repositoryAuthorizationSmoke.ts#L17` — trecho esperado: `assert.equal(response.status, 503)`
 - `Importers`: `packages/workspace/src/repository/importers.ts#L36` — trecho esperado: `export async function synchronizeDiscoveredSources(texts: Map\<string,string\>, data: WorkspaceData, before: Map\<string,string|null\>) {`
 - `Importers`: `packages/workspace/src/repository/importers.test.ts#L19` — trecho esperado: `it('imports long, underscored`
@@ -925,12 +925,12 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Local`: `packages/workspace/src/repository/agentInstructions.ts#L17` — trecho esperado: `export async function syncAgentInstructions`
 - `Local`: `packages/workspace/src/repository/agentInstructions.test.ts#L21` — trecho esperado: `it('preserves malformed markers`
 - `Runtime`: `apps/remote/src/repositoryQueue.ts#L5` — trecho esperado: `export function repositoryQueue`
-- `Runtime`: `apps/remote/src/auth.ts#L98` — trecho esperado: `configureRuntimeDatabase(db)`
-- `Runtime`: `apps/remote/src/collaboration.ts#L31` — trecho esperado: `configureRuntimeDatabase(db)`
+- `Runtime`: `apps/remote/src/auth.ts#L107` — trecho esperado: `configureRuntimeDatabase(db)`
+- `Runtime`: `apps/remote/src/collaboration.ts#L32` — trecho esperado: `configureRuntimeDatabase(db)`
 - `Runtime`: `apps/remote/src/database.ts#L5` — trecho esperado: `db.exec('PRAGMA busy_timeout=5000')`
 - `Runtime`: `apps/remote/src/repositoryStartupSmoke.ts#L29` — trecho esperado: `for(let round=0;round\<3;round++)`
 - `Syntax`: `packages/workspace/src/repository/syntax.ts#L33` — trecho esperado: `export async function parseSource`
-- `Worker`: `apps/remote/src/repositoryHub.ts#L275` — trecho esperado: `async function runNext() {`
+- `Worker`: `apps/remote/src/repositoryHub.ts#L277` — trecho esperado: `async function runNext() {`
 
 ### Conexões
 
@@ -1365,7 +1365,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L28` — trecho esperado: `"../../server/src/anthropic"`
 - `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L13` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_86104d06094ed0→repo_71391bfad4e6b4`: `apps/remote/src/githubWorkspace.ts#L2` — trecho esperado: `'@strukt/git'`
-- `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/betaAccounts.ts#L2` — trecho esperado: `'@strukt/workspace'`
+- `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/app.ts#L15` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
 - `edge:repo_8c5967fd8486f3→repo_d4ff4b28356bed`: `scripts/check-repository-parsers.ts#L2` — trecho esperado: `'../packages/workspace/src/repository/syntax.ts'`
 - `edge:repo_bde7b76204809a→repo_41ba823706ed42`: `apps/cli/src/commands/importCloud.ts#L8` — trecho esperado: `'@strukt/layout'`
@@ -1518,8 +1518,8 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L1` — trecho esperado: `import type { RequestHandler } from 'express';`
 - `repo_86104d06094ed0`: `apps/remote/src/accountLinkSmoke.ts#L1` — trecho esperado: `import assert from 'node:assert/strict';`
 - `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
+- `repo_86104d06094ed0`: `apps/remote/src/agentAccessSmoke.ts#L3` — trecho esperado: `'@modelcontextprotocol/sdk/client/index.js'`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L4` — trecho esperado: `'express'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L9` — trecho esperado: `'@modelcontextprotocol/sdk/server/auth/router.js'`
 - `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/backup.ts#L1` — trecho esperado: `import { Database } from 'bun:sqlite';`
 - `repo_86104d06094ed0`: `apps/remote/src/collaboration.ts#L7` — trecho esperado: `'bun:sqlite'`

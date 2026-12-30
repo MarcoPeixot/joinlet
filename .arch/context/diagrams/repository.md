@@ -385,7 +385,7 @@
 - `edge:repo_86104d06094ed0→repo_484fb1e9cea553`: `apps/remote/src/hostedAi.ts#L28` — trecho esperado: `"../../server/src/anthropic"`
 - `edge:repo_86104d06094ed0→repo_4c5a34d0f0b789`: `apps/remote/src/app.ts#L13` — trecho esperado: `'@strukt/mcp'`
 - `edge:repo_86104d06094ed0→repo_71391bfad4e6b4`: `apps/remote/src/githubWorkspace.ts#L2` — trecho esperado: `'@strukt/git'`
-- `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/betaAccounts.ts#L2` — trecho esperado: `'@strukt/workspace'`
+- `edge:repo_86104d06094ed0→repo_d4ff4b28356bed`: `apps/remote/src/app.ts#L15` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_86104d06094ed0→repo_e27f3faa9152db`: `apps/remote/src/hostedAi.ts#L7` — trecho esperado: `"@strukt/core"`
 - `edge:repo_8c5967fd8486f3→repo_d4ff4b28356bed`: `scripts/check-repository-parsers.ts#L2` — trecho esperado: `'../packages/workspace/src/repository/syntax.ts'`
 - `edge:repo_bde7b76204809a→repo_41ba823706ed42`: `apps/cli/src/commands/importCloud.ts#L8` — trecho esperado: `'@strukt/layout'`
@@ -538,8 +538,8 @@
 - `repo_86104d06094ed0`: `apps/remote/src/accountDirectory.ts#L1` — trecho esperado: `import type { RequestHandler } from 'express';`
 - `repo_86104d06094ed0`: `apps/remote/src/accountLinkSmoke.ts#L1` — trecho esperado: `import assert from 'node:assert/strict';`
 - `repo_86104d06094ed0`: `apps/remote/src/accounts.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
+- `repo_86104d06094ed0`: `apps/remote/src/agentAccessSmoke.ts#L3` — trecho esperado: `'@modelcontextprotocol/sdk/client/index.js'`
 - `repo_86104d06094ed0`: `apps/remote/src/app.ts#L4` — trecho esperado: `'express'`
-- `repo_86104d06094ed0`: `apps/remote/src/app.ts#L9` — trecho esperado: `'@modelcontextprotocol/sdk/server/auth/router.js'`
 - `repo_86104d06094ed0`: `apps/remote/src/auth.ts#L7` — trecho esperado: `'bun:sqlite'`
 - `repo_86104d06094ed0`: `apps/remote/src/backup.ts#L1` — trecho esperado: `import { Database } from 'bun:sqlite';`
 - `repo_86104d06094ed0`: `apps/remote/src/collaboration.ts#L7` — trecho esperado: `'bun:sqlite'`

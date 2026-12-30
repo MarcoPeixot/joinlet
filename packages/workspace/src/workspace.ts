@@ -200,8 +200,11 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
       if (legacy !== null) {
         const converted = snapshotFromDsl(legacy, layoutText);
         const error = converted.diagnostics.find((d) => d.severity === 'error');
-        await adapter.write(diagramPath(slug), printDiagramJson(converted.snapshot.model));
-        await adapter.write(`${legacyDiagramPath(slug)}.bak`, legacy);
+        // A read-only reader (an agent allowed only to read) sees the converted diagram and leaves the files alone.
+        if (!adapter.readOnly) {
+          await adapter.write(diagramPath(slug), printDiagramJson(converted.snapshot.model));
+          await adapter.write(`${legacyDiagramPath(slug)}.bak`, legacy);
+        }
         notes.push(
           error
             ? `${legacyDiagramPath(slug)} tem erros (linha ${error.line}: ${error.message}) e foi convertido para ${diagramPath(slug)}; o original virou ${legacyDiagramPath(slug)}.bak.`
