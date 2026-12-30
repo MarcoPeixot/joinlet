@@ -22,6 +22,9 @@ const STABLE_MS = 10_000;
 export const ACK_TIMEOUT_MS = 5_000;
 /** A socket that dies silently while nobody types says nothing: the room is asked this often. */
 const PROBE_MS = 20_000;
+/** Long enough for the shared list to have dropped a deleted item. */
+const MAX_REJOINS = 5;
+const GONE_RECHECK_MS = 5_000;
 /** The room state can be large and slow to load. */
 const JOIN_TIMEOUT_MS = 15_000;
 const ITEM_GONE = uiText("Este item foi excluído.");
@@ -41,6 +44,8 @@ async function saveFirst(): Promise<void> {
 export interface CollaborationOptions {
   gate?: () => Promise<void>;
   onDiscard?: (client: CollaborationClient, reason: string) => void;
+  /** A while after the host said the item is gone. */
+  onGone?: (client: CollaborationClient) => void;
 }
 
 export type CollaborationStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -418,6 +423,8 @@ export class CollaborationClient {
         this.giveUp(ITEM_GONE);
         showToast(ITEM_GONE);
         nudgeManifestSync(); // the manifest that drops it is on its way: the list and the open view follow it
+        // Unless the deletion was undone first: then nothing leaves the list, and the room has to be joined again.
+        setTimeout(() => this.options.onGone?.(this), GONE_RECHECK_MS);
         return;
       } else if (packet[0] === COLLAB_PROJECTED) {
         this.status = 'connected';
@@ -568,7 +575,10 @@ export function collaborationClient(session: RemoteSession, item: string): Colla
   const key = JSON.stringify([session.repo, item]);
   let client = clients.get(key);
   if (!client) {
-    client = new CollaborationClient(session, item, { onDiscard: (dead, reason) => discardClient(key, dead, reason) });
+    client = new CollaborationClient(session, item, {
+      onDiscard: (dead, reason) => discardClient(key, dead, reason),
+      onGone: (dead) => rejoinIfListed(key, item, dead),
+    });
     clients.set(key, client);
   }
   return client;
@@ -592,6 +602,26 @@ export function renameCollaborator(name: string): void {
 export function closeCollaborationClients(): void {
   for (const client of clients.values()) client.destroy();
   clients.clear();
+}
+
+const rejoined = new Map<string, number[]>();
+
+/**
+ * A room that said "deleted" for an item still listed is stale (an undo): start a fresh client. A few times a minute,
+ * so deleting and undoing twice works and a listed item with no file does not rejoin forever.
+ */
+function rejoinIfListed(key: string, item: string, client: CollaborationClient): void {
+  if (clients.get(key) !== client || !watched || !present(watched.exists, item)) return;
+  const now = Date.now();
+  const recent = (rejoined.get(key) ?? []).filter((at) => now - at < DISCARD_WINDOW_MS);
+  if (recent.length >= MAX_REJOINS) {
+    setTimeout(() => rejoinIfListed(key, item, client), DISCARD_WINDOW_MS - (now - recent[0]!));
+    return;
+  }
+  rejoined.set(key, [...recent, now]);
+  clients.delete(key);
+  client.destroy();
+  bumpCollaborationEpoch();
 }
 
 const discards = new Map<string, number[]>();
