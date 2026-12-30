@@ -2293,7 +2293,7 @@
     "Editor": [
       {
         "contains": "export function RepositoryConnection",
-        "line": 24,
+        "line": 27,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "14d82142"
       },
@@ -2311,7 +2311,7 @@
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 178,
+        "line": 179,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
@@ -2323,7 +2323,7 @@
       },
       {
         "contains": "export async function openRepositoryFolder",
-        "line": 12,
+        "line": 13,
         "path": "apps/web/src/workspace/openRepositoryFolder.ts",
         "snippet": "153f2344"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 115,
+        "line": 117,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2383,13 +2383,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 37,
+        "line": 41,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 46,
+        "line": 50,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2705,7 +2705,7 @@
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 93,
+        "line": 100,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "057c4717"
       }
@@ -2713,7 +2713,7 @@
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 35,
+        "line": 39,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }
@@ -2783,7 +2783,7 @@
         "contains": "new RepositoryEngine(reader, storage, analyzer())",
         "line": 59,
         "path": "apps/server/src/repositories.ts",
-        "snippet": "817f914c"
+        "snippet": "757d8048"
       }
     ],
     "edge:Worker→Engine": [

@@ -46,7 +46,6 @@ registerTranslations({
   "Acesso direto do navegador: salva .arch; Git e acompanhamento em segundo plano exigem o conector.": "Direct browser access saves .arch; Git and background monitoring require the connector.",
   "Execute joinlet open no computador para habilitar pasta, Git e análise do projeto.": "Run joinlet open on your computer to enable folder access, Git and project analysis.",
   "Abrir pasta no navegador (limitado)": "Open folder in browser (limited)",
-  "Na pasta do projeto, rode este comando e autorize no navegador:": "In your project folder, run this command and authorize it in the browser:",
   "Copiar comando": "Copy command",
   "Computador sem navegador: gerar código": "Computer without a browser: generate a code",
   "Execute no computador. O código expira em dez minutos.": "Run this on your computer. The code expires in ten minutes.",

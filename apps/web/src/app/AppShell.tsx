@@ -21,7 +21,9 @@ import { SPRING } from '../ui/motion';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
-import { setSidebarWidth, showToast, toggleSidebar, useUi } from '../ui/uiStore';
+import { setSidebarWidth, showToast, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
+import PaletteHost from '../panels/PaletteHost';
+import { ITEM_HASH, openHash } from '../workspace/actions';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace } from '../workspace/appWorkspace';
@@ -206,13 +208,38 @@ export function AppShell() {
         event.preventDefault();
         toggleSidebar();
       }
+      // ⌘K / Ctrl+K from anywhere, writing included. Whoever already used the key (an editor's own command) keeps it:
+      // that event arrives prevented. On a Mac, Ctrl+K in a text field is the system's "delete to the end of the line".
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+        const target = event.target as HTMLElement;
+        if (!event.metaKey && /Mac/.test(navigator.platform) && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName))) return;
+        if (uiStore.getState().presenting || target.closest?.('[role="dialog"]')) return;
+        event.preventDefault();
+        // A name being typed is confirmed on blur: opening the search would create the item with half of it.
+        if (target.closest?.('[data-naming]')) return;
+        uiStore.setState({ paletteOpen: true });
+      }
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault();
         openSettings();
       }
     };
+    // A link to another item of the workspace, wherever the Markdown was drawn (mouse and Enter both click it).
+    // With a modifier or the middle button the browser opens a new tab, which follows the fragment on arrival.
+    const onClick = (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const link = (event.target as Element).closest?.('a');
+      const href = link?.getAttribute('href') ?? '';
+      if (!link || !ITEM_HASH.test(href)) return;
+      event.preventDefault();
+      void openHash(href).then(() => requestAnimationFrame(() => {
+        // The link left with the page it was on: keep the reader's place on the item that opened.
+        if (!link.checkVisibility({ visibilityProperty: true })) document.getElementById('canvas')?.focus();
+      }));
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('click', onClick); };
   }, []);
   if (phase.kind !== 'ready' && !projectsOpen) return <BootScreen phase={phase} />;
   return (
@@ -236,6 +263,7 @@ export function AppShell() {
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
         <ContextModalMount />
+        <PaletteHost />
         {templatesOpen && <ChunkBoundary overlay onError={closeTemplateGallery}><Suspense fallback={null}><TemplateGallery /></Suspense></ChunkBoundary>}
         {libraryEditorOpen && <ChunkBoundary overlay><Suspense fallback={null}><WorkspaceLibraryEditor /></Suspense></ChunkBoundary>}
         {shareSeen && <ChunkBoundary overlay onError={closeShare}><Suspense fallback={null}><ShareDialog /></Suspense></ChunkBoundary>}
