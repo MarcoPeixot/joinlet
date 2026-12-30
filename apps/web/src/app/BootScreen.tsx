@@ -22,9 +22,8 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
   return (
     <div className="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center">
       <div className="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">
-        <m.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.3 }}>
-          <Logo size={40} />
-        </m.div>
+        {/* No entrance: the same mark is already on screen from app/index.html, and fading it in would blink. */}
+        <Logo size={40} />
         {phase.kind === 'loading' && <p className="sk-shimmer font-medium">{uiText("Abrindo workspace…")}</p>}
         {phase.kind === 'needs-remote-auth' && <ChunkBoundary><Suspense fallback={<p>{uiText('Carregando…')}</p>}><AuthForm mcpUrl={phase.mcpUrl} /></Suspense></ChunkBoundary>}
         {phase.kind === 'failed' && (

@@ -1,6 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { addItem, newWorkspace, workspaceFiles } from '../../../packages/workspace/src/workspace';
 
 let server: ChildProcess, origin: string;
@@ -148,8 +153,12 @@ test('choosing the project folder draws the architecture in the workspace withou
 
   // The panel's button does the same, and choosing again updates instead of failing on what is already there.
   await openConnectPanel(page);
+  // Saving over a workspace that has files reads them all in one request, not one per file.
+  const single: string[] = [];
+  page.on('request', (request) => { const url = new URL(request.url()); if (url.pathname === '/api/remote/workspace' && url.searchParams.get('path')?.startsWith('diagrams/')) single.push(url.search); });
   await page.getByRole('button', { name: 'Choose project folder', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: /To update it, choose the folder again/ })).toBeVisible({ timeout: 60000 });
+  expect(single).toEqual([]);
   expect(failures).toEqual([]);
 
   // It is saved in the workspace, not only drawn: it survives a reload.
@@ -169,4 +178,58 @@ test('a folder that already has .arch opens it in an untouched workspace', async
   await expect(page.getByText(/Architecture created from \d+ files/).first()).toBeVisible({ timeout: 60000 });
   await page.reload();
   await expect(page.getByRole('navigation', { name: 'Workspace' }).getByText('Decisions we made')).toBeVisible();
+});
+
+test('a browser that cannot open folders says how to install the connector, and that command installs it', async ({ page }) => {
+  await page.addInitScript(() => { delete (window as { showDirectoryPicker?: unknown }).showDirectoryPicker; });
+  await openNewWorkspace(page);
+  await openConnectPanel(page);
+  const install = page.locator('pre').filter({ hasText: 'install.sh' });
+  await expect(install).toHaveText(`curl -fsSL ${origin}/install.sh | sh`);
+  await expect(page.getByText(/Install Joinlet on your computer \(macOS or Linux\)/)).toBeVisible();
+
+  // Run exactly what is on the screen on an empty home, with the release served from here.
+  const root = mkdtempSync(join(tmpdir(), 'joinlet-e2e-install-'));
+  const os = process.platform === 'darwin' ? 'darwin' : 'linux';
+  const asset = `joinlet-${os}-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.gz`;
+  mkdirSync(join(root, 'package'));
+  writeFileSync(join(root, 'package/joinlet'), '#!/bin/sh\necho installed\n', { mode: 0o755 });
+  execFileSync('tar', ['-czf', join(root, asset), '-C', root, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  const archive = readFileSync(join(root, asset));
+  const files: Record<string, string | Buffer> = {
+    '/releases.atom': '<link href="https://github.com/o/r/releases/tag/v0.0.1-e2e"/>',
+    [`/releases/download/v0.0.1-e2e/${asset}`]: archive,
+    [`/releases/download/v0.0.1-e2e/${asset}.sha256`]: `${createHash('sha256').update(archive).digest('hex')}  ${asset}\n`,
+  };
+  const releases = createServer((req, res) => { res.writeHead(files[req.url!] ? 200 : 404).end(files[req.url!]); });
+  await new Promise<void>((done) => releases.listen(0, '127.0.0.1', done));
+  try {
+    const env = { HOME: join(root, 'home'), PATH: '/usr/local/bin:/usr/bin:/bin', JOINLET_RELEASES_URL: `http://127.0.0.1:${(releases.address() as { port: number }).port}/releases` };
+    mkdirSync(env.HOME);
+    await promisify(execFile)('sh', ['-c', (await install.innerText()).trim()], { env });
+    expect(execFileSync(join(env.HOME, '.local/bin/joinlet'), { encoding: 'utf8' })).toBe('installed\n');
+  } finally {
+    releases.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the panel\'s button confirms what was created and offers the agent step, even though the workspace reloads', async ({ page }) => {
+  await pickerReturns(page, PROJECT);
+  await openNewWorkspace(page);
+  await openConnectPanel(page);
+  // Progress lasts a moment on this machine: record every status that shows up.
+  await page.evaluate(() => {
+    const seen = ((window as { seen?: string[] }).seen = [] as string[]);
+    new MutationObserver(() => { for (const status of document.querySelectorAll('[role=status]')) seen.push(status.textContent ?? ''); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.getByRole('button', { name: 'Choose project folder', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: /Architecture created from \d+ files\. To update it/ })).toBeVisible({ timeout: 60000 });
+  await expect(page.getByLabel('Next step')).toBeVisible();
+  const seen = (await page.evaluate(() => (window as { seen?: string[] }).seen!)).join('\n');
+  expect(seen).toContain('Preparing the analyzer…');
+  expect(seen).toMatch(/Reading files: \d+ of \d+/);
+  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByText(/Architecture created from \d+ files\. To update it/)).toHaveCount(0);
 });
