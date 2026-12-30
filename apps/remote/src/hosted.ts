@@ -111,7 +111,7 @@ export function createHostedBackend(
       if (req.path === "/auth/login" && req.method === "GET") {
         if (!options.githubClientId || !options.githubClientSecret) return res.status(503).json({ error: "GitHub sign-in is not enabled." });
         limit(req);
-        const flow = auth.startWebLogin();
+        const flow = auth.startWebLogin(undefined, req.query.agent);
         res.cookie("joinlet_oauth", flow.verifier, {
           ...cookieOptions,
           maxAge: 10 * 60_000,
@@ -146,6 +146,7 @@ export function createHostedBackend(
           ...cookieOptions,
           maxAge: 30 * 86400_000,
         });
+        if (session.agent) return res.redirect(`/mcp/consent?state=${session.agent}`);
         return res.redirect(options.siteUrl ? "/" : "/app/");
       }
       if (req.path.startsWith("/join/") && req.method === "GET") {
