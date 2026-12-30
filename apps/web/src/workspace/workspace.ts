@@ -708,8 +708,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
               // The whole creation in one request, sent before anything is awaited: closing the tab right after Enter keeps it.
               const files = { [path]: text, ...(kind === 'diagram' ? { [layoutPath(slug)]: printLayout(draft.diagrams[slug]!.model, draft.diagrams[slug]!.layout) } : {}), [MANIFEST_PATH]: printManifest(draft.manifest) };
               creating++;
+              store.setState({ save: 'saving' });
               await owner.adapter.batch(Object.entries(files).map(([file, content]) => ({ path: file, text: content, expected: null })), { claim: path })
-                .finally(() => { creating--; });
+                .finally(() => { creating--; store.setState({ save: saver?.status ?? 'saved' }); });
               claimed = files;
               inOneWrite = true;
             } else {
