@@ -323,3 +323,45 @@ test('a new document is titled as typed', async ({ page }) => {
   await createNamed(page, 'documento', 'Ata de Reunião');
   await expect.poll(() => cloud.read('docs/ata-de-reuniao.md')).toContain('# Ata de Reunião');
 });
+
+for (const tried of [true, false]) test(`undo after a deletion the host applied and never confirmed brings the item back${tried ? ', also after a try without network' : ''}`, async ({ page }) => {
+  const cloud = await withDoc(page);
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  let offlineNow = false;
+  await page.route(match, async route => {
+    if (offlineNow) return route.abort();
+    if (route.request().method() !== 'POST') return route.fallback();
+    offlineNow = true; // the host applies it, the answer is lost, and the network stays down
+    await route.fetch();
+    await route.abort();
+  });
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  // The automatic retries are over, so none of them can confirm the deletion for the tab later.
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  if (tried) {
+    await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+    await expect(page.getByText(/Não foi possível desfazer agora/)).toBeVisible();
+  }
+  await page.unroute(match);
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await stored(page, cloud);
+});
+
+test('undo brings the item back when someone else wrote it while it was being deleted', async ({ page }) => {
+  const cloud = await withDoc(page);
+  const newer = '# Ata\n\nconteúdo\n\nescrito durante a exclusão\n';
+  let wrote = false;
+  await page.route(url => url.pathname === '/api/remote/workspace', async route => {
+    if (!wrote && route.request().method() === 'POST') {
+      wrote = true;
+      expect((await cloud.post({ path: 'docs/ata.md', text: newer, expected: '# Ata\n\nconteúdo\n' })).status()).toBe(200);
+    }
+    await route.fallback();
+  });
+  await itemAction(page, 'Ata', 'Excluir');
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await expect.poll(async () => [(await cloud.manifest()).docs.map(d => d.slug), await cloud.read('docs/ata.md')], { timeout: 15_000 }).toEqual([['ata'], newer]);
+  await reload(page);
+  await expect(row(page, 'Ata')).toBeVisible();
+});
