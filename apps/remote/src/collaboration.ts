@@ -12,6 +12,7 @@ import type { RawData } from 'ws';
 import type { RemoteAuthOptions } from './auth';
 import { openGithubWorkspace } from './githubWorkspace';
 import { HostedError } from './hostedStore';
+import { projectionDelay } from './projectionDelay';
 import type { createRemoteAuth } from './auth';
 import type { HostedBackend } from './hosted';
 import { errorInfo, logEvent } from './requestLog';
@@ -68,8 +69,7 @@ export function createRemoteCollaboration(
     onGone: (room) => void rooms.gone(room),
     // Room and element ids carry titles: only how many and of which kind.
     onRepair: (_room, repairs) => logEvent('repair', { event: 'collaboration_repair', repairs: repairs.length, kinds: [...new Set(repairs.map((repair) => repair.kind))] }),
-    // "Salvo" within 2 s of the last key: debounce, write and round trip.
-    delayMs: 1000,
+    delayMs: projectionDelay,
   });
   rooms = createCollaborationRooms(store, (error) => saveFailed(error, 'edit'));
   const projectExternal = (workspace: string, path: string) => {

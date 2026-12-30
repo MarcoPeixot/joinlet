@@ -68,7 +68,8 @@ export function createCollaborationStore(options: {
   onGone?(room: string): void;
   /** Repairs the room's diagram needed (a merged parent cycle, a hostile peer): the first of each kind, once per room. */
   onRepair?(room: string, repairs: CollaborativeRepair[]): void;
-  delayMs?: number;
+  /** Debounce before the files are written; a function picks it per workspace. */
+  delayMs?: number | ((scope: string) => number);
   /** A steady stream of edits still projects at least this often (the debounce alone would wait for a pause). */
   maxWaitMs?: number;
 }): CollaborationRoomStore {
@@ -82,6 +83,7 @@ export function createCollaborationStore(options: {
   };
   const active = new Map<string, Entry>();
   const delay = options.delayMs ?? 1500;
+  const delayOf = (name: string) => typeof delay === 'function' ? delay(parts(name).scope) : delay;
   const maxWait = options.maxWaitMs ?? 5000;
   const reported = new Map<string, Set<string>>();
   /** `validate`'s read of its doc, for the `repair` the room runs right after on the same doc; any change drops it. */
@@ -185,7 +187,7 @@ export function createCollaborationStore(options: {
     return entry.projection;
   };
 
-  const schedule = (name: string, ms = delay) => {
+  const schedule = (name: string, ms = delayOf(name)) => {
     const entry = active.get(name);
     if (!entry) return;
     clearTimeout(entry.timer);
