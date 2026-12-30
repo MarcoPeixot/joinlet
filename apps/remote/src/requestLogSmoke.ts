@@ -6,6 +6,8 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
+import * as Y from 'yjs';
+import { COLLAB_UPDATE, collaborationPacket } from '@strukt/workspace/collaboration';
 import { createRemoteApp } from './app';
 import { createRemoteCollaboration } from './collaboration';
 import { createLog, errorInfo } from './requestLog';
@@ -19,7 +21,9 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const directory = await mkdtemp(join(tmpdir(), 'joinlet-log-'));
 const port = 41000 + Math.floor(Math.random() * 90), origin = `http://127.0.0.1:${port}`;
-const options = { deploymentMode: 'cloud' as const, publicUrl: origin, databasePath: join(directory, 'remote.sqlite'), encryptionKey: '7'.repeat(64) };
+const options = { deploymentMode: 'cloud' as const, publicUrl: origin, databasePath: join(directory, 'remote.sqlite'), encryptionKey: '7'.repeat(64),
+  // The only outbound calls here are the AI provider's: it is down, with an error that quotes user data.
+  fetch: (async () => { throw new TypeError(MARK); }) as unknown as typeof fetch };
 const remote = createRemoteApp(options), collaboration = createRemoteCollaboration(options, remote.auth, remote.hosted);
 const server = remote.app.listen(port, '127.0.0.1');
 server.on('upgrade', (req, socket, head) => void collaboration.upgrade(req, socket, head));
@@ -75,8 +79,88 @@ try {
   await wait(300);
   assert.equal(lines.length, before, 'an ordinary ending leaves no line');
 
-  // A failure inside the server: the storage table is gone. Repeated, it stops writing.
+  // A diagram repair says how many and of which kind, never the ids.
+  const manifest = JSON.parse((await remote.hosted.store.adapter(workspace).read('strukt.json'))!);
+  const items = remote.hosted.store.adapter(workspace);
+  await items.write('strukt.json', JSON.stringify({ ...manifest, diagrams: [{ slug: 'plan', title: MARK }], docs: [{ slug: 'note', title: MARK }] }));
+  await items.write('diagrams/plan.strukt.json', JSON.stringify({ version: 1, nodes: [{ id: MARK }] }));
+  await items.write('docs/note.md', 'text');
+  const edit = async (kind: 'doc' | 'diagram', slug: string, change: (doc: Y.Doc) => void) => {
+    const doc = new Y.Doc();
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/collaboration?repo=${encodeURIComponent(workspace)}&kind=${kind}&slug=${slug}`, { headers: { ...headers, origin } });
+    await new Promise<void>((done) => socket.on('message', (data: Buffer) => { if (data[0] === COLLAB_UPDATE) { Y.applyUpdate(doc, data.subarray(1)); done(); } }));
+    const before = Y.encodeStateVector(doc);
+    change(doc);
+    socket.send(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc, before)));
+    return socket;
+  };
+  const until = async (event: string) => {
+    for (let i = 0; i < 160 && !entries().some((entry) => entry.event === event); i++) await wait(50);
+    const found = entries().filter((entry) => entry.event === event);
+    assert.ok(found.length, `no ${event} line`);
+    return found;
+  };
+  const repaired = await edit('diagram', 'plan', (doc) => doc.getMap('element-order').set(`${MARK}-ghost`, 9));
+  assert.partialDeepStrictEqual((await until('collaboration_repair'))[0], { repairs: 1, kinds: ['order'] });
+  repaired.close(1000);
+  await wait(3_000);
+
+  // A live edit that cannot be saved: when it is written to the files, and when it cannot even be stored.
   const db = new Database(options.databasePath);
+  const writing = await edit('doc', 'note', (doc) => doc.getText('text').insert(0, MARK));
+  await wait(300);
+  db.exec('ALTER TABLE hosted_files RENAME TO hosted_files_gone');
+  const projection = await until('collaboration_save_failed');
+  await wait(100);
+  assert.equal(entries().filter((entry) => entry.event === 'collaboration_save_failed').length, 1, 'one failure, one line');
+  assert.partialDeepStrictEqual(projection[0], { during: 'projection', errorType: 'SQLiteError' });
+  db.exec('ALTER TABLE hosted_files_gone RENAME TO hosted_files');
+  writing.close(1000);
+  await wait(300);
+  const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'collab%'").all() as { name: string }[]).map((row) => row.name);
+  const storing = await edit('doc', 'note', () => {});
+  await wait(300);
+  for (const name of tables) db.exec(`ALTER TABLE ${name} RENAME TO gone_${name}`);
+  const refused = new Y.Doc(); refused.getText('text').insert(0, MARK);
+  storing.send(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(refused)));
+  for (let i = 0; i < 100 && !entries().some((entry) => entry.during === 'edit'); i++) await wait(50);
+  assert.partialDeepStrictEqual(entries().find((entry) => entry.during === 'edit'), { event: 'collaboration_save_failed', errorType: 'SQLiteError' });
+  for (const name of tables) db.exec(`ALTER TABLE gone_${name} RENAME TO ${name}`);
+  storing.close();
+  await wait(3_500);
+
+  // Faults of the request are answered 4xx and leave no line, an upload cut short included.
+  const quiet = lines.length;
+  assert.equal((await call('/api/x', '{}', { 'content-type': `application/json; charset=${MARK}` })).status, 415);
+  assert.equal((await call('/api/x', '{}', { 'content-encoding': MARK })).status, 415);
+  assert.equal((await call('/api/x', `{${MARK}`)).status, 400);
+  await new Promise<void>((done) => {
+    const cut = request(`${origin}/api/x`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': '50' } });
+    cut.on('error', () => {}); cut.write('{"a":'); setTimeout(() => { cut.destroy(); setTimeout(done, 100); }, 100);
+  });
+  assert.deepEqual(lines.slice(quiet), []);
+
+  // Every other place that answers 5xx hands its error over. Login, the AI settings, the repository routes, pages.
+  const broken = async (tables: string[], run: () => Promise<Response>, status: number) => {
+    for (const name of tables) db.exec(`ALTER TABLE ${name} RENAME TO gone_${name}`);
+    const before = lines.length, response = await run();
+    for (const name of tables) db.exec(`ALTER TABLE gone_${name} RENAME TO ${name}`);
+    await wait(50);
+    assert.equal(response.status, status);
+    const entry = entries().slice(before).find((item) => item.status === status)!;
+    assert.match(String(entry?.errorOrigin), /^(apps|packages)\//, JSON.stringify(entry));
+    return entry.errorOrigin as string;
+  };
+  assert.match(await broken(['accounts'], () => call('/api/auth/login', { email: `${MARK}@example.test`, password: `${MARK}-password` }, { origin }), 500), /./);
+  await broken([], () => call('/api/settings/openrouter-models'), 502);
+  await broken([], () => call('/api/repositories/github/authorize', {}, { 'x-strukt-csrf': csrf, origin }), 503);
+  await broken(['records'], () => call('/mcp/consent?state=x'), 500);
+  const healthy = remote.auth.healthy;
+  remote.auth.healthy = () => { throw new Error(MARK); };
+  await broken([], () => call('/ready'), 503);
+  remote.auth.healthy = healthy;
+
+  // A failure inside the server: the storage table is gone. Repeated, it stops writing.
   db.exec('ALTER TABLE hosted_files RENAME TO hosted_files_gone');
   const earlier = lines.splice(0);
   for (let i = 0; i < 40; i++) assert.equal((await save(null)).status, 500);
@@ -97,7 +181,13 @@ try {
   for (let i = 0; i < 500; i++) log(`kind-${i}`, {});
   assert.equal(written.length, 120);
   now = 60_000; log('next', {});
-  assert.partialDeepStrictEqual(JSON.parse(written[120]!), { event: 'log_dropped', lines: 380 });
+  assert.partialDeepStrictEqual(JSON.parse(written[120]!), { event: 'log_dropped', lines: 380, failures: 0 });
+
+  // Lines anyone can provoke, however varied, never take the place of a failure of the server.
+  written.length = 0;
+  for (let i = 0; i < 500; i++) log(`noise-${i}`, {});
+  log('500 SQLiteError', { status: 500 }, true);
+  assert.equal(written.filter((line) => line.includes('"status":500')).length, 1);
 
   // Nothing marked, no address, no session, token or id of the workspace in anything the server printed.
   const everything = [...earlier, ...lines];

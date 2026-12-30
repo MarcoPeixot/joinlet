@@ -1554,7 +1554,7 @@
           "contains": "'bun:sqlite'",
           "line": 7,
           "path": "apps/remote/src/collaboration.ts",
-          "snippet": "881940b6"
+          "snippet": "1b5ae207"
         },
         {
           "contains": "'bun:sqlite'",
@@ -2598,9 +2598,9 @@
       },
       "deploy/README.md": {
         "folder": "Repositório/deploy",
-        "hash": "fdc0a721aa6e69eecac23f076a4689a03012fd613e3993d0bbb3df6e64c7c569",
+        "hash": "f164838836a04fbe2336a79fa34b55b023ca44f21ab490aedf0c9797eef4334c",
         "slug": "publicacao-do-joinlet",
-        "sourceHash": "8e3e1d02f680e1ff9dd52af841e3d7d1b3b1f8be61289a602481ef8e88c6ad5a",
+        "sourceHash": "34e3a025d95e0ec32d0cedc931d41f68fcbb85158aba2e1c06c23a00adddc5ca",
         "title": "Publicação do Joinlet"
       },
       "docs/agents.md": {

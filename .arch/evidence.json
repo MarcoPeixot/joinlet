@@ -1665,7 +1665,7 @@
         "contains": "'bun:sqlite'",
         "line": 7,
         "path": "apps/remote/src/collaboration.ts",
-        "snippet": "881940b6"
+        "snippet": "1b5ae207"
       },
       {
         "contains": "'bun:sqlite'",
