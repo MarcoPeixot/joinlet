@@ -4,7 +4,7 @@ import { AnimatePresence, m } from 'motion/react';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { PanelSkeleton } from '../ui/PanelSkeleton';
-import { Suspense, useCallback } from 'react';
+import { Suspense, useCallback, useEffect } from 'react';
 import { useInspectorOpen } from '../panels/useInspectorOpen';
 import { BranchComparePanel } from '../panels/BranchComparePanel';
 import { SaveVersionDialog } from '../panels/SaveVersionDialog';
@@ -52,6 +52,9 @@ function rightPanelView(panel: RightPanel | null) {
   }
 }
 
+/** The N key's "where a new node is born", for the palette, which lives outside the canvas's provider. */
+export const activeCanvas = { center: () => ({ x: 0, y: 0 }) };
+
 /** Floating UI over the canvas; lives inside ReactFlowProvider to map screen → flow coordinates. */
 export function CanvasChrome() {
   const flow = useReactFlow();
@@ -62,6 +65,7 @@ export function CanvasChrome() {
     return flow.screenToFlowPosition({ x, y });
   }, [flow]);
   useShortcuts(center);
+  useEffect(() => { activeCanvas.center = center; }, [center]);
   useDockViewport();
   const rightPanel = useUi((s) => s.rightPanel);
   const perspectiveApplied = useUi((s) => s.activePerspective !== null);

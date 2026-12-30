@@ -23,7 +23,7 @@ import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
 import { setSidebarWidth, showToast, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
 import PaletteHost from '../panels/PaletteHost';
-import { openDiagramLink, openDocLink } from '../workspace/actions';
+import { ITEM_HASH, openHash } from '../workspace/actions';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace } from '../workspace/appWorkspace';
@@ -214,6 +214,8 @@ export function AppShell() {
         if (!event.metaKey && /Mac/.test(navigator.platform) && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName))) return;
         if (uiStore.getState().presenting || target.closest?.('[role="dialog"]')) return;
         event.preventDefault();
+        // A name being typed is confirmed on blur: opening the search would create the item with half of it.
+        if (target.closest?.('[data-naming]')) return;
         uiStore.setState({ paletteOpen: true });
       }
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
@@ -222,12 +224,17 @@ export function AppShell() {
       }
     };
     // A link to another item of the workspace, wherever the Markdown was drawn (mouse and Enter both click it).
+    // With a modifier or the middle button the browser opens a new tab, which follows the fragment on arrival.
     const onClick = (event: MouseEvent) => {
-      const link = /^#open\/(doc|diagram)\/(.+)$/.exec((event.target as Element).closest?.('a')?.getAttribute('href') ?? '');
-      if (!link) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const link = (event.target as Element).closest?.('a');
+      const href = link?.getAttribute('href') ?? '';
+      if (!link || !ITEM_HASH.test(href)) return;
       event.preventDefault();
-      const target = `${link[1]}:${link[2]!.replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))}`;
-      void (link[1] === 'doc' ? openDocLink(target) : openDiagramLink(target));
+      void openHash(href).then(() => requestAnimationFrame(() => {
+        // The link left with the page it was on: keep the reader's place on the item that opened.
+        if (!link.checkVisibility({ visibilityProperty: true })) document.getElementById('canvas')?.focus();
+      }));
     };
     window.addEventListener('keydown', onKey);
     document.addEventListener('click', onClick);

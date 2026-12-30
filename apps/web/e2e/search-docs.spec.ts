@@ -103,6 +103,74 @@ test('doc: and diagram: links open in the visual view, by click and by keyboard,
   expect(new URL(page.url()).hash).not.toContain('#open/');
 });
 
+test('a node added from the search is born where the person is looking, as with the N key', async ({ page }) => {
+  await create(page, 'diagrama', 'Mapa');
+  const pane = page.locator('.react-flow__pane');
+  await expect(pane).toBeVisible();
+  await page.keyboard.press('n');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.react-flow__node')).toHaveCount(1);
+  await pane.hover();
+  await page.mouse.wheel(1500, 1200);
+  await expect(page.locator('.react-flow__node')).not.toBeInViewport();
+  await page.keyboard.press('Meta+k');
+  await page.getByRole('combobox', { name: 'Buscar comandos' }).fill('Adicionar nó');
+  await page.keyboard.press('Enter');
+  const added = page.locator('.react-flow__node.selected');
+  await expect(added).toBeInViewport();
+  const node = (await added.boundingBox())!, view = (await pane.boundingBox())!;
+  expect(Math.abs(node.x + node.width / 2 - (view.x + view.width / 2))).toBeLessThan(150);
+  expect(Math.abs(node.y + node.height / 2 - (view.y + view.height / 2))).toBeLessThan(150);
+});
+
+test('⌘K does not confirm a name half typed', async ({ page }) => {
+  await sidebar(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Nome do documento', exact: true });
+  await name.fill('Meio no');
+  await page.keyboard.press('Meta+k');
+  await expect(palette(page)).toBeHidden();
+  await expect(name).toBeFocused();
+  await expect(sidebar(page).getByRole('button', { name: 'Meio no', exact: true })).toHaveCount(0);
+});
+
+test('a document link opens its item in a new tab too', async ({ page, context }) => {
+  await doc(page, 'Destino', 'cheguei');
+  await doc(page, 'Origem', '[ir](doc:destino)');
+  await page.getByRole('button', { name: 'Visual', exact: true }).filter({ visible: true }).click();
+  const link = page.getByRole('link', { name: 'ir' }).filter({ visible: true });
+  for (const options of [{ button: 'middle' as const }, { modifiers: [process.platform === 'darwin' ? 'Meta' as const : 'Control' as const] }]) {
+    const opened = context.waitForEvent('page');
+    await link.click(options);
+    const tab = await opened;
+    await expect(editor(tab)).toContainText('cheguei');
+    await tab.close();
+  }
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toContainText('cheguei');
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+});
+
+test('a passage asked for is dropped when the person leaves before getting there', async ({ page }) => {
+  await doc(page, 'Alvo', 'uma agulha no palheiro');
+  await doc(page, 'Outro', 'nada');
+  await page.keyboard.press('Meta+k');
+  await page.getByRole('combobox', { name: 'Buscar comandos' }).fill('agulha');
+  await expect(palette(page).getByRole('option', { name: /Alvo/ })).toBeVisible();
+  // Both clicks inside the page: leaving has to happen before the 250 ms the jump waits for, however loaded the machine.
+  await page.evaluate(async () => {
+    const button = (text: string) => [...document.querySelectorAll<HTMLElement>('button')].find((el) => el.textContent?.trim().startsWith(text))!;
+    document.querySelector<HTMLElement>('[role="option"]')!.click();
+    await new Promise((done) => setTimeout(done, 40));
+    button('Outro').click();
+  });
+  await expect(editor(page)).toHaveText('nada');
+  await sidebar(page).getByRole('button', { name: 'Alvo', exact: true }).click();
+  await expect(editor(page)).toContainText('agulha');
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
+});
+
 test('260 KB pasted: typing within 3 s, the text saved as pasted, and undo', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await doc(page, 'Grande', 'inicio');

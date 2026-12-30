@@ -8,6 +8,11 @@ describe('passage search', () => {
     expect(text.slice(hit.from, hit.to)).toBe('Configuração  Única');
     expect(findPassage(text.normalize('NFD'), 'CONFIGURAÇÃO')).not.toBeNull();
   });
+  it('finds words of other scripts, where a mark is part of the letter', () => {
+    for (const word of ['データ', '한국어', 'Йод', 'Ελληνικά']) expect(findPassage(`antes ${word} depois`, word), word).toEqual({ from: 6, to: 6 + word.length });
+    expect(findPassage('Ελληνικά', 'ελληνικα')).not.toBeNull();
+    expect(findPassage('テータ', 'データ')).toBeNull();
+  });
   it('treats punctuation as text and needs two characters', () => {
     expect(findPassage('a (b) c', '(b)')).toEqual({ from: 2, to: 5 });
     expect(findPassage('abc', 'a')).toBeNull();

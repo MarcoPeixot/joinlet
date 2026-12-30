@@ -10,6 +10,8 @@ import { paletteGroups } from './commandSearch';
 import { pushRecent, readRecents } from './recentCommands';
 import { findPassage } from '../docs/find';
 
+const words = (text: string) => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ');
+
 /** `passages` finds the query inside the documents' text. */
 export function CommandPalette({ commands, passages }: { commands: Command[]; passages?: (query: string) => Command[] }) {
   const open = useUi((s) => s.paletteOpen);
@@ -19,7 +21,11 @@ export function CommandPalette({ commands, passages }: { commands: Command[]; pa
   const [recents, setRecents] = useState<string[]>([]);
   // Re-read on every open: another tab (or the last run) may have changed them.
   useEffect(() => {
-    if (open) setRecents(readRecents());
+    if (!open) return;
+    setRecents(readRecents());
+    // What was typed while it was closing does not come back.
+    setQuery('');
+    setActive(0);
   }, [open]);
   // Deferred: the letters show up at once, the search over every document follows.
   const searched = useDeferredValue(query);
@@ -29,7 +35,7 @@ export function CommandPalette({ commands, passages }: { commands: Command[]; pa
     if (!found.length) return named;
     const inDocs = { label: found[0]!.section, items: found };
     // A command named like the query comes first; otherwise the passage is what was looked for.
-    const literal = commands.some((command) => findPassage(command.title, query));
+    const literal = commands.some((command) => findPassage(words(command.title), words(query)));
     return literal ? [...named, inDocs] : [inDocs, ...named];
   }, [commands, query, recents, found]);
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
