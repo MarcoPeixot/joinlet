@@ -149,7 +149,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 192,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
@@ -195,7 +195,7 @@
     "SQLite": [
       {
         "contains": "export function createHostedStore",
-        "line": 53,
+        "line": 56,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "d87adde2"
       },
@@ -2299,7 +2299,7 @@
       },
       {
         "contains": "export function matchesRemoteSource",
-        "line": 25,
+        "line": 27,
         "path": "apps/web/src/workspace/remote.ts",
         "snippet": "e741e1e6"
       },
@@ -2473,7 +2473,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 192,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },

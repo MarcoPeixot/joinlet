@@ -8,7 +8,7 @@ import { Button } from '../ui/Button';
 import { inputClass } from '../ui/controls';
 import { useCollaborationSlice } from '../workspace/collaborationView';
 import { applyMention, mentionQuery } from './mention';
-import { currentCandidates, setCommentName, useWho } from './session';
+import { comments, currentCandidates, setCommentName, useComments, useWho } from './session';
 
 /** Asks for a name once, before the first comment: who someone is in a comment is what they chose here. */
 export function NameGate({ children }: { children: React.ReactNode }) {
@@ -35,8 +35,8 @@ export function NameGate({ children }: { children: React.ReactNode }) {
 interface ComposerProps {
   placeholder: string;
   submitLabel: string;
-  /** Sends the text; resolves true when it is in the file (the box then empties). */
-  onSubmit(text: string): Promise<boolean>;
+  /** Sends the text; resolves true when it is in the file (the box then empties). `box` names this box. */
+  onSubmit(text: string, box: string): Promise<boolean>;
   onCancel?(): void;
   initial?: string;
   autoFocus?: boolean;
@@ -53,6 +53,11 @@ export function Composer({ placeholder, submitLabel, onSubmit, onCancel, initial
   const [dismissed, setDismissed] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const list = useId();
+  // Not `useId`: a box mounted again in the same place is another box.
+  const [own] = useState(() => Math.random().toString(36).slice(2));
+  const arrived = useComments((state) => state.arrived[own]);
+  // It got there although no answer came: empty the box, unless something else is being written in it.
+  useEffect(() => { if (arrived !== undefined) setText((now) => (now.trim() === arrived ? '' : now)); }, [arrived]);
   // The room changes who can be mentioned: re-read when someone comes or goes.
   useCollaborationSlice((state) => state.others.map((person) => person.name).join("\n"));
   const typing = mentionQuery(text, caret);
@@ -66,7 +71,7 @@ export function Composer({ placeholder, submitLabel, onSubmit, onCancel, initial
     const clean = text.trim();
     if (!clean || busy) return;
     setBusy(true);
-    const ok = await onSubmit(clean);
+    const ok = await onSubmit(clean, own);
     setBusy(false);
     if (ok) { setText(''); setCaret(0); }
   };
@@ -109,7 +114,7 @@ export function Composer({ placeholder, submitLabel, onSubmit, onCancel, initial
           maxLength={COMMENT_LIMITS.text}
           placeholder={placeholder}
           disabled={busy}
-          onChange={(event) => { setText(event.target.value); setCaret(event.target.selectionStart); setDismissed(null); }}
+          onChange={(event) => { if (!event.target.value.trim()) comments.discard(own); setText(event.target.value); setCaret(event.target.selectionStart); setDismissed(null); }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={onKey}
         />

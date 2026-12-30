@@ -218,3 +218,30 @@ test('working alone, with no one to share with: it asks for a name once and the 
   await expect(page.getByRole('dialog', { name: 'Novo comentário sobre Kafka' }).getByRole('combobox', { name: 'Novo comentário' })).toBeVisible();
   await expect(page.getByPlaceholder('Seu nome')).toHaveCount(0);
 });
+
+test('F5 before the comment reached the disk does not lose it', async ({ page }) => {
+  await page.goto('/app/');
+  await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
+  await startOnNode(page, 'Kafka');
+  const dialog = page.getByRole('dialog', { name: 'Novo comentário sobre Kafka' });
+  await dialog.getByPlaceholder('Seu nome').fill('Marco');
+  await dialog.getByRole('button', { name: 'Continuar' }).click();
+  await dialog.getByRole('combobox', { name: 'Novo comentário' }).fill('Revisar as partições deste tópico');
+  // A very slow disk: a transaction that never ends holds every write behind it until the page goes away.
+  await page.evaluate(() => new Promise<void>((held) => {
+    const open = indexedDB.open('strukt');
+    open.onsuccess = () => {
+      const files = open.result.transaction('files', 'readwrite').objectStore('files');
+      const spin = () => { files.count().onsuccess = () => { held(); spin(); }; };
+      spin();
+    };
+  }));
+  await dialog.getByRole('button', { name: 'Comentar', exact: true }).click();
+  await expect(pins(page)).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
+  await expect(pins(page)).toHaveCount(1);
+  // Written for good this time: another reload has nothing left to resend and still shows one.
+  await page.reload();
+  await expect(pins(page)).toHaveCount(1);
+});
