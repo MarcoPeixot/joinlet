@@ -447,7 +447,7 @@ describe('an item deleted while its room is live', () => {
 });
 
 describe('an item an agent deleted without sealing its room', () => {
-  const open = async (deletedAt: string, copy = '# Ata\n') => {
+  const open = async (options: { deletedAt?: string; copy?: (room: { written: string; before: string }) => string }) => {
     vi.useFakeTimers();
     let data = addItem(newWorkspace('Team'), 'doc', 'Notes').data;
     data.docs.notes = '# Ata\n';
@@ -458,21 +458,35 @@ describe('an item an agent deleted without sealing its room', () => {
     });
     const room = collaborationRoomName('team', 'doc:notes');
     const doc = await store.load(room);
-    doc.getText('content').insert(doc.getText('content').length, 'typed');
+    const type = async (text: string) => {
+      doc.getText('content').insert(doc.getText('content').length, text);
+      store.project(room, doc);
+      await vi.advanceTimersByTimeAsync(10);
+    };
+    await type('one');
+    doc.getText('content').insert(doc.getText('content').length, ' two');
+    const copy = options.copy?.({ written: '# Ata\none', before: '# Ata\n' }) ?? '# Ata\none';
     await adapter.write('.joinlet-trash/abc/docs/notes.md', copy);
-    await adapter.write('.joinlet-trash/abc/item.json', JSON.stringify({ kind: 'doc', slug: 'notes', title: 'Notes', deletedAt }));
+    await adapter.write('.joinlet-trash/abc/item.json', JSON.stringify({ kind: 'doc', slug: 'notes', title: 'Notes', deletedAt: options.deletedAt ?? new Date().toISOString() }));
     await adapter.remove('docs/notes.md');
-    store.project(room, doc);
-    await vi.advanceTimersByTimeAsync(10);
+    await type('');
     return adapter.read('.joinlet-trash/abc/docs/notes.md');
   };
 
   it('puts what the room has into the trash copy, keeping what the agent wrote last', async () => {
-    expect(await open(new Date().toISOString())).toBe('# Ata\ntyped');
-    expect(await open(new Date().toISOString(), '# Ata do agente\n')).toBe('# Ata do agente\ntyped');
+    expect(await open({})).toBe('# Ata\none two');
+    expect(await open({ copy: () => '# Ata do agente\none' })).toBe('# Ata do agente\none two');
+  });
+
+  it('does not double a copy that already holds what the room has', async () => {
+    expect(await open({ copy: () => '# Ata\none two' })).toBe('# Ata\none two');
+  });
+
+  it('does not undo what was typed when the copy is older than the last write', async () => {
+    expect(await open({ copy: ({ before }) => before })).toBe('# Ata\none two');
   });
 
   it('never writes over an older copy left under the same name', async () => {
-    expect(await open(new Date(Date.now() - 86_400_000).toISOString(), '# Outro item\n')).toBe('# Outro item\n');
+    expect(await open({ deletedAt: new Date(Date.now() - 86_400_000).toISOString(), copy: () => '# Outro item\n' })).toBe('# Outro item\n');
   });
 });

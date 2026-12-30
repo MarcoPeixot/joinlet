@@ -1264,7 +1264,10 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
     },
 
     async trash() {
-      return session ? listTrash(session.adapter) : [];
+      if (!session) return [];
+      // A folder has nothing running to expire its trash: it happens when the list is shown.
+      await emptyTrash(session.adapter, 'expired').catch(() => {});
+      return listTrash(session.adapter);
     },
 
     async emptyTrash() {

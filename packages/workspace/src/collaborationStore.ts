@@ -82,6 +82,8 @@ export function createCollaborationStore(options: {
     gone?: boolean;
     /** When the item's files were last seen. */
     present?: number;
+    /** What the files held before this room last wrote them. */
+    replaced?: Record<string, string | null>;
   };
   const active = new Map<string, Entry>();
   const delay = options.delayMs ?? 1500;
@@ -169,8 +171,13 @@ export function createCollaborationStore(options: {
     if (JSON.stringify(copy) !== JSON.stringify(entry.baseline)) {
       // An older copy under the same slug is another item's: never written over.
       if (!(Date.parse(found.deletedAt) >= (entry.present ?? Infinity) - 60_000)) return;
-      // The agent changed the file before deleting it and the room had not read it yet.
-      await merge(name, entry, item, copy);
+      // Only what the agent changed, and the room had not read, is merged. A copy of what the room holds (the live text
+      // of a full workspace) would come in twice; one of what it has since written over (the delete raced a
+      // projection in another process) would undo what was typed.
+      const held = projectedCollaborationFiles(entry.doc, item);
+      const theirs = Object.fromEntries(Object.entries(copy).map(([path, text]) =>
+        [path, text === null || text === held[path] || text === entry.replaced?.[path] ? entry.baseline[path]! : text]));
+      if (JSON.stringify(theirs) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, theirs);
     }
     const files = projectedCollaborationFiles(entry.doc, item, report(name));
     for (const [path, text] of Object.entries(files)) if (text !== null && text !== copy[path]) await adapter.write(root + path, text);
@@ -204,6 +211,7 @@ export function createCollaborationStore(options: {
       await writeBatch(adapter,mutations);
       await refreshGeneratedContext(adapter);
       await adapter.flush?.();
+      if (mutations.length) entry.replaced = disk;
       entry.baseline = files;
       entry.base = base;
       await options.persistence.baseline(name, files);
