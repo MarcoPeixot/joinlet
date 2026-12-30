@@ -198,7 +198,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       // A folder that was moved lists no files: that must never read as "everything was deleted".
       if(!current||!lastStatus||!existsSync(current))return;
       const scan=await scanArch(join(current,'.arch')),files:Record<string,string|null>={};
-      for(const path of await renamedOut(join(current,'.arch'),scan,new Set([...uploaded.keys(),...remembered?.paths??[]]),known))scan.leftOut.set(path,'kept');
+      for(const[path,why]of await renamedOut(join(current,'.arch'),scan,new Set([...uploaded.keys(),...remembered?.paths??[]]),known,!!remembered))scan.leftOut.set(path,why);
       for(const[path,was]of known)was[0]=scan.inodes.get(path)??was[0];
       for(const[path,text]of scan.texts)known.set(path,[scan.inodes.get(path)!,digest(text)]);
       tell(scan);leftOutSeen=await signature();
@@ -220,7 +220,10 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       // With the pending list, so that a file newly left out is told even after giving up on this upload.
       const sending=JSON.stringify([lastStatus.phase,files,pending]);
       if(givenUp.holds(sending))return;
-      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending,
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,
+        // The Joinlet merges the status: an error left out would stay on screen after the repair.
+        ...(stable?{error:lastStatus.error??null}:{}),
+        pending,
         // The system's own message says nothing to the person: the list below names the files.
         ...(failed&&scan.leftOut.size&&!lastStatus.error?.startsWith('Architecture needs repair')?{error:'A file left out of .arch stopped the diagram update.'}:{})},files,ack}).catch(error=>{if(!stopped&&(error instanceof GaveUp||givenUp.active))givenUp.failed(sending);throw error;});
       givenUp.clear();
