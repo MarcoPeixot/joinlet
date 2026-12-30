@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { uiText } from '../i18n';
 import { reloadWorkspace, useWorkspace } from '../workspace/appWorkspace';
 import { retrySave } from '../workspace/boot';
@@ -17,6 +18,13 @@ export function SaveIndicator() {
   const memory = source?.kind === 'memory';
   // A shared item is saved by its room, not by the autosave: both must be done before this says "Salvo".
   const save = stored === 'saved' && sync === 'saving' ? 'saving' : stored;
+  // The connection is back: what failed is written without waiting for "Tentar de novo".
+  useEffect(() => {
+    if (save !== 'error') return;
+    const retry = () => void retrySave();
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [save]);
   if (memory) {
     return (
       <span
