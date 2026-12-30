@@ -33,7 +33,7 @@ import { revealElement } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, isReaderOnly, isViewOnly } from '../workspace/boot';
 import type { CollaborationClient, CollaborationStatus } from '../workspace/collaboration';
-import { closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
+import { MAX_FILE_BYTES, closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
 import { showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 import { useMarkdownReady } from './markdown';
 import { useStore } from 'zustand';
@@ -240,6 +240,13 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
             // A read-only link keeps the editor focusable (the state is read-only): a passage can still be selected to comment on it.
             editable.of(EditorView.editable.of(!shared?.fatal)),
             EditorState.readOnly.of(isViewOnly()),
+            // Said before it happens: a Cloud file holds 1 MB, and text past it would never be written.
+            EditorState.transactionFilter.of((tr) => {
+              if (shared?.session.mode !== 'cloud' || !tr.docChanged || tr.annotation(Transaction.addToHistory) === false) return tr;
+              if (tr.newDoc.length <= tr.startState.doc.length || tr.newDoc.length <= MAX_FILE_BYTES / 3 || new TextEncoder().encode(tr.newDoc.toString()).length <= MAX_FILE_BYTES) return tr;
+              showToast(uiText("Este documento chegou ao limite de 1 MB. Divida o conteúdo em outro documento."));
+              return [];
+            }),
             ...(shared ? remoteCursors : []),
             ...commentMarks,
             EditorView.updateListener.of((update) => {
@@ -434,6 +441,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         </div>
 
       </div>
+      {isShared && collaborationSession()?.mode === 'cloud' && text.length > MAX_FILE_BYTES * 0.9 && <p className="px-4 py-1 text-caption text-danger">{uiText("Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.")}</p>}
       <div className="sk-doc-footer"><span role={offline || saved ? 'status' : undefined} className={offline || saved ? 'text-danger' : undefined}>{saved ? uiText("Somente leitura") : !offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : unwritten ? uiText("Ainda não gravado no arquivo.") : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
     </div>
   );

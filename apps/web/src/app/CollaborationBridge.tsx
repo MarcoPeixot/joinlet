@@ -118,5 +118,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return <><KeptTextNotice repo={collaborationSession()?.repo} /><LiveNotices /></>;
+  return <><KeptTextNotice repo={collaborationSession()?.repo} member={collaborationSession()?.member} /><LiveNotices /></>;
 }

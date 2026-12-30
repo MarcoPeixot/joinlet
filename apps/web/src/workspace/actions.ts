@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { deletedHere } from './unsent';
 import { own } from '@strukt/core';
 import { diagramSlugOf, docSlugOf, removeComments, removeVersions, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
@@ -120,6 +121,7 @@ function undoDelete(): void {
   }
   workspace.restore(entry.snapshot).then(
     () => {
+      deletedHere.delete(`${entry.kind}:${entry.slug}`);
       if (entry.kind === 'diagram') requestFit();
       offerUndo();
       if (lastInputWasKeyboard && pending.length > 0) focusToastAction();
@@ -147,8 +149,10 @@ export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
   const storage = workspace.storage();
   const fromKeyboard = lastInputWasKeyboard;
   try {
+    deletedHere.add(`${kind}:${slug}`);
     await workspace.remove(kind, slug);
   } catch (err) {
+    deletedHere.delete(`${kind}:${slug}`);
     showToast(reason(err));
     return;
   }

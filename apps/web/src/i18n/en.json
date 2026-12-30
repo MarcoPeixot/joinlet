@@ -3228,5 +3228,9 @@
   "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
   "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
   "Sem trocar a sua branch, commita": "Without switching your branch, commits",
-  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject.",
+  "Este item foi recriado no servidor. A tela foi atualizada.": "This item was recreated on the server. The screen was updated.",
+  "O armazenamento do navegador está cheio: copie o texto antes de recarregar ou fechar.": "The browser storage is full: copy the text before you reload or close.",
+  "Este documento chegou ao limite de 1 MB. Divida o conteúdo em outro documento.": "This document reached the 1 MB limit. Split the content into another document.",
+  "Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.": "This document is close to the 1 MB limit, the largest Joinlet Cloud writes."
 }
