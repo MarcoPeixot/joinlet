@@ -138,6 +138,36 @@ export function mergeBoardTexts(base: string | null, mine: string, theirs: strin
   } catch { return null; }
 }
 
+type Stroke = { id: string; version?: number; isDeleted?: boolean; fileId?: string };
+type Scene = { elements?: Stroke[]; files?: Record<string, unknown> };
+
+/**
+ * `mergeJsonTexts` for a sketch, which never conflicts: an element both sides changed goes to the higher `version`
+ * (mine on a tie), as Excalidraw does between people, and a change wins over a deletion. `null` only when a side is
+ * not JSON.
+ */
+export function mergeSketchTexts(base: string | null, mine: string, theirs: string): string | null {
+  if (mine === base || mine === theirs) return theirs;
+  try {
+    const [before, own, other] = [base ?? '{}', mine, theirs].map((text) => JSON.parse(text) as Scene) as [Scene, Scene, Scene];
+    const [old, ours, host] = [before, own, other].map((scene) => new Map((scene.elements ?? []).map((item) => [item.id, item]))) as [Map<string, Stroke>, Map<string, Stroke>, Map<string, Stroke>];
+    const pick = (id: string): Stroke | undefined => {
+      const [b, m, t] = [old.get(id), ours.get(id), host.get(id)];
+      if (equal(m, b)) return t;
+      if (equal(t, b)) return m;
+      if (!m || (m.isDeleted && t && !t.isDeleted)) return t;
+      if (!t || (t.isDeleted && !m.isDeleted)) return m;
+      return (t.version ?? 0) > (m.version ?? 0) ? t : m;
+    };
+    const elements = [...new Set([...host.keys(), ...ours.keys()])].flatMap((id) => pick(id) ?? []);
+    const rest = mergeJson({ ...before, elements: [], files: {} }, { ...own, elements: [], files: {} }, { ...other, elements: [], files: {} }, true) as Scene;
+    // A file never changes under its id and follows the elements that survived, or a kept image would be left empty.
+    const all = { ...before.files, ...other.files, ...own.files };
+    const files = Object.fromEntries(elements.flatMap(({ fileId }) => fileId && Object.hasOwn(all, fileId) ? [[fileId, all[fileId]]] : []));
+    return JSON.stringify({ ...rest, elements, files }, null, 2) + '\n';
+  } catch { return null; }
+}
+
 /** `mergeJson` over file texts; `null` when there is nothing safe to write. */
 export function mergeJsonTexts(base: string | null, mine: string, theirs: string): string | null {
   if (mine === base || mine === theirs) return theirs;
