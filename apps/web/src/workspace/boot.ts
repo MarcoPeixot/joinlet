@@ -1,7 +1,7 @@
 import { agentReturn } from '../auth/agentReturn';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
-import { unsentStore } from './unsent';
+import { unsentStore, hasSavedText } from './unsent';
 import { linkedItem } from './openLink';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { trackAnalytics } from '../analytics/client';
@@ -47,6 +47,8 @@ export type BootPhase =
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
+  /** Another invite is waiting behind unsent text; `next` accepts it. */
+  | { kind: 'before-invite'; next: string }
   | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits; denied?: boolean };
 
 /** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
@@ -242,6 +244,14 @@ export async function bootWorkspace(): Promise<void> {
   const optional = hosted && allowsOptionalLogin();
   const query = new URLSearchParams(location.search);
   let opening: RemoteSession | null = null;
+  // The server held a new invite back (`#join=`): what was typed under the current one is shown first.
+  const held = new URLSearchParams(location.hash?.slice(1)).get('join');
+  if (held && /^\/join(\/|\?token=)[\w-]+$/.test(held)) {
+    const next = `${held}${held.includes('?') ? '&' : '?'}go=1`;
+    if (hasSavedText()) bootStore.setState({ phase: { kind: 'before-invite', next } });
+    else location.replace(next);
+    return;
+  }
   try {
     if (import.meta.env.DEV && query.has('mock')) return await openMock(query.get('mock') ?? '');
     if (optional && query.get('account') === 'local') return await openBrowserGuest();

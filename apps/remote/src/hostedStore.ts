@@ -390,7 +390,8 @@ export function createHostedStore(
         typeof id === "string" ? { inviteId: id } : {},
       );
     },
-    join(value: string, current?: string) {
+    /** With `hold`, '' instead of swapping the identity `current` holds: the app first shows what is unsent under it. */
+    join(value: string, current?: string, hold = false): string {
       const invite = inviteRow(hash(value));
       if (!active(invite))
         throw new HostedError(
@@ -404,6 +405,7 @@ export function createHostedStore(
           .get(hash(current)) as { invite: string; expires: number } | null;
         if (held && held.invite === invite!.id && held.expires > now())
           return current;
+        if (hold) return '';
       }
       const cookie = token(),
         id = hash(cookie),

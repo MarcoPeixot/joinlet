@@ -274,6 +274,56 @@ test('someone signed in with nothing to keep sees a revoked invite once', async 
   await close();
 });
 
+test('a second invite shows the unsent text first, and swaps only after a click', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const owner = await browser.newContext(), host = await signedIn(owner);
+  await openDoc(host);
+  const first = (await share(owner, '/api/share/invites', { name: 'Primeiro', role: 'edit', ttl: '24h' })).invites[0]!;
+  const context = await browser.newContext();
+  await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+  const page = await context.newPage();
+  await page.goto(first.url);
+  await item(page, 'Plano').click();
+  await expect(editor(page)).toContainText('base', { timeout: 20_000 });
+  await page.routeWebSocket(/\/api\/collaboration/, (socket) => { const server = socket.connectToServer(); socket.onMessage(() => {}); server.onMessage((message) => socket.send(message)); });
+  await page.reload();
+  await editor(page).click();
+  await page.keyboard.type('do primeiro convite ');
+  await share(owner, '/api/share/invites/revoke', { id: first.id });
+  await expect(page.getByRole('alertdialog', { name: 'Acesso encerrado' })).toBeVisible({ timeout: 45_000 });
+  const second = (await share(owner, '/api/share/invites', { name: 'Segundo', role: 'edit', ttl: '24h' })).invites.find((entry) => (entry as { name?: string }).name === 'Segundo')!;
+  const cookie = async () => (await context.cookies()).find((entry) => entry.name === 'joinlet_guest')?.value;
+  const before = await cookie();
+  await page.goto(second.url);
+  await expect(keptText(page)).toHaveValue(/do primeiro convite/, { timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Copiar o texto' })).toBeVisible();
+  expect(await cookie()).toBe(before);
+  await page.getByRole('button', { name: 'Continuar para o novo convite' }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
+  expect(await cookie()).not.toBe(before);
+  await context.close();
+  await owner.close();
+});
+
+test('an ended invite link opens a Joinlet page, and stays JSON for programs', async ({ browser }) => {
+  const owner = await browser.newContext();
+  await signedIn(owner);
+  const invite = (await share(owner, '/api/share/invites', { name: 'Fim', role: 'edit', ttl: '24h' })).invites[0]!;
+  await share(owner, '/api/share/invites/revoke', { id: invite.id });
+  for (const [locale, title, enter] of [['pt-BR', 'Este convite foi revogado ou expirou.', 'Entrar no Joinlet'], ['en-US', 'This invitation has expired or was revoked.', 'Open Joinlet']] as const) {
+    const context = await browser.newContext({ locale });
+    const page = await context.newPage();
+    await page.goto(invite.url);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await expect(page.getByRole('link', { name: enter })).toHaveAttribute('href', '/app/');
+    await context.close();
+  }
+  const answer = await owner.request.get(invite.url, { headers: { accept: 'application/json' } });
+  expect(answer.status()).toBe(401);
+  expect(await answer.json()).toMatchObject({ code: 'invite_ended' });
+  await owner.close();
+});
+
 test('a link this account cannot open says so in the screen language and offers a way out', async ({ browser }) => {
   const context = await browser.newContext();
   await context.addCookies([{ name: 'joinlet_session', value: seed.outsider, url: origin }]);
