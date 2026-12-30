@@ -172,7 +172,10 @@ test.describe('a browser in Portuguese', () => {
     const other = await context.newPage();
     await other.goto(origin + '/app/?account=local');
     await newItem(other, 'documento', 'Tarde demais');
-    await other.locator('.cm-content:visible').last().click();
+    // The previous document's editor stays up for a moment: click only once the new one has taken its place.
+    await expect(other.getByRole('tab', { selected: true })).toContainText('Tarde demais');
+    await expect(other.locator('.cm-content:visible')).toHaveCount(1);
+    await other.locator('.cm-content:visible').click();
     await other.keyboard.insertText('x'.repeat(1_100_000));
     await expect(other.getByRole('status', { name: /^Salvo/ })).toBeVisible();
     await other.waitForTimeout(1500);
@@ -317,6 +320,8 @@ test('a ZIP exported without an account is imported in the Cloud, whole or not a
   await expect.poll(async () => (await files()).contents['strukt.json']).toContain('Da conta');
   // Same file name as one in the ZIP, open while the ZIP comes in: its live room must not write it back.
   await newItem(page, 'documento', 'Levado no zip');
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Levado no zip');
+  await expect(page.locator('.cm-content:visible')).toHaveCount(1);
   await page.locator('.cm-content:visible').click();
   await page.keyboard.type('texto da conta');
   await expect.poll(async () => (await files()).contents['docs/levado-no-zip.md']).toContain('texto da conta');
