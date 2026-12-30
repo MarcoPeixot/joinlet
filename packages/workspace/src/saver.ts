@@ -63,6 +63,8 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   let status: SaveStatus = 'saved';
   let error: string | null = null;
   let disposed = false;
+  /** Forgotten while a write was on its way: what that write sent is not what the storage holds any more. */
+  const forgotten = new Set<string>();
 
   const settled = (value: 'saved' | 'error') => {
     try { options.onSettled?.(value); } catch { /* Observers cannot break persistence or future flushes. */ }
@@ -85,6 +87,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     setStatus('saving');
     const taken = [...queue];
     queue.clear();
+    forgotten.clear();
     let failed: string | null = null;
     let conflict = false;
     let written = false;
@@ -117,7 +120,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
           await writeBatch(pending);
           written = true;
           for (const { path, text } of pending) {
-            if (text === null) known.delete(path);
+            if (text === null || forgotten.has(path)) known.delete(path);
             else known.set(path, text);
           }
         } catch (err) {
@@ -140,7 +143,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
           } else if (known.get(path) !== text) {
             await adapter.write(path, text);
             written = true;
-            known.set(path, text);
+            if (!forgotten.has(path)) known.set(path, text);
           }
         } catch (err) {
           requeue(path, content);
@@ -190,7 +193,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     isStored: (path) => known.has(path),
     forget(path) {
       if (path === undefined) known.clear();
-      else known.delete(path);
+      else { known.delete(path); forgotten.add(path); }
     },
     retry() {
       failures = 0;
