@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 696,
+        "line": 697,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 244,
+        "line": 245,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b50fa85d"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 247,
+        "line": 248,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -2293,13 +2293,13 @@
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 27,
+        "line": 36,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 177,
+        "line": 178,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
