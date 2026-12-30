@@ -157,6 +157,20 @@ const CONFIGS = ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json', '.codex/co
 const AGENT_TEXT = '\n## Joinlet\n\nA arquitetura deste projeto fica em `.arch/`. Consulte `get_architecture` e `list_diagrams` antes de alterá-la. Use as ferramentas MCP do Joinlet para criar diagramas e documentos e mantenha ambos atualizados com o código.\n';
 const isLocalStrukt = (value: unknown) => typeof value === 'object' && value !== null && typeof (value as { url?: unknown }).url === 'string' && /^http:\/\/(localhost|127\.0\.0\.1):8787\/mcp(?:\/|$)/.test((value as { url: string }).url);
 
+/** A blob never changes under its id, so it is read once: every publication compares the whole `.arch/` again. */
+const blobs = new Map<string, string>();
+let blobsSize = 0;
+function remember(key: string, text: string) {
+  blobsSize += text.length - (blobs.get(key)?.length ?? 0);
+  blobs.set(key, text);
+  for (const [old, value] of blobs) {
+    if (blobsSize <= 30_000_000) break;
+    blobs.delete(old);
+    blobsSize -= value.length;
+  }
+  return text;
+}
+
 /** Snapshot of one GitHub branch. Writes are staged and sent as one non-force commit and PR. */
 export async function openGithubWorkspace(options: {
   token: string;
@@ -231,9 +245,11 @@ export async function openGithubWorkspace(options: {
   const files = new Map<string, string>();
   const projectFiles = new Map<string, string>();
   const fetchBlob = async (sha: string, path: string) => {
+    const known = blobs.get(`${repo}:${sha}`);
+    if (known !== undefined) return known;
     const blob = await api<Blob>(`${base}/git/blobs/${sha}`);
     if (blob.encoding !== 'base64') throw new Error(`Formato inesperado em ${path}.`);
-    return Buffer.from(blob.content.replace(/\s/g, ''), 'base64').toString('utf8');
+    return remember(`${repo}:${sha}`, Buffer.from(blob.content.replace(/\s/g, ''), 'base64').toString('utf8'));
   };
   for (const entry of entries) {
     if (entry.path.startsWith('.arch/')) archive.set(entry.path.slice('.arch/'.length), entry.sha);

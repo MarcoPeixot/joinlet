@@ -1,5 +1,8 @@
 import { serve, file } from 'bun';
-import { watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { say, NO_CODE } from './terminal';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -9,10 +12,14 @@ import { createFsAdapter } from '@strukt/workspace/fs';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
-import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
+import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, readConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
 
 interface Io { out(text: string): void; err(text: string): void }
+/** The port each folder's editor used last: the same address keeps the open tab and the configured agent working. */
+const portsFile=()=>join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'editor-ports.json');
+const savedPorts=async():Promise<Record<string,number>>=>{try{return JSON.parse(await readFile(portsFile(),'utf8'));}catch{return {};}};
+
 /** The local editor, no account (`joinlet open`). */
 export async function openEditor(options: { dir?: string; io: Io }) {
   const { settings }=await localRepositoryAi();
@@ -21,13 +28,20 @@ export async function openEditor(options: { dir?: string; io: Io }) {
   const origins: string[] = [];
   const app=createApp({settings,allowedOrigins:origins,selectedRepo:{get:()=>root,set:async value=>{root=value;}}});
   const dist=process.env.JOINLET_WEB_DIST || (/joinlet(?:\.exe)?$/.test(process.execPath)?join(dirname(process.execPath),'web'):fileURLToPath(new URL('../../web/dist/',import.meta.url)));
-  const server=serve({hostname:'127.0.0.1',port:0,fetch:async request=>{
+  const listen=(port:number)=>serve({hostname:'127.0.0.1',port,fetch:async request=>{
     const url=new URL(request.url);
     if(url.pathname.startsWith('/api/')||url.pathname.startsWith('/mcp'))return app.fetch(request);
     const path=resolve(dist,'.'+(url.pathname==='/'||url.pathname==='/app/'?'/app/index.html':url.pathname));
     if(!path.startsWith(resolve(dist)+sep))return new Response('Not found',{status:404});
     const asset=file(path);return await asset.exists()?new Response(asset):new Response('Build the Joinlet editor with bun run build.',{status:404});
   }});
+  const key=directory?resolve(directory):'',ports=await savedPorts(),wanted=ports[key];
+  let server:ReturnType<typeof listen>,busy:number|undefined;
+  try{server=listen(wanted??0);}
+  catch(error){if(!wanted||(error as NodeJS.ErrnoException).code!=='EADDRINUSE')throw error;busy=wanted;server=listen(0);}
+  if(busy)options.io.err(say(`A porta ${busy}, usada por esta pasta, está ocupada (outro programa ou outro "joinlet open"). Abri em outro endereço. A aba antiga e o agente configurado usam a porta ${busy}: feche o que a ocupa e rode "joinlet open" de novo.`,
+    `Port ${busy}, used by this folder, is taken (another program or another "joinlet open"). Opened on another address. The old tab and the configured agent use port ${busy}: close what holds it and run "joinlet open" again.`));
+  else if(wanted===undefined){await mkdir(dirname(portsFile()),{recursive:true,mode:0o700});await writeFile(portsFile(),JSON.stringify({...await savedPorts(),[key]:server.port}),{mode:0o600}).catch(()=>{});}
   const origin=`http://127.0.0.1:${server.port}`;
   origins.push(origin, `http://localhost:${server.port}`);
   let connection: string | undefined;
@@ -36,13 +50,22 @@ export async function openEditor(options: { dir?: string; io: Io }) {
     const job=await response.json() as {id:string;error?:string};
     if(!response.ok)throw Error(job.error);
     connection=job.id;
+    // The tab and the agent from before a restart keep working without opening the project again.
+    const listed=await(await app.request('/api/repositories')).json() as {connections:{id:string;root:string}[]};
+    root=listed.connections.find(c=>c.id===job.id)?.root??null;
+    let warned=false;
+    const check=setInterval(async()=>{const status=await(await app.request(`/api/repositories/${job.id}`)).json() as RepositoryStatus;if(status.problem==='no_code'&&!warned){warned=true;options.io.out(NO_CODE());}if(status.persistedRevision)clearInterval(check);},500);
+    check.unref?.();
     options.io.out(`Joinlet preparing repository: ${job.id}`);
   }
-  const editorUrl=`${origin}/app/${connection?'?connection='+encodeURIComponent(connection):''}`;
+  const query=new URLSearchParams({...(connection?{connection}:{}),...(busy?{'busy-port':String(busy)}:{})}).toString();
+  const editorUrl=`${origin}/app/${query?'?'+query:''}`;
   options.io.out(`Joinlet editor: ${editorUrl}`);
   openInBrowser(editorUrl);
   await new Promise<void>(done=>{const stop=()=>{server.stop(true);done();};process.once('SIGINT',stop);process.once('SIGTERM',stop);});
 }
+
+const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 
 /** Keeps `directory` and one Cloud workspace in sync while the process runs (`joinlet connect`). */
 export async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
@@ -50,7 +73,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   if(origin.origin!==cloud.replace(/\/$/,'')|| (origin.protocol!=='https:' && !(process.env.NODE_ENV!=='production'&&origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))throw Error('Choose an HTTPS Joinlet origin.');
   const claim=async(body:{code:string;verifier?:string}):Promise<ConnectorCredentials>=>{
     const response=await fetch(`${origin.origin}/api/repository-connector/claim`,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-    if(!response.ok)throw Error('Pairing was refused or expired.'); return await response.json() as ConnectorCredentials;
+    if(!response.ok)throw Error(say('Código de pareamento recusado ou vencido. No Joinlet, gere outro em "Computador sem navegador: gerar código" e rode o comando com o código novo.','Pairing code refused or expired. In Joinlet, generate another one with "Computer without a browser: generate a code" and run the command with it.')); return await response.json() as ConnectorCredentials;
   };
   // A saved connection the server no longer accepts is authorized again; being offline is not a reason to.
   const revoked=async(saved:ConnectorCredentials)=>{
@@ -71,13 +94,15 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       credentials=await claim(await authorizeInBrowser(origin.origin,{name:basename(directory),locale},io));
     }
   }
+  const other=await readConnectorStatus(origin.origin,credentials.id);
+  if(other?.pid&&other.pid!==process.pid&&Date.now()-other.seenAt<30_000&&alive(other.pid))throw Error(say(`O joinlet connect já está rodando para esta pasta (processo ${other.pid}). Use aquele terminal, ou encerre-o antes de abrir outro.`,`joinlet connect is already running for this folder (process ${other.pid}). Use that terminal, or stop it before starting another.`));
   const saveCredentials=()=>saveConnectorCredentials(origin.origin,credentials);
   await saveCredentials();
   directory=directory??credentials.root??await chooseRepositoryFolder();
   let stopped=false, current:string|null=null, lastStatus:RepositoryStatus|null=null, archStop:(()=>void)|undefined;
   const post=async(path:string,body:unknown)=>{
     const response=await fetch(origin.origin+path,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:`Bearer ${credentials.token}`},body:JSON.stringify(body),signal:AbortSignal.timeout(240_000)});
-    if(response.status===401||response.status===403){stopped=true;throw Error('Connector authorization was revoked.');}
+    if(response.status===401||response.status===403){stopped=true;throw Error(say('Este computador foi desconectado do Joinlet (por "Desconectar" ou troca de senha). Os arquivos continuam na pasta. Para reconectar, rode "joinlet connect" de novo nela.','This computer was disconnected from Joinlet ("Disconnect" or a password change). Your files stay in the folder. To reconnect, run "joinlet connect" in it again.'));}
     if(response.status===409 && path==='/api/repository-connector/analyze')throw new RepositoryProviderNotConfigured();
     if(!response.ok)throw Error(`Joinlet connector request failed (${response.status}).`);
     return response.json();
@@ -86,16 +111,18 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   let state:ConnectorStatus={seenAt:0},reporting:Promise<void>=Promise.resolve();
   const report=(patch:Partial<ConnectorStatus>)=>{reporting=reporting.then(()=>{state={...state,...patch};return saveConnectorStatus(origin.origin,credentials.id,state);}).catch(()=>{});return reporting;};
   const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
-  let uploading:Promise<void>=Promise.resolve();
+  let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
   const upload=(ack?:string)=>{
     uploading=uploading.catch(()=>{}).then(async()=>{
-      if(!current||!lastStatus)return;
+      // A folder that was moved lists no files: that must never read as "everything was deleted".
+      if(!current||!lastStatus||!existsSync(current))return;
       const storage=createFsAdapter(join(current,'.arch')),files:Record<string,string|null>={};
       const stable=lastStatus.persistedRevision && ['ready','review','paused'].includes(lastStatus.phase);
       const paths=stable?await storage.list():[];
       for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
       if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
-      await post('/api/repository-connector/update',{status:lastStatus,files,ack});
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus},files,ack});
+      if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
       await report({seenAt:Date.now(),phase:lastStatus.phase,pending:lastStatus.pending,proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
@@ -114,7 +141,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   };
   if(directory)await select(directory);
   io.out(`Joinlet conectado a ${credentials.workspaceName?`"${credentials.workspaceName}" em `:''}${origin.origin}. Deixe este processo rodando; "joinlet status" mostra o andamento.`);
-  await report({seenAt:Date.now()});
+  await report({seenAt:Date.now(),pid:process.pid});
   const stop=()=>{stopped=true;clearTimeout(uploadTimer);service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{
     while(!stopped){
@@ -122,6 +149,17 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
         const result=await post('/api/repository-connector/poll',{}) as {analysisIdentity?:string;commands:Array<{id:string;type:string;proposal?:string;action?:string;path?:string;options?:{prefix?:string;offset?:number;limit?:number};start?:number;count?:number;revision?:string;changes?:{path:string;text:string|null;expected:string|null}[]}>};
         if(Date.now()-state.seenAt>10_000||state.error)await report({seenAt:Date.now(),error:undefined});
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
+        shown='';
+        if(current&&!existsSync(current)){
+          if(!missing){
+            const message=say(`A pasta ${current} foi movida ou apagada. A sincronização parou: devolva a pasta ao lugar, ou pare este comando (Ctrl+C) e rode "joinlet connect" na pasta nova.`,`The folder ${current} was moved or deleted. Synchronization stopped: put it back, or stop this command (Ctrl+C) and run "joinlet connect" in the new folder.`);
+            io.err(message);
+            await post('/api/repository-connector/update',{status:{...((lastStatus as RepositoryStatus|null)??{}),phase:'error',problem:'folder_missing'}});
+            missing=true;
+          }
+          // Commands wait in the queue: writing now would recreate the old folder.
+          result.commands=result.commands.filter(command=>command.type==='pick');
+        }else if(missing){missing=false;await post('/api/repository-connector/update',{status:{...((lastStatus as RepositoryStatus|null)??{phase:'folder'}),problem:null}});const job=service.list()[0];if(current)await select(current);else if(job)service.sync(job.id);}
         for(const command of result.commands){
           if(['source_context','source_revision','source_list','source_page'].includes(command.type)){
             const job=service.list()[0];let result:unknown;
@@ -137,7 +175,11 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           if(current&&lastStatus)await upload(command.id);
           else await post('/api/repository-connector/update',{status:lastStatus??{phase:'folder'},ack:command.id});
         }
-      }catch(error){io.err(String(error));await report({error:String(error)});}
+      }catch(error){
+        const message=error instanceof TypeError?say(`Sem conexão com ${origin.origin}; tentando de novo.`,`No connection to ${origin.origin}; trying again.`):error instanceof Error?error.message:String(error);
+        if(message!==shown){shown=message;io.err(message);}
+        await report({error:message});
+      }
       if(!stopped)await new Promise<void>(done=>setTimeout(done,1000));
     }
   }finally{stop();await report({seenAt:0});}

@@ -13,7 +13,7 @@ import { catalogStore } from '../workspace/catalog';
 import { requestAuthHeaders } from '../workspace/requestAuth';
 import { problemMessage } from './repositoryMessages';
 
-interface Watched { id: string; kind?: string; phase: string; updatedWorkspace?: string; problem?: string; error?: string }
+interface Watched { id: string; kind?: string; phase: string; updatedWorkspace?: string; problem?: string | null; error?: string }
 
 /** How the person came back from GitHub's authorization page (`?github=` set by the server). */
 let returned: string | null | undefined;
@@ -38,19 +38,19 @@ let reloading: Promise<unknown> | null = null;
  */
 export async function syncCloudRepository<T extends Watched>(connections: T[]): Promise<T[]> {
   const project = catalogStore.getState().activeId;
-  const primed = watching === project;
-  const stale = connections.filter((c) => c.updatedWorkspace && (seen.has(c.id) ? seen.get(c.id) !== c.updatedWorkspace : primed));
+  if (watching !== project) seen.clear();
   watching = project;
-  for (const c of connections) if (!stale.includes(c)) seen.set(c.id, c.updatedWorkspace);
+  // Also on the first look: the server may have written between the page's load and this answer.
+  const stale = connections.filter((c) => c.updatedWorkspace && seen.get(c.id) !== c.updatedWorkspace);
   if (!stale.length) return connections;
-  // Never over something not saved yet: the next poll tries again.
-  if (!workspace.hasUnsaved() && !hasPendingCodeEdits() && !diagramStore.getState().readOnly && aiStore.getState().status !== 'loading') {
-    reloading ??= workspace.reload().finally(() => { reloading = null; });
+  // Never over something not saved yet: the next poll tries again. `reload` itself refuses under a lock that matters.
+  if (!workspace.hasUnsaved() && !hasPendingCodeEdits() && !diagramStore.getState().pending && aiStore.getState().status !== 'loading') {
+    reloading ??= workspace.reload({ keepEdits: true }).finally(() => { reloading = null; });
     try {
       await reloading;
       for (const c of stale) seen.set(c.id, c.updatedWorkspace);
       return connections;
-    } catch { /* offline for a moment */ }
+    } catch { /* offline, locked, or edited while reading */ }
   }
   return connections.map((c) => (stale.includes(c) ? { ...c, phase: 'sync' } : c));
 }
@@ -77,7 +77,7 @@ export function RepositoryWatch() {
         const response = await fetch('/api/repositories', { headers: requestAuthHeaders() });
         if (!response.ok) return;
         const connections = await syncCloudRepository<Watched>((await response.json()).connections);
-        if (alive) setStopped(connections.find((c) => c.kind === 'github' && c.problem) ?? null);
+        if (alive) setStopped(connections.find((c) => c.kind === 'github' && c.problem && c.problem !== 'no_code') ?? null);
       } catch { /* offline: the save indicator already says so */ }
     };
     void poll();

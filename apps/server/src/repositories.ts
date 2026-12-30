@@ -1,5 +1,5 @@
 import { applyRepositoryProposal, discardRepositoryProposal } from './repositoryReview';
-import { watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import { basename, join } from 'node:path';
 import { mkdir, lstat } from 'node:fs/promises';
 import { RepositoryEngine, inspectRepository,readRepositoryConfig } from '@strukt/workspace/repository';
@@ -23,7 +23,8 @@ export async function chooseRepositoryFolder(): Promise<string | null> {
 interface Connection { root: string; locale?: RepositoryLocale; engine: RepositoryEngine; job: RepositoryJob; timer?: ReturnType<typeof setTimeout>; stop?: () => void; listeners: Set<(job: RepositoryJob) => void>; running: boolean; again: boolean; abort?: AbortController; gitAt?: number; architecture?:Record<string,string> }
 export function createRepositoryService(analyzer: () => RepositoryAnalyzer | undefined = () => undefined) {
   const connections = new Map<string, Connection>();
-  const notify = (c: Connection, status: Partial<RepositoryStatus>) => { c.job = { ...c.job, ...status, updated: Date.now() }; for (const listener of c.listeners) listener(c.job); };
+  const notify = (c: Connection, status: Partial<RepositoryStatus>) => { c.job = { ...c.job, ...status, initialized: c.job.initialized || status.initialized, updated: Date.now() }; for (const listener of c.listeners) listener(c.job); };
+  const current = (c: Connection): RepositoryJob => existsSync(c.root) ? c.job : { ...c.job, phase: 'error', problem: 'folder_missing' };
   const start = (c: Connection) => {
     if (c.running) { c.again = true; return; }
     c.running = true; c.abort=new AbortController(); notify(c, { phase: 'git', error: undefined });
@@ -68,8 +69,8 @@ export function createRepositoryService(analyzer: () => RepositoryAnalyzer | und
     async sourceList(id:string,options:Parameters<typeof listRepositoryFiles>[1]){const c=connections.get(id);if(!c)throw Error('Connection not found.');return listRepositoryFiles(scopedRepositoryReader(c.engine.reader,readRepositoryConfig(await c.engine.adapter.read('repository.json'))),options);},
     async sourcePage(id:string,path:string,start?:number,count?:number,revision?:string){const c=connections.get(id);if(!c)throw Error('Connection not found.');return readRepositorySource(scopedRepositoryReader(c.engine.reader,readRepositoryConfig(await c.engine.adapter.read('repository.json'))),path,start,count,revision);},
     async inspect(id: string) { const c=connections.get(id);if(!c)throw Error('Connection not found.');return inspectRepository(c.engine.reader,c.engine.adapter); },
-    list: () => [...connections.values()].map(c => c.job),
-    get: (id: string) => connections.get(id)?.job ?? null,
+    list: () => [...connections.values()].map(current),
+    get: (id: string) => { const c = connections.get(id); return c ? current(c) : null; },
     root: (id: string) => connections.get(id)?.root ?? null,
     sync(id: string) { const c = connections.get(id); if (!c) throw Error('Repository connection not found.'); start(c); return c.job; },
     subscribe(id: string, listener: (job: RepositoryJob) => void) { const c = connections.get(id); if (!c) throw Error('Repository connection not found.'); c.listeners.add(listener); return () => { c.listeners.delete(listener); }; },

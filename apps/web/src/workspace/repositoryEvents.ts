@@ -12,7 +12,8 @@ export async function followRepository(root: string): Promise<void> {
   const data=await fetch('/api/repositories').then(r=>r.ok?r.json():null).catch(()=>null) as {connections:(RepositoryStatus&{root?:string})[]}|null;
   if(!active)return;
   const connection=data?.connections.find(c=>c.root===root);if(!connection)return;
-  baseline=null;
+  // The workspace was just loaded from disk: what is analyzed by now is already on screen, not a change to announce.
+  baseline=connection.persistedRevision??null;
   const accept=async(status:RepositoryStatus)=>{
     if(!active||!status.persistedRevision||status.persistedRevision===baseline||refreshing)return;
     if(workspace.storage()?.label!==`${root}/.arch`)return;
@@ -20,7 +21,6 @@ export async function followRepository(root: string): Promise<void> {
     refreshing=true;
     try{await workspace.reload();baseline=status.persistedRevision;}catch{workspace.setExternal(['repository-state.json']);}finally{refreshing=false;}
   };
-  void accept(connection);
   const events=typeof EventSource==='undefined'?null:new EventSource(`/api/repositories/${connection.id}/events`);
   events?.addEventListener('status',event=>{try{void accept(JSON.parse((event as MessageEvent).data));}catch{}});
   if(events)events.onerror=()=>events.close();
