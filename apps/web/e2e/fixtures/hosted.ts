@@ -1,3 +1,4 @@
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -35,7 +36,10 @@ const remote = createRemoteApp(options),
     remote.auth,
     remote.hosted,
   );
-const server = remote.app.listen(port, "127.0.0.1", () => console.log(origin));
+// A slow network: every request waits before the server takes it.
+const latency = Number(process.env.JOINLET_BROWSER_LATENCY ?? 0);
+const server = (latency ? createHttpServer((req, res) => void setTimeout(() => remote.app(req, res), latency)) : createHttpServer(remote.app))
+  .listen(port, "127.0.0.1", () => console.log(origin));
 server.on(
   "upgrade",
   (req, socket, head) => void collaboration.upgrade(req, socket, head),

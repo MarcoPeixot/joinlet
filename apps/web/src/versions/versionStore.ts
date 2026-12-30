@@ -1,4 +1,5 @@
 import { journey } from '../onboarding/journey';
+import { errorText } from '../i18n/errors';
 import { uiText } from '../i18n';
 import type { LayoutState } from '@strukt/core';
 import type { EdgeRouter } from '@strukt/layout';
@@ -78,7 +79,7 @@ export interface VersionDeps {
   notify?: (message: string) => void;
 }
 
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const reason = (err: unknown) => errorText(err);
 
 /** What writing a version came to: `save` toasts it directly; `restore` folds it into its own toast. */
 type SaveOutcome = { ok: true } | { ok: false; kind: 'no-target' | 'write-failed'; reason: string };
