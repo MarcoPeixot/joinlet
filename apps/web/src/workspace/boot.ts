@@ -688,6 +688,19 @@ export async function importZip(file: File): Promise<void> {
     // now do we touch the live workspace. `open()` (Task 6) swaps in the new data only once it has
     // loaded back from `target`, so a failure past this point leaves the current workspace live.
     await workspace.flush();
+    if (target.batch) {
+      // Cloud: one transaction over what the host holds now. A file never read here has no `expected`, and writing
+      // one by one stops halfway; this way the open workspace is either replaced whole or left as it was.
+      const read = (await target.snapshot?.()) ?? ((path: string) => target.read(path));
+      const changes = [];
+      for (const path of new Set([...await target.list(), ...Object.keys(imported)])) {
+        changes.push({ path, text: Object.hasOwn(imported, path) ? imported[path]! : null, expected: await read(path) });
+      }
+      await target.batch(changes, { exact: true });
+      announce([], await openWith(target, () => incoming.data));
+      requestFit();
+      return;
+    }
     let swapped = false;
     try {
       await replaceFiles(target, imported);
