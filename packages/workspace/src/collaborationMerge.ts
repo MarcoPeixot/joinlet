@@ -187,10 +187,15 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
     else if (!mine.length) merged = b;
     else if (group.some((change) => change.side < 0)) {
       const stretch = lines(from.slice(start, end).join(''));
-      const written = (text: string) => lineChanges(stretch, lines(text)).flatMap((change) => change.add).join('');
-      const oursWrote = written(a), theirsWrote = written(b);
+      // What each side wrote, and how much of the stretch it touched: removing counts, or a deletion would come back.
+      const side = (text: string) => {
+        const changed = lineChanges(stretch, lines(text));
+        const written = changed.flatMap((change) => change.add).join('');
+        return { written, touched: written.length + changed.reduce((sum, change) => sum + stretch.slice(change.start, change.end).join('').length, 0) };
+      };
+      const oursDid = side(a), theirsDid = side(b);
       // The side that changed more stays whole; ours comes first either way.
-      const [first, second] = oursWrote.length <= theirsWrote.length ? [oursWrote, b] : [a, theirsWrote];
+      const [first, second] = oursDid.touched <= theirsDid.touched ? [oursDid.written, b] : [a, theirsDid.written];
       merged = join(first, second, behind, first.endsWith('\n') ? '' : '\n');
     } else if (group.every((change) => change.start === start && change.end === start)) {
       // Both only added here. Whole lines (the place is an empty line or the end of one) stay apart, ours first. Inside
