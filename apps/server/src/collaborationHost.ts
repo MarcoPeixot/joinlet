@@ -1,5 +1,6 @@
 import { SELF_HOSTED_PLAN, type AccessPlan, createBetaPresence } from '@strukt/workspace';
 import { randomUUID } from 'node:crypto';
+import { watch } from 'node:fs';
 import { chmod, mkdir, stat } from 'node:fs/promises';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ import { createSqliteCollaborationPersistence } from '@strukt/workspace/collabor
 import { createFsAdapter, openWorkspaceAt } from '@strukt/workspace/fs';
 import { createAuditLog } from './audit';
 import type { AuditLog } from './audit';
-import { COLLAB_BODY_LIMIT, createCollaborationHandler } from './collaborationHttp';
+import { COLLAB_BODY_LIMIT, createCollaborationHandler, roomItemOf } from './collaborationHttp';
 import { createFailureLimiter } from './failureLimiter';
 import type { FailureLimiter } from './failureLimiter';
 import { createInviteRegistry, newInviteToken } from './invites';
@@ -127,6 +128,14 @@ export async function startCollaborationHost(options: {
     onRoomFile: (item) => store.project(collaborationRoomName(opened.root, item)),
   });
 
+  // The owner (or an agent) writes the folder without passing through here: an open room reads it now, not only at
+  // its next projection. A room that is not open is left alone, so a share nobody joined costs nothing.
+  const outside = watch(opened.archDir, { recursive: true }, (_event, file) => {
+    const item = file && roomItemOf(file.replaceAll('\\', '/'));
+    if (item) store.project(collaborationRoomName(opened.root, item));
+  });
+  outside.on('error', (error) => console.warn(`Colaboração: a pasta deixou de ser observada: ${error.message}`));
+
   const lastWrite = new Map<string, number>();
   const server = serve<{ room: string; id: string; refused?: string; readOnly?: boolean; invite?: string; role?: InviteRole; participant?: string }>({
     port,
@@ -188,6 +197,7 @@ export async function startCollaborationHost(options: {
   /** Stops accepting, closes the peers, writes every room's pending projection, then closes the database. */
   const stop = async () => {
     clearInterval(sweeper);
+    outside.close();
     server.stop(true);
     try { await rooms.shutdown(); }
     finally { db.close(); }

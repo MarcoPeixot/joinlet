@@ -34,6 +34,16 @@ export interface SaverOptions {
   /** Completion of actual writes; cancellation and unchanged files do not trigger this. */
   onSettled?(status: 'saved' | 'error'): void;
   delay?: number;
+  /**
+   * For files others also write: `of(path)` says which, and `merge` puts what changed here on top of what the disk
+   * holds when that is not what was last written from here. `known` reads the last text of another file.
+   */
+  merge?: {
+    of(path: string): boolean;
+    merge(path: string, base: string, mine: string, theirs: string, known: (path: string) => string | undefined): Promise<string>;
+    /** A write kept something this app does not have yet. */
+    onMerged(path: string): void;
+  };
   /** Automatic retries before giving up with status 'error'. */
   retries?: number;
   retryDelay?: number;
@@ -55,6 +65,8 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   const queue = new Map<string, FileContent>();
   const known = new Map<string, string>();
   const listeners = new Set<() => void>();
+  /** Files whose disk text holds more than what the app has: every write of them is merged until it reloads. */
+  const diverged = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let chain: Promise<void> = Promise.resolve();
   let failures = 0;
@@ -76,6 +88,23 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   const arm = (ms: number) => {
     clearTimeout(timer);
     timer = setTimeout(() => void flush(), ms);
+  };
+
+  /** The text to write for the app's `text`. A backend that checks `expected` is only read after it refused. */
+  const rebased = async (path: string, text: string | null, refused = false): Promise<string | null> => {
+    const base = known.get(path);
+    if (text === null || base === undefined || !options.merge?.of(path)) return text;
+    if ((adapter.batch || adapter.writeBatch) && !refused && !diverged.has(path)) return text;
+    const disk = await adapter.read(path);
+    if (disk === null || disk === base || disk === text) return text;
+    return options.merge.merge(path, base, text, disk, (other) => known.get(other));
+  };
+  /** `known` is what the app has, not what was written: the next merge starts from there. */
+  const wrote = (path: string, text: string, onDisk: string) => {
+    known.set(path, text);
+    if (onDisk === text) return void diverged.delete(path);
+    diverged.add(path);
+    options.merge!.onMerged(path);
   };
 
   const run = async () => {
@@ -110,19 +139,23 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
         ? (items: typeof batch) => adapter.batch!(items.map(({ path, text }) => ({ path, text, expected: known.get(path) ?? null })))
         : (items: typeof batch) => adapter.writeBatch!(items.map(({ path, text }) => ({ path, text })));
       const pending = batch.filter(({ path, text }) => text === null || known.get(path) !== text);
-      if (!failed && pending.length) {
+      for (let refused = false; !failed && pending.length; refused = true) {
         try {
-          await writeBatch(pending);
+          const out: typeof pending = [];
+          for (const item of pending) out.push({ ...item, text: await rebased(item.path, item.text, refused) });
+          await writeBatch(out);
           written = true;
-          for (const { path, text } of pending) {
+          pending.forEach(({ path, text }, index) => {
             if (text === null) known.delete(path);
-            else known.set(path, text);
-          }
+            else wrote(path, text, out[index]!.text!);
+          });
         } catch (err) {
+          if (!refused && err instanceof StorageConflict && pending.some(({ path }) => options.merge?.of(path))) continue;
           for (const { path, content } of pending) requeue(path, content);
           if (err instanceof StorageConflict) conflict = true;
           failed ??= failure(pending[0]!.path, err);
         }
+        break;
       }
     } else {
       for (const { path, content, text, rank: order } of batch) {
@@ -136,9 +169,19 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
             written = true;
             known.delete(path);
           } else if (known.get(path) !== text) {
-            await adapter.write(path, text);
+            const onDisk = (await rebased(path, text))!;
+            try {
+              await adapter.write(path, onDisk);
+            } catch (err) {
+              if (!(err instanceof StorageConflict) || !options.merge?.of(path)) throw err;
+              const again = (await rebased(path, text, true))!;
+              await adapter.write(path, again);
+              written = true;
+              wrote(path, text, again);
+              continue;
+            }
             written = true;
-            known.set(path, text);
+            wrote(path, text, onDisk);
           }
         } catch (err) {
           requeue(path, content);
