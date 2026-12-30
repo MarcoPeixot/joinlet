@@ -144,16 +144,16 @@ test.describe('compartilhar', () => {
     });
     await page.goto('/app/');
     await expect(kafka(page)).toBeVisible();
+    // A share already running; releasing one from scratch is share.spec.ts and quick-share.spec.ts.
+    await page.evaluate(() => fetch('/api/share/start', { method: 'POST' }));
     await page.getByRole('button', { name: 'Compartilhar workspace' }).click();
     const dialog = page.getByRole('dialog', { name: 'Compartilhar workspace' });
-    await dialog.getByRole('textbox').fill('/repo');
-    await dialog.getByRole('textbox').blur();
-    await dialog.getByRole('button', { name: 'Gerar link' }).click();
+    await dialog.getByText('Permissões e opções avançadas').click();
     await expect(dialog.getByRole('textbox', { name: 'Link para editar' })).toHaveValue('http://192.168.0.5:8790/join?token=abc');
     await expect(dialog.getByRole('textbox', { name: 'Link só para ver' })).toHaveValue('http://192.168.0.5:8790/join?token=view');
     await expect(dialog.getByText('Ninguém conectado ainda')).toBeVisible();
     await dialog.getByRole('button', { name: 'Copiar link para editar' }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://192.168.0.5:8790/join?token=abc');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://192.168.0.5:8790/join?token=abc#open=diagram/exemplo');
     people = [{ name: 'Ana Souza', color: '#3972dc' }];
     await expect(dialog.locator('[data-person="Ana Souza"]')).toBeVisible({ timeout: 8000 });
     await page.keyboard.press('Escape');
@@ -161,7 +161,7 @@ test.describe('compartilhar', () => {
     await expect(page.locator('header [data-person="Ana Souza"]')).toBeVisible();
     await page.getByRole('button', { name: 'Compartilhar workspace' }).click();
     await dialog.getByRole('button', { name: 'Parar de compartilhar' }).click();
-    await expect(dialog.getByRole('button', { name: 'Gerar link' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Liberar link de colaboração' })).toBeVisible();
   });
 });
 
