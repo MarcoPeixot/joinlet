@@ -3204,5 +3204,8 @@
   "Para manter a pasta sincronizada sozinha, use o conector do Joinlet.": "To keep the folder in sync on its own, use the Joinlet connector.",
   "Este navegador não abre pastas: use o conector do Joinlet.": "This browser cannot open folders: use the Joinlet connector.",
   "Depois, na pasta do projeto, rode este comando e autorize no navegador:": "Then, in your project folder, run this command and authorize it in the browser:",
-  "Fechar aviso": "Dismiss"
+  "Fechar aviso": "Dismiss",
+  "Preparando o analisador…": "Preparing the analyzer…",
+  "Lendo arquivos: {0} de {1}": "Reading files: {0} of {1}",
+  "Salvando no workspace…": "Saving to the workspace…"
 }

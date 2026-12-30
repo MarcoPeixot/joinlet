@@ -13,7 +13,10 @@ export interface FileMutation { path: string; text: string | null; expected: str
 /** Validate the whole batch before touching any file. Adapters may provide a durable transaction. */
 export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise<void> {
   return coordinateWrite(adapter.label, async () => {
-    for (const change of changes) if (await adapter.read(change.path) !== change.expected) throw new StorageConflict(`${change.path} changed during synchronization.`);
+    // Read together: on a remote adapter each read is a round trip.
+    const found = await Promise.all(changes.map((change) => adapter.read(change.path)));
+    const stale = changes.find((change, index) => found[index] !== change.expected);
+    if (stale) throw new StorageConflict(`${stale.path} changed during synchronization.`);
     if (adapter.batch) return adapter.batch(changes);
     const applied: FileMutation[] = [];
     try {

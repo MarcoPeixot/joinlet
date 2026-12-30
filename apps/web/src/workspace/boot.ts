@@ -32,7 +32,7 @@ import { folderUnavailable } from './folderUnavailable';
 import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
-import type { AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
+import type { AnalyzeMessage, AnalyzeProgress, AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
 // A static import on purpose: an `import()` here splits one more script off the initial load (budget: e2e:production).
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
@@ -552,30 +552,34 @@ async function readFolderArch(arch: StorageAdapter): Promise<Record<string, stri
 }
 
 /** "Escolher pasta do projeto": analyzes the folder in this browser and saves the result in the open workspace. Returns the files read. */
-export async function importFolderArchitecture(handle: DirHandleLike): Promise<number> {
+export async function importFolderArchitecture(handle: DirHandleLike, onProgress: (progress: AnalyzeProgress) => void = () => {}): Promise<number> {
   await workspace.flush();
   const target = adapter, data = workspace.store.getState().data;
   if (!target || !data) throw new Error(uiText('Abra um workspace antes de escolher a pasta.'));
   const current: Record<string, string> = {};
-  for (const path of await target.list()) {
-    if (path.startsWith('versions/') || path.startsWith('comments/') || path.endsWith('.bak')) continue;
+  // All at once: one after the other is a round trip per file on a cloud workspace.
+  await Promise.all((await target.list()).map(async (path) => {
+    if (path.startsWith('versions/') || path.startsWith('comments/') || path.endsWith('.bak')) return;
     const text = await target.read(path);
     if (text !== null) current[path] = text;
-  }
+  }));
   // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
   const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
   const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
-    worker.onmessage = (event: MessageEvent<AnalyzeReply>) => resolve(event.data);
+    worker.onmessage = ({ data }: MessageEvent<AnalyzeMessage>) => { if ('progress' in data) onProgress(data.progress); else resolve(data); };
     worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
     worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() } satisfies AnalyzeRequest);
   }).finally(() => worker.terminate());
   if ('error' in reply) throw new Error(reply.error);
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
+  onProgress({ phase: 'save', completed: 0, total: 0 });
   await workspace.flush();
   await writeBatch(target, reply.changes);
+  // Another workspace was opened meanwhile: the result is saved, leave this screen alone.
+  if (adapter !== target) return reply.files;
   await workspace.reload();
   if (Object.hasOwn(workspace.store.getState().data?.diagrams ?? {}, 'repository')) {
     await workspace.openDiagram('repository');
