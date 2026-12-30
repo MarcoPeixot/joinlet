@@ -2,6 +2,8 @@ import type { Database } from 'bun:sqlite';
 import type { RepositoryStatus } from '@strukt/workspace/repository-contracts';
 
 export interface RepositoryConnection { id: string; owner: number; workspace: string; kind: 'local' | 'github'; data: string; status: string; updated: number; version: number }
+/** How every queued write starts (`JSON.stringify` of `{type:'apply',changes:[{path,text,expected}]}`). */
+export const APPLY = '{"type":"apply","changes":[{"path":';
 export function repositoryQueue(db: Database, now = Date.now) {
   db.exec(`CREATE TABLE IF NOT EXISTS repository_connections(id TEXT PRIMARY KEY, owner INTEGER NOT NULL, workspace TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, data TEXT NOT NULL, status TEXT NOT NULL, updated INTEGER NOT NULL, version INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_jobs(id TEXT PRIMARY KEY, connection TEXT NOT NULL, phase TEXT NOT NULL, lease INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
@@ -21,6 +23,7 @@ export function repositoryQueue(db: Database, now = Date.now) {
     const connection=get(id)!;db.query('UPDATE repository_connections SET status=? WHERE id=?').run(JSON.stringify({...JSON.parse(connection.status),phase:'queued'}),id);
     const job = crypto.randomUUID(); db.query("INSERT INTO repository_jobs(id,connection,phase,created) VALUES (?,?,'queued',?)").run(job,id,now()); return job;
   });
+  const data = (id: string, command: string) => (db.query('SELECT data FROM repository_commands WHERE connection=? AND id=? AND acknowledged=0').get(id,command) as { data: string } | null)?.data;
   return {
     get,
     list: () => db.query('SELECT * FROM repository_connections ORDER BY updated').all() as RepositoryConnection[],
@@ -44,9 +47,25 @@ export function repositoryQueue(db: Database, now = Date.now) {
     renew(id: string) { db.query("UPDATE repository_jobs SET lease=? WHERE id=? AND phase='running'").run(now()+300_000,id); },
     finish(id: string, phase: string) { db.query('UPDATE repository_jobs SET phase=?,lease=0 WHERE id=?').run(phase,id); },
     command(id: string, data: unknown) { const key=crypto.randomUUID(); db.query('INSERT INTO repository_commands(id,connection,data,created) VALUES (?,?,?,?)').run(key,id,JSON.stringify(data),now()); return key; },
-    commands: (id: string) => db.query('SELECT id,data FROM repository_commands WHERE connection=? AND acknowledged=0 ORDER BY created,rowid LIMIT 100').all(id) as {id:string;data:string}[],
-    /** Every command waiting, not only the next ones a poll takes. */
-    allCommands: (id: string) => db.query('SELECT id,data FROM repository_commands WHERE connection=? AND acknowledged=0 ORDER BY created,rowid').all(id) as {id:string;data:string}[],
+    /**
+     * What one poll takes: the oldest commands, up to about 8 MB and always at least one; the rest is not loaded.
+     * `through` is the creation time of the last one taken when something stayed behind, `null` when all went.
+     */
+    commands(id: string) {
+      const rows=db.query('SELECT id,created,length(CAST(data AS BLOB)) AS bytes FROM repository_commands WHERE connection=? AND acknowledged=0 ORDER BY created,rowid LIMIT 101').all(id) as {id:string;created:number;bytes:number}[];
+      let total=0;
+      const taken=rows.slice(0,100).filter((row,index)=>(total+=row.bytes)<=8_000_000||!index);
+      return {list:taken.map(row=>({id:row.id,data:data(id,row.id)!})),through:taken.length<rows.length?taken.at(-1)!.created:null};
+    },
+    data,
+    /**
+     * Every write waiting, oldest first, with its file, read from how the command starts: no text is loaded. Each
+     * command the Joinlet queues carries one file.
+     */
+    writes: (id: string) => (db.query(`SELECT id,created,substr(data,1,instr(data,',"text":')-1) AS head FROM repository_commands WHERE connection=? AND acknowledged=0 AND substr(data,1,${APPLY.length})='${APPLY}' ORDER BY created,rowid`).all(id) as {id:string;created:number;head:string}[])
+      .map(({id,created,head})=>({id,created,path:JSON.parse(head.slice(APPLY.length)) as string})),
+    /** The same, for one file. */
+    writesFor: (id: string, path: string) => db.query('SELECT id,created FROM repository_commands WHERE connection=?1 AND acknowledged=0 AND substr(data,1,length(?2))=?2 ORDER BY created,rowid').all(id,`${APPLY}${JSON.stringify(path)},"text":`) as {id:string;created:number}[],
     ack(id: string, command: string) { db.query('DELETE FROM repository_commands WHERE connection=? AND id=?').run(id,command); },
     remove: db.transaction((id: string) => { db.query('DELETE FROM repository_jobs WHERE connection=?').run(id);db.query('DELETE FROM repository_commands WHERE connection=?').run(id); db.query('DELETE FROM repository_connections WHERE id=?').run(id); }),
   };

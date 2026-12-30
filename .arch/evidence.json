@@ -2479,7 +2479,7 @@
       },
       {
         "contains": "session.workspace;res.json({connections:",
-        "line": 299,
+        "line": 301,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "b4293efd"
       },
@@ -2613,9 +2613,9 @@
     "Runtime": [
       {
         "contains": "export function repositoryQueue",
-        "line": 5,
+        "line": 7,
         "path": "apps/remote/src/repositoryQueue.ts",
-        "snippet": "a5455679"
+        "snippet": "24d02bb0"
       },
       {
         "contains": "configureRuntimeDatabase(db)",
@@ -2653,7 +2653,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 501,
+        "line": 506,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2764,10 +2764,10 @@
     ],
     "edge:Hub→Runtime": [
       {
-        "contains": "queue.command(c.id,{type:'apply'",
-        "line": 634,
+        "contains": "queue.command(id,{type:'apply',changes:[{path,text,expected:before}]",
+        "line": 653,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "7b6b7ef1"
+        "snippet": "6b388140"
       }
     ],
     "edge:Knowledge→Architecture": [
@@ -2789,13 +2789,13 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 558,
+        "line": 563,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "29b74202"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 562,
+        "line": 567,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "a1f0739f"
       }
@@ -2803,7 +2803,7 @@
     "edge:Worker→GitHub": [
       {
         "contains": "pullRequest=await target.flush()",
-        "line": 589,
+        "line": 594,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "59a924d6"
       }
@@ -2811,7 +2811,7 @@
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 503,
+        "line": 508,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }
