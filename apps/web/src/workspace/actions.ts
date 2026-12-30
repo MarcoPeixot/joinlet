@@ -1,6 +1,7 @@
 import { uiText } from '../i18n';
 import { own } from '@strukt/core';
-import { diagramSlugOf, docSlugOf, removeComments, removeVersions, snapshotItem } from '@strukt/workspace';
+import { printDiagramJson } from '@strukt/json';
+import { diagramSlugOf, docSlugOf, removeComments, diagramPath, docPath, removeVersions, restoreItem, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
 import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
@@ -55,6 +56,8 @@ interface PendingDelete {
   snapshot: ItemSnapshot;
   /** The storage that owned the item: the snapshot only makes sense there. */
   storage: StorageAdapter | null;
+  /** An undo of it failed (no network): its history is kept when the offer ends. */
+  keep?: boolean;
 }
 
 /**
@@ -73,12 +76,14 @@ workspace.keepVersionsWhile((slug) => pending.some((entry) => entry.kind === 'di
 
 /** Drops what a deleted item leaves outside the workspace data: a diagram's versions, and the comments of a diagram or doc. */
 async function finalizeDelete(entry: PendingDelete): Promise<void> {
-  if ((entry.kind !== 'diagram' && entry.kind !== 'doc') || !entry.storage) return;
+  if (entry.keep || (entry.kind !== 'diagram' && entry.kind !== 'doc') || !entry.storage) return;
   // Only the open workspace's manifest is readable; a different storage is left alone (versions are never lost
   // by accident, and creating a diagram over orphan versions clears them).
   if (workspace.storage() !== entry.storage) return;
   const data = workspace.store.getState().data;
   if (!data || (entry.kind === 'diagram' ? own(data.diagrams, entry.slug) : own(data.docs, entry.slug)) !== undefined) return;
+  // Someone else may have created an item with this name since: its history is not ours to remove.
+  if (await entry.storage.read(entry.kind === 'diagram' ? diagramPath(entry.slug) : docPath(entry.slug)).catch(() => '') !== null) return;
   try {
     if (entry.kind === 'diagram') await removeVersions(entry.storage, entry.slug);
   } catch {
@@ -97,12 +102,17 @@ function finalizeAll(): void {
   for (const entry of entries) void finalizeDelete(entry);
 }
 
-function offerUndo(): void {
+/** What a person would call the item's content, to tell whether the host had something this tab did not show. */
+const bodyOf = (snapshot: ItemSnapshot) => typeof snapshot.content === 'string' ? snapshot.content : printDiagramJson(snapshot.content.model);
+
+function offerUndo(changed = false, note = ''): void {
   const top = pending[pending.length - 1];
   if (!top) return;
   const id = ++offerId;
   const label = pending.length > 1 ? uiText("Desfazer ({0})", [pending.length]) : uiText("Desfazer");
-  showToast(uiText("{0} “{1}” excluído", [capitalize(ITEM_LABELS[top.kind].one), top.snapshot.title]), {
+  const deleted = uiText("{0} “{1}” excluído", [capitalize(ITEM_LABELS[top.kind].one), top.snapshot.title]);
+  const text = changed ? `${deleted}. ${uiText("Tinha mudanças de outra pessoa: Desfazer traz essa versão.")}` : deleted;
+  showToast(note ? `${note} ${text}` : text, {
     label,
     run: () => undoDelete(),
     onExpire: () => { if (id === offerId) finalizeAll(); },
@@ -125,6 +135,13 @@ function undoDelete(): void {
       if (lastInputWasKeyboard && pending.length > 0) focusToastAction();
     },
     (err) => {
+      const data = workspace.store.getState().data;
+      if (data && workspace.storage() === entry.storage && restoreItem(data, entry.snapshot)) {
+        // Not the name being taken: nothing changed, so the offer stays.
+        pending.push({ ...entry, keep: true });
+        offerUndo(false, uiText("Não foi possível desfazer agora; tente de novo."));
+        return;
+      }
       showToast(reason(err));
       finalizeAll();
       void finalizeDelete(entry); // slug taken again: the guard keeps the live diagram's versions
@@ -141,19 +158,21 @@ function undoDelete(): void {
  * When the delete came from the keyboard, focus moves to "Desfazer" so it is reachable (WCAG 2.2.1/2.1.1).
  */
 export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
-  const data = workspace.store.getState().data;
-  const snapshot = data ? snapshotItem(data, kind, slug) : null;
-  if (!snapshot) return;
+  if (!workspace.store.getState().data) return;
   const storage = workspace.storage();
   const fromKeyboard = lastInputWasKeyboard;
+  const before = workspace.store.getState().data!;
+  const seen = snapshotItem(before, kind, slug);
+  let snapshot: ItemSnapshot | null;
   try {
-    await workspace.remove(kind, slug);
+    snapshot = await workspace.remove(kind, slug);
   } catch (err) {
     showToast(reason(err));
     return;
   }
+  if (!snapshot) return;
   pending.push({ kind, slug, snapshot, storage });
-  offerUndo();
+  offerUndo(!!seen && bodyOf(seen) !== bodyOf(snapshot));
   if (fromKeyboard) focusToastAction();
 }
 
