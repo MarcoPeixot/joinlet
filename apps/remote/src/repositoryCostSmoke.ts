@@ -12,6 +12,8 @@ const remote = createRemoteApp({ publicUrl: 'http://127.0.0.1', databasePath: jo
 const owner = remote.auth.accounts.register('cost@example.test', 'synthetic')!, session = remote.auth.createWebSession(owner.id), workspace = remote.hosted.store.workspaceFor(owner.id);
 const server = remote.app.listen(0, '127.0.0.1');
 await new Promise<void>((done) => server.once('listening', done));
+// Seeding the queues holds the process for seconds: an idle connection must not be closed under the next request.
+server.keepAliveTimeout = 600_000;
 const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 const post = async <T>(path: string, body: unknown, headers: Record<string, string>) => {
   const response = await fetch(origin + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
