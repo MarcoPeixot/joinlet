@@ -162,6 +162,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
   const wordCount = useMemo(() => text.match(/[\p{L}\p{N}_]+(?:['’−-][\p{L}\p{N}_]+)*/gu)?.length ?? 0, [text]);
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 220));
   const readOnly = isViewOnly();
+  const offline = isShared && ready && status !== 'connected';
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Element;
@@ -223,7 +224,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
             placeholder(uiText("Escreva algo ou digite / para inserir…")),
             editorTheme,
             // A read-only link keeps the editor focusable (the state is read-only): a passage can still be selected to comment on it.
-            editable.of(EditorView.editable.of(!shared || shared.status === 'connected')),
+            editable.of(EditorView.editable.of(!shared?.fatal)),
             EditorState.readOnly.of(isViewOnly()),
             ...(shared ? remoteCursors : []),
             ...commentMarks,
@@ -282,7 +283,9 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     const stopReady = shared ? shared.subscribe(() => {
       setStatus(shared.status);
       start();
-      view?.dispatch({ effects: editable.reconfigure(EditorView.editable.of(shared.status === 'connected')) });
+      // Stays editable while the connection is down (the client keeps the edits); locking it would drop the focus
+      // and swallow what is being typed.
+      view?.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!shared.fatal)) });
     }) : () => {};
     const stopWorkspace = workspace.store.subscribe((state, previous) => {
       const next = state.data ? own(state.data.docs, slug) : undefined;
@@ -383,12 +386,12 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         {/* Stays mounted while the visual form is open: its history, selection and collaboration room live in it. */}
         <div className="sk-doc-editor" hidden={mode === 'visual'}>
           <div ref={host} role="group" aria-label={uiText("Editor do documento")} className="sk-doc-editor-host" />
-          {isShared && (!ready || status !== 'connected') && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : ready ? uiText("Reconectando…") : uiText("Sincronizando documento…")}</div>}
+          {isShared && !ready && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : uiText("Sincronizando documento…")}</div>}
           {starter && <>{blank && <div className="sk-doc-blank-title">{title}</div>}{!readOnly && starters}</>}
         </div>
 
       </div>
-      <div className="sk-doc-footer"><span>{readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
+      <div className="sk-doc-footer"><span role={offline ? 'status' : undefined} className={offline ? 'text-danger' : undefined}>{!offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
     </div>
   );
 }
