@@ -2598,9 +2598,9 @@
       },
       "deploy/README.md": {
         "folder": "Repositório/deploy",
-        "hash": "890b3a6100f99a89135b3ae46fbeba8dc94ad2eee9bd751d18da0fda1e31c434",
+        "hash": "fdc0a721aa6e69eecac23f076a4689a03012fd613e3993d0bbb3df6e64c7c569",
         "slug": "publicacao-do-joinlet",
-        "sourceHash": "e3125ce7631d0b981088eda871c42fa88d1240886e12c88dc20e89be4fc24253",
+        "sourceHash": "8e3e1d02f680e1ff9dd52af841e3d7d1b3b1f8be61289a602481ef8e88c6ad5a",
         "title": "Publicação do Joinlet"
       },
       "docs/agents.md": {
