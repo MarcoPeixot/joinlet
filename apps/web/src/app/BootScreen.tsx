@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { uiText } from '../i18n';
+import { SavedTexts } from './SavedTexts';
 import { FolderOpen } from 'lucide-react';
 import { m } from 'motion/react';
 import { Button } from '../ui/Button';
@@ -16,7 +17,6 @@ import { showToast } from '../ui/uiStore';
 import { appUrl } from '../ui/urls';
 import { showProjects } from '../workspace/catalog';
 
-const SavedTexts = lazyWithRetry(() => import('./SavedTexts').then(module => ({ default: module.SavedTexts })));
 const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => ({ default: module.AuthForm })));
 
 /** Shown until the workspace is open: loading, the "Reabrir pasta" banner (spec §11) or a failure. */
@@ -68,7 +68,7 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
 function Leftover() {
   const session = readPlace<{ repo: string; member?: string }>('session');
   if (!session) return null;
-  return <ChunkBoundary quiet><Suspense fallback={null}><SavedTexts repo={session.repo} member={session.member} /></Suspense></ChunkBoundary>;
+  return <SavedTexts repo={session.repo} member={session.member} />;
 }
 
 /** A hosted workspace that cannot open (e.g. GitHub unavailable) still lets its owner leave it. */

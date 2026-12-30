@@ -33,8 +33,6 @@ export function readUnsent(room: string, member?: string): { key: string; update
 /** A copy typed under one account is never sent or shown under another. */
 export const otherAccount = (written: string | undefined, now: string | undefined) => written !== undefined && now !== undefined && written !== now;
 
-/** Items this tab deleted itself: what it had not sent of them goes with them, as the person asked. */
-export const deletedHere = new Set<string>();
 /** Copies that could not move to the recovery box (storage full): left in place, and not resent until a reload. */
 export const quarantined = new Set<string>();
 

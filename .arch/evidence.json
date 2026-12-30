@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 717,
+        "line": 711,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 248,
+        "line": 247,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 259,
+        "line": 258,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "8379729b"
       },
@@ -2305,7 +2305,7 @@
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 38,
+        "line": 44,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },

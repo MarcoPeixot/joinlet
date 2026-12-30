@@ -8,8 +8,9 @@ import { showToast } from '../ui/uiStore';
 import { ACCESS_ENDED, accessEnded, accessStore, checkSession } from './accessEnded';
 import { bumpCollaborationEpoch } from './collaborationView';
 import { nudgeManifestSync } from './manifestSync';
+import { deletedHere } from './navigation';
 import type { RemoteSession } from './remote';
-import { deletedHere, keepText, keptStore, quarantined, readUnsent, removeUnsent, titleOf, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { keepText, keptStore, quarantined, readUnsent, removeUnsent, titleOf, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
 
 /** The host refuses updates above ~1 MB; stay under it so a big paste is never sent (and never loops). */
 export const MAX_UPDATE_BYTES = 900_000;
