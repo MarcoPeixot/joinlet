@@ -122,7 +122,8 @@ test.describe('documents', () => {
   test('document actions export a PDF or open a second real document', async ({ page }) => {
     await newDoc(page, 'Documento');
     await expect(page.getByRole('button', { name: 'Exportar PDF', exact: true })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Modo do documento' })).toHaveCount(0);
+    // A new document opens in the editor, with the visual form one click away.
+    await expect(page.getByRole('group', { name: 'Modo do documento' }).getByRole('button', { name: 'Editar' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Criar documento ao lado', exact: true }).click();
     await expect(page.locator('.cm-content:visible')).toHaveCount(2);

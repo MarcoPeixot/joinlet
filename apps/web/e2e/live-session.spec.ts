@@ -63,10 +63,10 @@ async function openDoc(page: Page): Promise<void> {
 /** Runs SQL on the service's own database (to make its writes fail for real). */
 const sql = (statement: string) => execFileSync('bun', ['-e', 'const { Database } = require("bun:sqlite"); const db = new Database(process.argv[1]); db.run("PRAGMA busy_timeout = 5000"); db.run(process.argv[2]);', join(root, 'remote.sqlite'), statement]);
 /** A network that lets the pages load but never the live connection. */
-async function liveBlocked(page: Page): Promise<{ allow(): void }> {
-  let blocked = true;
-  await page.routeWebSocket(/\/api\/collaboration/, (socket) => { if (blocked) void socket.close(); else socket.connectToServer(); });
-  return { allow: () => { blocked = false; } };
+async function liveBlocked(page: Page): Promise<{ allow(): void; tries(): number }> {
+  let blocked = true, tries = 0;
+  await page.routeWebSocket(/\/api\/collaboration/, (socket) => { tries++; if (blocked) void socket.close(); else socket.connectToServer(); });
+  return { allow: () => { blocked = false; }, tries: () => tries };
 }
 /** The properties of the selected node show their values, take no input and say why. */
 async function expectLockedFields(page: Page, why: RegExp): Promise<void> {
@@ -106,8 +106,11 @@ test('a reload without a live connection shows what was just typed, read-only, a
   await expect(editor(page)).toContainText('VERSAO-DOIS', { timeout: 6_000 });
   await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
   await expect(banner(page)).toBeVisible({ timeout: 6_000 });
-  net.allow();
+  // Clicked while still blocked: once the network is back, the next automatic retry may take the banner away first.
+  const before = net.tries();
   await banner(page).getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect.poll(net.tries, { timeout: 2_000 }).toBeGreaterThan(before);
+  net.allow();
   await expect(editor(page)).toHaveAttribute('contenteditable', 'true', { timeout: 10_000 });
   await expect(banner(page)).toHaveCount(0);
   await context.close();
@@ -207,8 +210,8 @@ test('a guest whose invite is revoked keeps the typed text to copy, also after a
   await owner.close();
 });
 
-test('someone signed in sees a revoked invite once, is asked before leaving kept text, and then gets their own workspace', async ({ browser }) => {
-  test.setTimeout(90_000);
+/** Someone signed in enters as a guest, types what never arrives, and the invite is revoked. */
+async function revokedGuest(browser: import('@playwright/test').Browser, type: boolean) {
   const owner = await browser.newContext(), host = await signedIn(owner);
   await openDoc(host);
   const invite = (await share(owner, '/api/share/invites', { name: 'Convidado', role: 'edit', ttl: '24h' })).invites[0]!;
@@ -216,26 +219,59 @@ test('someone signed in sees a revoked invite once, is asked before leaving kept
   await page.goto(invite.url);
   await item(page, 'Plano').click();
   await expect(editor(page)).toContainText('base', { timeout: 20_000 });
-  await page.routeWebSocket(/\/api\/collaboration/, (socket) => { const server = socket.connectToServer(); socket.onMessage(() => {}); server.onMessage((message) => socket.send(message)); });
-  await page.reload();
-  await editor(page).click();
-  await page.keyboard.type('de quem tem conta ');
+  if (type) {
+    await page.routeWebSocket(/\/api\/collaboration/, (socket) => { const server = socket.connectToServer(); socket.onMessage(() => {}); server.onMessage((message) => socket.send(message)); });
+    await page.reload();
+    await editor(page).click();
+    await page.keyboard.type('de quem tem conta ');
+  }
   await share(owner, '/api/share/invites/revoke', { id: invite.id });
   await expect(page.getByRole('alertdialog', { name: 'Acesso encerrado' })).toContainText('convite foi revogado', { timeout: 45_000 });
-  const forgotten = page.waitForResponse((response) => response.url().includes('/api/remote/session?seen=1'));
-  await page.reload();
-  await expect(keptText(page)).toHaveValue(/de quem tem conta/, { timeout: 20_000 });
-  await forgotten;
-  let asked = '';
-  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss(); });
-  await page.getByRole('button', { name: 'Ir para o meu workspace' }).click();
-  expect(asked).toContain('Copie antes o texto não enviado');
-  await expect(keptText(page)).toHaveValue(/de quem tem conta/);
-  await page.reload();
+  return { page, close: async () => { await context.close(); await owner.close(); } };
+}
+const ownWorkspace = async (page: Page) => {
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('convite', { exact: false })).toHaveCount(0);
-  await context.close();
-  await owner.close();
+};
+
+test('someone signed in keeps the text of a revoked invite on screen until they decide to leave', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { page, close } = await revokedGuest(browser, true);
+  // The question of who typed fails once: nothing is shown, and nothing is given up.
+  let asked = 0;
+  await page.route(/\/api\/remote\/session$/, (route) => asked++ ? route.abort() : route.continue());
+  await page.reload();
+  await expect(waitingNotice(page)).toBeVisible({ timeout: 20_000 });
+  await page.unroute(/\/api\/remote\/session$/);
+  for (let visit = 0; visit < 2; visit++) {
+    await page.reload();
+    await expect(keptText(page)).toHaveValue(/de quem tem conta/, { timeout: 20_000 });
+    await expect(page.getByText('Copie o texto antes de abrir um link novo')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copiar o texto' })).toBeVisible();
+  }
+  for (const name of ['Ir para o meu workspace', 'Entrar com outra conta']) {
+    let question = '';
+    page.once('dialog', (dialog) => { question = dialog.message(); void dialog.dismiss(); });
+    await page.getByRole('button', { name }).click();
+    expect(question).toContain('Copie antes o texto não enviado');
+    await expect(keptText(page)).toHaveValue(/de quem tem conta/);
+  }
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Ir para o meu workspace' }).click();
+  await ownWorkspace(page);
+  await close();
+});
+
+test('someone signed in with nothing to keep sees a revoked invite once', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { page, close } = await revokedGuest(browser, false);
+  const forgotten = page.waitForResponse((response) => response.url().includes('/api/remote/session?seen=1'));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Ir para o meu workspace' })).toBeVisible({ timeout: 20_000 });
+  await forgotten;
+  await page.reload();
+  await ownWorkspace(page);
+  await close();
 });
 
 test('a link this account cannot open says so in the screen language and offers a way out', async ({ browser }) => {

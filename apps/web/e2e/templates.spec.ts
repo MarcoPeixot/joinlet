@@ -96,6 +96,7 @@ test('workspace templates persist, create independent diagrams and remain isolat
   await page.getByRole('menuitem', { name: 'Meus projetos', exact: true }).click();
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();
   const project = page.getByRole('dialog', { name: 'Novo workspace', exact: true });
+  await project.getByRole('tab', { name: 'Neste navegador' }).click();
   await project.getByRole('textbox', { name: 'Nome do workspace' }).fill('Outro projeto');
   await project.getByRole('button', { name: 'Criar workspace', exact: true }).click();
   await expect(project).toHaveCount(0);

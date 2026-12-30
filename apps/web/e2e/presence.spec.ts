@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { startCollabHost } from './support/collabHost';
+import { portugueseContext, startCollabHost } from './support/collabHost';
 import type { CollabHost } from './support/collabHost';
 
 let host: CollabHost;
@@ -17,7 +17,7 @@ test.afterEach(async () => { await host?.dispose(); });
 async function guests(browser: Browser): Promise<{ a: Page; b: Page }> {
   const pages: Page[] = [];
   for (const [name, cid, color] of [['Ana', 'ana-0000001', '#3972dc'], ['Bia', 'bia-0000002', '#c75c8f']] as const) {
-    const context = await browser.newContext();
+    const context = await portugueseContext(browser);
     await context.addInitScript(([n, c, col]) => sessionStorage.setItem('strukt:collaborator', JSON.stringify({ name: n, cid: c, color: col })), [name, cid, color]);
     pages.push(await context.newPage());
   }
@@ -73,6 +73,7 @@ test('in a diagram, the pointer and the selected nodes show to the other person'
   // Nothing of the sort on the person's own screen.
   await expect(a.locator('[data-remote-pointer], [data-remote-selection]')).toHaveCount(0);
   // Deselecting clears it.
-  await a.mouse.click(api.x + api.width + 300, api.y + 300);
+  // Empty canvas below the node: to its right the Properties panel, open for the selection, covers it.
+  await a.mouse.click(api.x + api.width / 2, api.y + 300);
   await expect(b.locator('[data-remote-selection="Ana"]')).toHaveCount(0);
 });

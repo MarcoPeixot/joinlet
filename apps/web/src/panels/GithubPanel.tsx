@@ -4,7 +4,7 @@ import { GuestCloudPrompt } from '../auth/GuestCloudPrompt';
 import {collaborationSession} from '../workspace/boot';
 import { uiText } from '../i18n';
 import { Check, GitBranch, GitCompareArrows, GitPullRequest, LoaderCircle, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../docs/markdown';
 import { closeGithub, useGithub } from '../github/session';
 import { GithubConnection } from './GithubConnection';
@@ -117,6 +117,8 @@ function GithubPanelBody() {
   const [compareRef, setCompareRef] = useState('');
   const [authConnected, setAuthConnected] = useState(false);
   const [authConfigured, setAuthConfigured] = useState(false);
+  // Stable: the account section looks the session up again whenever this changes.
+  const onAuthChange = useCallback((connected: boolean, configured: boolean) => { setAuthConnected(connected); setAuthConfigured(configured); }, []);
   const [connecting, setConnecting] = useState(false);
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
   const ready = useMarkdownReady();
@@ -152,7 +154,7 @@ function GithubPanelBody() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-body">
         <RepositoryConnection />
         <Stepper authConnected={authReady} repoReady={Boolean(repo)} />
-        <GithubConnection localGhReady={Boolean(repo?.ghReady)} onAuthChange={(connected, configured) => { setAuthConnected(connected); setAuthConfigured(configured); }} />
+        <GithubConnection localGhReady={Boolean(repo?.ghReady)} onAuthChange={onAuthChange} />
 
         <section className={card}>
           <div>

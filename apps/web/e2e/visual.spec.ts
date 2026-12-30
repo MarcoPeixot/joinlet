@@ -34,6 +34,8 @@ test.describe('selection and hover card', () => {
   });
 
   test('the hover card appears after ~400 ms for a mouse and hides on press', async ({ page }) => {
+    // The card is its own lazy chunk: it only hears the pointer once it has arrived.
+    await expect(page.getByTestId('node-hover-card-host')).toBeAttached();
     const box = (await node(page, 'Kafka').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.waitForTimeout(150);
@@ -128,12 +130,21 @@ test.describe('motion', () => {
     return edgeIds.length;
   }
 
-  test('a new connection draws in once (class gone after ~600 ms)', async ({ page }) => {
+  test('a new connection draws in once (class gone after ~600 ms), except one drawn by hand', async ({ page }) => {
     await page.goto('/app/');
     await expect(node(page, 'Kafka')).toBeVisible();
     const before = await connectNewPair(page);
     await expect(page.locator('.react-flow__edge')).toHaveCount(before + 1);
     const drawing = page.locator('.react-flow__edge.sk-edge-draw');
+    // Dragged by hand it was already on screen as the preview, so it does not draw in again.
+    await expect(drawing).toHaveCount(0);
+    // A connection that arrives any other way (code, AI, an agent) does.
+    const ids = await page.locator('.react-flow__node-icon').evaluateAll((els) => els.map((el) => el.getAttribute('data-id')!));
+    await page.evaluate(async ([from, to]) => {
+      const path = '/src/state/appStore.ts';
+      const { diagramStore } = await import(path);
+      diagramStore.getState().apply([{ op: 'connect', from, to }]);
+    }, [ids[ids.length - 1]!, ids[0]!]);
     await expect(drawing).toHaveCount(1);
     await expect(drawing.locator('.react-flow__edge-path')).toHaveCSS('animation-name', 'sk-edge-draw');
     await expect(drawing).toHaveCount(0, { timeout: 3000 });

@@ -21,11 +21,13 @@ const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => (
 
 /** Shown until the workspace is open: loading, the "Reabrir pasta" banner (spec §11) or a failure. */
 export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready' }> }) {
-  const [keptInView, setKeptInView] = useState(false);
+  // How many kept texts are on screen; null until the server says who is asking.
+  const [kept, setKept] = useState<number | null>(null);
   const denied = phase.kind === 'failed' && !!phase.denied;
-  const shown = useCallback((texts: number) => { setKeptInView(texts > 0); if (denied) sawEndedInvite(); }, [denied]);
-  const leave = () => {
-    if (!keptInView || window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) void leaveShare();
+  const shown = useCallback((texts: number) => { setKept(texts); if (denied && texts === 0) sawEndedInvite(); }, [denied]);
+  /** Both exits drop the access that shows the kept text: the person decides. */
+  const leaving = (go: () => void) => () => {
+    if (kept === 0 || !hasSavedText() || window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) go();
   };
   return (
     <div className="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center">
@@ -42,8 +44,8 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
             <SavedTexts onShown={shown} />
             {phase.denied && (
               <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={leave}>{uiText("Ir para o meu workspace")}</Button>
-                <Button onClick={() => void switchAccount().catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)))}>{uiText("Entrar com outra conta")}</Button>
+                <Button variant="primary" onClick={leaving(() => void leaveShare())}>{uiText("Ir para o meu workspace")}</Button>
+                <Button onClick={leaving(() => void switchAccount().catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error))))}>{uiText("Entrar com outra conta")}</Button>
               </div>
             )}
             <div className="flex gap-2">
