@@ -142,13 +142,13 @@ describe('a room whose host stopped with the file and the database apart', () =>
     expect(await killed({ after: 'inicio\nAAA ZZZ ' })).toBe('inicio\nAAA BBB ZZZ ');
   });
 
-  it('keeps both texts of a stretch both sides rewrote, with a warning', async () => {
+  it('keeps both lines of a stretch both sides rewrote, with no line of its own', async () => {
     const { disk, start } = await host((files) => files);
     const first = await start();
     await first.rewrite('inicio', 'da sala');
     vi.clearAllTimers();
     await disk.write(FILE, 'de fora\n');
     const text = (await start(disk)).screen();
-    for (const piece of ['da sala', 'de fora', 'Aviso do Joinlet']) expect(text.split(piece)).toHaveLength(2);
+    expect(text).toBe('da sala\nde fora\n');
   });
 });
