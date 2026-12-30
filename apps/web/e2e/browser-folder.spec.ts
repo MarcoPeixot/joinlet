@@ -84,6 +84,7 @@ async function menu(page: Page, item: RegExp) {
 }
 async function addNode(page: Page, name: string) {
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type(name);
   await page.keyboard.press('Enter');
   await expect(node(page, name)).toBeVisible();

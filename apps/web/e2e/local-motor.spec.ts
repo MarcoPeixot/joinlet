@@ -41,6 +41,7 @@ test('keeps the address across a restart, saves again and announces no change no
   await expect(page.getByText(/mudou no disco/)).toHaveCount(0);
   await first.stop();
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Feito com o motor parado');
   await page.keyboard.press('Enter');
   await expect(page.getByText('O Joinlet neste computador parou', { exact: false })).toBeVisible({ timeout: 20_000 });
@@ -72,6 +73,7 @@ test('keeps what two windows of the same folder add, without either being reload
   for (const [window, name] of [[page, 'Da janela um'], [other, 'Da janela dois']] as const) {
     await window.bringToFront();
     await window.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+    await expect(window.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
     await window.keyboard.type(name);
     await window.keyboard.press('Enter');
     await expect.poll(saved, { timeout: 20_000 }).toContain(name);

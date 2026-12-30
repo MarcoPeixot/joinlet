@@ -294,6 +294,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
     const scrim = page.getByRole('button', { name: 'Fechar barra lateral' });
     await expect(scrim).toHaveCount(0);
     await page.getByRole('button', { name: 'Adicionar nó (N)' }).tap();
+    await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
     await page.keyboard.type('Dedo');
     await page.keyboard.press('Enter');
     await expect(page.locator('.react-flow__node').filter({ hasText: 'Dedo' })).toBeVisible();

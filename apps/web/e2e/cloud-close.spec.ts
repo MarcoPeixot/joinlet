@@ -99,6 +99,7 @@ for (const latency of [0, 400]) test.describe(`${latency} ms network`, () => {
       setup: async page => {
         await existing(page, 'diagrama', 'Mapa');
         await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+        await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
         await page.keyboard.type('Movel'); await page.keyboard.press('Enter');
         await expect.poll(async () => (await stored(page)).files['diagrams/mapa.strukt.json']).toContain('Movel');
         await page.waitForTimeout(1500);
