@@ -31,7 +31,11 @@ export async function writeGeneratedContext(adapter: StorageAdapter, data: Works
 }
 
 const pending = new Map<string, Promise<unknown>>();
-/** Server-owned refresh: serializes projections and loads their latest persisted model, never a guest's generated text. */
+/**
+ * Server-owned refresh: serializes projections and loads their latest persisted model, never a guest's generated text.
+ * Every caller runs it after a save, so it never fails: the files are stored, and a context that cannot be written
+ * (past the file limit) stays as it was instead of turning the save into an error.
+ */
 export async function refreshGeneratedContext(adapter: StorageAdapter, _force = true): Promise<string[]> {
   const key = adapter.label;
   const task = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
@@ -45,5 +49,10 @@ export async function refreshGeneratedContext(adapter: StorageAdapter, _force = 
   });
   pending.set(key, task);
   try { return await task; }
+  catch (error) {
+    // Only the kind of failure: a message may carry the host's paths.
+    console.warn(`Generated context not updated: ${error instanceof Error ? error.name : typeof error}`);
+    return [];
+  }
   finally { if (pending.get(key) === task) pending.delete(key); }
 }

@@ -195,6 +195,29 @@ test('a removal that failed does not take away an answer written since', async (
   expect(await texts(owner)).toEqual(['pergunta', 'resposta da dona']);
 });
 
+test('a removal that failed does not take away what its author answered since', async ({ browser }) => {
+  const owner = await asOwner(await context(browser));
+  const guest = await join_(await context(browser), await invite(owner, 'comment'));
+  await write(guest, 'pergunta');
+  await expect.poll(() => texts(owner)).toEqual(['pergunta']);
+  await guest.reload();
+  await openDiagram(guest);
+  await onCommentWrite(guest, unavailable);
+  await pins(guest).click();
+  await guest.getByRole('button', { name: 'Ações da conversa' }).click();
+  await guest.getByRole('menuitem', { name: 'Excluir conversa' }).click();
+  await expect(guest.getByText(/a menos que você apague o texto da caixa.*no máximo 24 horas/).first()).toBeVisible();
+  await guest.unroute(WRITE);
+  const reply = guest.getByRole('combobox', { name: 'Responder à conversa' });
+  await reply.fill('mudei de ideia');
+  await reply.press('Enter');
+  await expect.poll(() => texts(owner)).toEqual(['pergunta', 'mudei de ideia']);
+  await guest.reload();
+  await openDiagram(guest);
+  await expect(guest.getByText(/ela não foi excluída/).first()).toBeVisible();
+  expect(await texts(owner)).toEqual(['pergunta', 'mudei de ideia']);
+});
+
 test('an edit that failed does not come back over a newer one', async ({ browser }) => {
   const owner = await asOwner(await context(browser));
   const guest = await join_(await context(browser), await invite(owner, 'comment'));

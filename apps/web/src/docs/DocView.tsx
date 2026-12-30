@@ -5,6 +5,7 @@ import { editorLanguage } from '../i18n/codemirror';
 import { getLocale, uiText } from '../i18n';
 import { createPortal } from 'react-dom';
 import { documentCommands } from './commands';
+import { textChanges } from './textChanges';
 import { selectionToolbar } from './selection';
 import type { SelectionAnchor } from './selection';
 import './documents.css';
@@ -34,9 +35,12 @@ import { revealElement } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, isReaderOnly, isViewOnly } from '../workspace/boot';
 import type { CollaborationClient, CollaborationStatus } from '../workspace/collaboration';
-import { closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
+import { MAX_FILE_BYTES, closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
 import { showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 import { useMarkdownReady } from './markdown';
+import { useStore } from 'zustand';
+import { unsentStore } from '../workspace/unsent';
+import { readPlace, writePlace } from '../workspace/place';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 
@@ -153,6 +157,9 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
   const epoch = useCollaborationEpoch();
   const isShared = matchesCollaborationSession(source?.label, collaborationSession());
   const [ready, setReady] = useState(false);
+  /** The live connection is taking too long: the saved text is on screen, read-only, until the room arrives. */
+  const [saved, setSaved] = useState(false);
+  const unwritten = useStore(unsentStore, (s) => s.sync === 'unwritten');
   const live = useRef(new Compartment()).current;
   // `own()`, not `docs[slug]`: a doc named "constructor" (a valid slug, only `__proto__` is refused)
   // would otherwise resolve to Object.prototype.constructor instead of reading as missing.
@@ -179,6 +186,12 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     const shared = session && matchesCollaborationSession(source?.label, session) ? collaborationClient(session, `doc:${slug}`) : null;
     sharedRef.current = shared;
     setReady(false);
+    setSaved(false);
+    /** Where this person last was, as announced to the others. */
+    let cursor: Parameters<CollaborationClient['setPresence']>[0] = null;
+    let preview: EditorView | null = null;
+    const place = `doc:${session?.repo ?? source?.label}:${slug}`;
+    let previewTimer: ReturnType<typeof setTimeout> | undefined;
     setStatus(shared?.status ?? null);
     let unregister = () => {};
     const data = workspace.store.getState().data;
@@ -205,6 +218,10 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         unregister = workspace.registerCollaborativeDoc(slug);
         workspace.applyCollaborativeDoc(slug, ytext!.toString());
       }
+      clearTimeout(previewTimer);
+      preview?.destroy();
+      preview = null;
+      setSaved(false);
       const initialText = shared ? ytext!.toString() : (data ? own(data.docs, slug) : undefined) ?? '';
       view = new EditorView({
         parent: host.current!,
@@ -227,6 +244,13 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
             // A read-only link keeps the editor focusable (the state is read-only): a passage can still be selected to comment on it.
             editable.of(EditorView.editable.of(!shared?.fatal)),
             EditorState.readOnly.of(isViewOnly()),
+            // Said before it happens: a Cloud file holds 1 MB, and text past it would never be written.
+            EditorState.transactionFilter.of((tr) => {
+              if (shared?.session.mode !== 'cloud' || !tr.docChanged || tr.annotation(Transaction.addToHistory) === false) return tr;
+              if (tr.newDoc.length <= tr.startState.doc.length || tr.newDoc.length <= MAX_FILE_BYTES / 3 || new TextEncoder().encode(tr.newDoc.toString()).length <= MAX_FILE_BYTES) return tr;
+              showToast(uiText("Este documento chegou ao limite de 1 MB. Divida o conteúdo em outro documento."));
+              return [];
+            }),
             ...(shared ? remoteCursors : []),
             ...commentMarks,
             EditorView.updateListener.of((update) => {
@@ -246,13 +270,24 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
               // Where this person's cursor is, for the others (only after the text itself reached the shared doc).
               if (shared && !applying && (update.docChanged || update.selectionSet) && update.view.hasFocus) {
                 const { anchor, head } = update.state.selection.main;
-                shared.setPresence({ doc: selectionPresence(ytext!, anchor, head) });
+                cursor = { doc: selectionPresence(ytext!, anchor, head) };
+                shared.setPresence(cursor);
               }
             }),
           ],
         }),
       });
       viewRef.current = view;
+      // The same line at the top as before the reload; positions survive what scroll heights (estimates) do not.
+      const created = view;
+      const at = readPlace<{ pos: number; offset: number }>(place);
+      if (at && at.pos <= created.state.doc.length) created.dispatch({ effects: EditorView.scrollIntoView(at.pos, { y: 'start', yMargin: -at.offset }) });
+      created.scrollDOM.addEventListener('scroll', () => {
+        if (!created.scrollDOM.clientHeight) return;
+        const top = created.scrollDOM.scrollTop - created.documentPadding.top;
+        const line = created.lineBlockAtHeight(Math.max(0, top));
+        writePlace(place, { pos: line.from, offset: Math.round(top - line.top) });
+      }, { passive: true });
       setReady(true);
     };
     const onYText = (_event: unknown, transaction: { origin: unknown }) => {
@@ -280,6 +315,9 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       });
     };
     ytext?.observe(refreshCursors);
+    // A doc in a hidden editor tab stays mounted: its cursor leaves with it and comes back with it.
+    const shown = shared ? new IntersectionObserver(([entry]) => shared.setPresence(entry!.isIntersecting ? cursor : null)) : null;
+    shown?.observe(host.current!);
     const stopCursors = shared ? shared.subscribe(refreshCursors) : () => {};
     const stopReady = shared ? shared.subscribe(() => {
       setStatus(shared.status);
@@ -292,20 +330,39 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       const next = state.data ? own(state.data.docs, slug) : undefined;
       const old = previous.data ? own(previous.data.docs, slug) : undefined;
       if (next === undefined || next === old) return;
-      if (shared) { if (next !== ytext?.toString()) updateYText(next); }
+      // A workspace just read from storage (import, reload) is not this tab's edit: the host merges the written file
+      // into the room, and pushing it from here as well would insert the text twice.
+      if (shared) { if (state.source === previous.source && next !== ytext?.toString()) updateYText(next); }
       else if (view && next !== view.state.doc.toString()) {
         applying = true;
-        try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } }); }
+        // Only what differs: the cursor stays where the person is typing, and undo does not take back another writer's text.
+        try { view.dispatch({ changes: textChanges(view.state.doc.toString(), next), annotations: Transaction.addToHistory.of(false) }); }
         finally { applying = false; }
       }
     });
     start();
+    if (shared && !view) {
+      previewTimer = setTimeout(() => {
+        preview = new EditorView({
+          parent: host.current!,
+          state: EditorState.create({
+            doc: (data ? own(data.docs, slug) : undefined) ?? '',
+            extensions: [markdown({ base: markdownLanguage }), markdownHighlight, EditorView.lineWrapping, editorTheme, EditorState.readOnly.of(true), EditorView.editable.of(false),
+              EditorView.contentAttributes.of({ 'aria-label': uiText("Conteúdo do documento") })],
+          }),
+        });
+        setSaved(true);
+      }, 2000);
+    }
     if (viewRef.current) {
       viewRef.current.scrollDOM.tabIndex = 0;
       viewRef.current.scrollDOM.setAttribute('aria-label', uiText('Rolagem do documento'));
     }
     return () => {
+      clearTimeout(previewTimer);
+      preview?.destroy();
       stopCursors();
+      shown?.disconnect();
       ytext?.unobserve(refreshCursors);
       shared?.setPresence(null);
       stopWorkspace();
@@ -322,12 +379,16 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
   }, [slug, source, epoch]);
 
   // Both editors remain mounted. Only the focused pane owns comments, presence and the chat target.
+  // Published before the room arrives too: a connection that never comes has to show and offer a retry.
+  useEffect(() => {
+    if (!active || !sharedRef.current) return;
+    return showCollaborationClient(sharedRef.current);
+  }, [active, slug, source, epoch]);
   useEffect(() => {
     if (!active || !ready || !viewRef.current) { setSelectionAnchor(null); return; }
     const view = viewRef.current;
     docCommentBridge.setView(view, slug);
-    const stop = sharedRef.current ? showCollaborationClient(sharedRef.current) : () => {};
-    return () => { stop(); if (docCommentBridge.view === view) docCommentBridge.setView(null); };
+    return () => { if (docCommentBridge.view === view) docCommentBridge.setView(null); };
   }, [active, ready, slug, epoch]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: live.reconfigure(mdReady ? livePreviewWithReferences(resolveCitations) : []) });
@@ -403,12 +464,13 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         {/* Stays mounted while the visual form is open: its history, selection and collaboration room live in it. */}
         <div className="sk-doc-editor" hidden={mode === 'visual'}>
           <div ref={host} role="group" aria-label={uiText("Editor do documento")} className="sk-doc-editor-host" />
-          {isShared && !ready && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : uiText("Sincronizando documento…")}</div>}
-          {starter && <>{blank && <div className="sk-doc-blank-title">{title}</div>}{!readOnly && starters}</>}
+          {isShared && !ready && !saved && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : uiText("Sincronizando documento…")}</div>}
+          {starter && !saved && <>{blank && <div className="sk-doc-blank-title">{title}</div>}{!readOnly && starters}</>}
         </div>
 
       </div>
-      <div className="sk-doc-footer"><span role={offline ? 'status' : undefined} className={offline ? 'text-danger' : undefined}>{!offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
+      {isShared && collaborationSession()?.mode === 'cloud' && text.length > MAX_FILE_BYTES * 0.9 && <p className="px-4 py-1 text-caption text-danger">{uiText("Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.")}</p>}
+      <div className="sk-doc-footer"><span role={offline || saved ? 'status' : undefined} className={offline || saved ? 'text-danger' : undefined}>{saved ? uiText("Somente leitura") : !offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : unwritten ? uiText("Ainda não gravado no arquivo.") : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
     </div>
   );
 }

@@ -1,14 +1,16 @@
 import { writeBatch } from './repository/transaction';
 import { refreshGeneratedContext } from './contextStorage';
 import * as Y from 'yjs';
-import { COLLAB_EXTERNAL, COLLAB_REPAIR, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
+import { COLLAB_EXTERNAL, COLLAB_REPAIR, arrangeCollaborativeDiagram, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
 import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles } from './collaborationFiles';
 import type { CollaborationItem } from './collaborationFiles';
 import type { CollaborationRoomStore } from './collaborationRoom';
 import { CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
-import { MANIFEST_PATH, diagramPath, parseManifest } from './manifest';
+import { MANIFEST_PATH, diagramPath, layoutPath, parseManifest } from './manifest';
+import { deserializeDiagram, serializeDiagram } from './diagram';
 import type { StorageAdapter } from './storage';
+import { TRASH_DIR, listTrash } from './trash';
 
 export interface PersistedCollaborationRoom {
   updates: Uint8Array[];
@@ -45,6 +47,22 @@ async function deletedItem(adapter: StorageAdapter, item: CollaborationItem, bas
   } catch { return false; }
 }
 
+/**
+ * The room's files. While the only difference from `disk` is the host's own arrangement, they go without it: opening
+ * writes no position. Any edit writes them whole.
+ */
+function projection(doc: Y.Doc, item: CollaborationItem, disk: Record<string, string | null>, onRepair?: (repairs: CollaborativeRepair[]) => void): Record<string, string> {
+  const read = item.kind === 'diagram' ? inspectCollaborativeDiagram(doc) : null;
+  const files = projectedCollaborationFiles(doc, item, onRepair, read);
+  const arranged = doc.getMap<string>('arranged');
+  if (!read || !arranged.size) return files;
+  const { model, layout } = read.snapshot;
+  const nodes = Object.fromEntries(Object.entries(layout.nodes).filter(([id, box]) => arranged.get(id) !== `${box.x},${box.y}`));
+  const bare = projectedCollaborationFiles(doc, item, undefined, { ...read, snapshot: { model, layout: { ...layout, nodes } } });
+  const held = serializeDiagram(deserializeDiagram(disk[diagramPath(item.slug)] ?? null, disk[layoutPath(item.slug)] ?? null).snapshot);
+  return bare[diagramPath(item.slug)] === held.json && bare[layoutPath(item.slug)] === held.layout ? bare : files;
+}
+
 export function collaborationRoomName(scope: string, item: string): string {
   if (!parseCollaborationItem(item)) throw new Error('Sala inválida.');
   return JSON.stringify([scope, item]);
@@ -68,7 +86,8 @@ export function createCollaborationStore(options: {
   onGone?(room: string): void;
   /** Repairs the room's diagram needed (a merged parent cycle, a hostile peer): the first of each kind, once per room. */
   onRepair?(room: string, repairs: CollaborativeRepair[]): void;
-  delayMs?: number;
+  /** Debounce before the files are written; a function picks it per workspace. */
+  delayMs?: number | ((scope: string) => number);
   /** A steady stream of edits still projects at least this often (the debounce alone would wait for a pause). */
   maxWaitMs?: number;
 }): CollaborationRoomStore {
@@ -79,9 +98,16 @@ export function createCollaborationStore(options: {
     projection?: Promise<void>; since?: number; stored: number; live: number;
     /** The item was deleted (see `deletedItem`): nothing is written until its files are back (an undone delete). */
     gone?: boolean;
+    /** The last projection sent to storage: a write that failed after storing it must not read back as an outside one. */
+    attempted?: { files: Record<string, string | null>; base: Uint8Array };
+    /** When the item's files were last seen. */
+    present?: number;
+    /** What the files held before this room last wrote them. */
+    replaced?: Record<string, string | null>;
   };
   const active = new Map<string, Entry>();
   const delay = options.delayMs ?? 1500;
+  const delayOf = (name: string) => typeof delay === 'function' ? delay(parts(name).scope) : delay;
   const maxWait = options.maxWaitMs ?? 5000;
   const reported = new Map<string, Set<string>>();
   /** `validate`'s read of its doc, for the `repair` the room runs right after on the same doc; any change drops it. */
@@ -150,6 +176,37 @@ export function createCollaborationStore(options: {
     const { update, repairs } = repairCollaborativeDiagram(entry.doc, COLLAB_EXTERNAL);
     if (repairs.length) report(name)(repairs);
     if (update) await persist(name, update);
+    const arranged = await arrangeCollaborativeDiagram(entry.doc, COLLAB_EXTERNAL);
+    if (arranged) await persist(name, arranged);
+  };
+
+  /**
+   * An agent deleted the item without sealing this room (the stdio MCP is another process): what the room has and the
+   * files never got goes into the trash copy, so restoring brings it back.
+   */
+  const rescue = async (name: string, entry: Entry, item: CollaborationItem, adapter: StorageAdapter) => {
+    if (adapter.trash === false) return;
+    const found = (await listTrash(adapter)).find((each) => each.kind === item.kind && each.slug === item.slug);
+    if (!found) return;
+    const root = `${TRASH_DIR}/${found.id}/`;
+    const copy = Object.fromEntries(await Promise.all(Object.keys(entry.baseline).map(async (path) => [path, await adapter.read(root + path)] as const)));
+    if (!Object.values(copy).some((text) => text !== null)) return;
+    if (JSON.stringify(copy) !== JSON.stringify(entry.baseline)) {
+      // An older copy under the same slug is another item's: never written over.
+      if (!(Date.parse(found.deletedAt) >= (entry.present ?? Infinity) - 60_000)) return;
+      // Only what the agent changed, and the room had not read, is merged. A copy of what the room holds (the live text
+      // of a full workspace) would come in twice; one of what it has since written over (the delete raced a
+      // projection in another process) would undo what was typed.
+      const held = projectedCollaborationFiles(entry.doc, item);
+      const theirs = Object.fromEntries(Object.entries(copy).map(([path, text]) =>
+        [path, text === null || text === held[path] || text === entry.replaced?.[path] ? entry.baseline[path]! : text]));
+      if (JSON.stringify(theirs) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, theirs);
+    }
+    const files = projectedCollaborationFiles(entry.doc, item, report(name));
+    for (const [path, text] of Object.entries(files)) if (text !== null && text !== copy[path]) await adapter.write(root + path, text);
+    entry.baseline = files;
+    entry.base = Y.encodeStateAsUpdate(entry.doc);
+    await options.persistence.baseline(name, files);
   };
 
   const project = async (name: string): Promise<void> => {
@@ -159,24 +216,37 @@ export function createCollaborationStore(options: {
     const work = async () => {
       const { scope, item } = parts(name);
       const adapter = await options.adapter(scope);
+      const seen = Date.now();
       const disk = await readCollaborationFiles(adapter, item);
       if (await deletedItem(adapter, item, entry.baseline, disk)) {
+        await rescue(name, entry, item, adapter);
         if (!entry.gone) options.onGone?.(name);
         entry.gone = true;
         return;
       }
       entry.gone = false;
+      entry.present = seen;
+      // Merging our own write into a doc that already holds it would type everything again.
+      const sent = entry.attempted;
+      if (sent && JSON.stringify(disk) === JSON.stringify(sent.files)) { entry.baseline = sent.files; entry.base = sent.base; }
       if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
       const vector = Y.encodeStateVector(entry.doc);
-      const files = projectedCollaborationFiles(entry.doc, item, report(name));
+      const files = projection(entry.doc, item, disk, report(name));
       const base = Y.encodeStateAsUpdate(entry.doc);
       const mutations=Object.entries(files).filter(([path,text])=>disk[path]!==text).map(([path,text])=>({path,text,expected:disk[path]??null}));
+      entry.attempted = { files, base };
+      // What is stored is the baseline from then on: recorded before anything else that may fail or kill the host.
+      const stored = async () => {
+        if (mutations.length) entry.replaced = disk;
+        entry.baseline = files;
+        entry.base = base;
+        await options.persistence.baseline(name, files);
+      };
       await writeBatch(adapter,mutations);
+      // A flushing adapter (GitHub) only stages until `flush`, which commits the context along with the files.
+      if (!adapter.flush) await stored();
       await refreshGeneratedContext(adapter);
-      await adapter.flush?.();
-      entry.baseline = files;
-      entry.base = base;
-      await options.persistence.baseline(name, files);
+      if (adapter.flush) { await adapter.flush(); await stored(); }
       options.onProjected?.(name,mutations.map(change=>change.path));
       const now = Y.encodeStateVector(entry.doc);
       if (now.length !== vector.length || now.some((byte, index) => byte !== vector[index])) schedule(name, 0);
@@ -185,7 +255,7 @@ export function createCollaborationStore(options: {
     return entry.projection;
   };
 
-  const schedule = (name: string, ms = delay) => {
+  const schedule = (name: string, ms = delayOf(name)) => {
     const entry = active.get(name);
     if (!entry) return;
     clearTimeout(entry.timer);
@@ -237,17 +307,22 @@ export function createCollaborationStore(options: {
         baseline = disk;
         await options.persistence.baseline(name, baseline);
       }
+      if (item.kind === 'diagram') {
+        const arranged = await arrangeCollaborativeDiagram(doc);
+        if (arranged && saved) await options.persistence.append(name, arranged);
+      }
       const state = Y.encodeStateAsUpdate(doc);
       const stored = (saved?.updates ?? []).reduce((sum, update) => sum + update.length, 0);
-      const entry: Entry = { doc, baseline, stored, live: state.length };
+      const entry: Entry = { doc, baseline, stored, live: state.length, present: Date.now() };
       active.set(name, entry);
       if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
       if (broken !== null) return doc;
-      if (JSON.stringify(projectedCollaborationFiles(doc, item, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
+      if (JSON.stringify(projection(doc, item, disk, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
       else entry.base = Y.encodeStateAsUpdate(doc);
       return doc;
     },
     append: persist,
+    files: (name, doc) => projectedCollaborationFiles(doc, parts(name).item),
     gone: (name) => active.get(name)?.gone === true,
     validate(name, doc) {
       const { item } = parts(name);
@@ -278,6 +353,27 @@ export function createCollaborationStore(options: {
       if (!doc && entry?.since !== undefined) return;
       if (entry) entry.since ??= Date.now();
       schedule(name);
+    },
+    /** Writes now what the debounce still holds for `scope`, so that a page opened right after reads the latest files. */
+    async flushScope(scope) {
+      await Promise.all([...active].filter(([name]) => parts(name).scope === scope).map(async ([name, entry]) => {
+        if (entry.since === undefined && !entry.projection) return;
+        await entry.projection?.catch(() => {});
+        clearTimeout(entry.timer);
+        entry.since = undefined;
+        await project(name).catch((error: unknown) => {
+          options.onError?.(name, error);
+          schedule(name, 10_000);
+        });
+      }));
+    },
+    async flush(name) {
+      const entry = active.get(name);
+      if (!entry) return;
+      await entry.projection?.catch(() => {});
+      clearTimeout(entry.timer);
+      entry.since = undefined;
+      await project(name);
     },
     async release(name) {
       const entry = active.get(name);

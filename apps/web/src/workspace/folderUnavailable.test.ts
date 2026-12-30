@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import english from '../i18n/en.json';
-import { folderUnavailable } from './folderUnavailable';
+import { folderError, folderUnavailable } from './folderUnavailable';
 
 const none = { preview: false, guest: false, hosted: false };
 
@@ -34,4 +34,14 @@ describe('folderUnavailable: the folder message matches where the app runs', () 
       expect(Object.hasOwn(catalog, folderUnavailable(access).message), folderUnavailable(access).message).toBe(true);
     }
   });
+});
+
+describe('folderError: what happened and what to do', () => {
+  it.each([
+    [new DOMException('x', 'NotAllowedError'), 'libere a edição'],
+    [new DOMException('x', 'NotReadableError'), 'permissões dela no sistema'],
+    [new DOMException('x', 'NotFoundError'), 'movida ou apagada'],
+    [new TypeError('Failed to fetch'), 'Sem conexão'],
+    [new Error('outro motivo'), 'outro motivo'],
+  ])('%s', (error, says) => expect(folderError(error)).toContain(says));
 });

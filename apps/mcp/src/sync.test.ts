@@ -22,14 +22,12 @@ async function open(arch: Record<string, string> = {}): Promise<{ ws: McpWorkspa
 }
 
 describe('get_sync_status', () => {
-  it('reports hosted source inspection as unavailable instead of claiming synchronized code', async () => {
+  it('does not offer the source tools to a session that cannot reach the code', async () => {
     const { ws } = await open(); ws.root = 'https://github.com/org/repo';
     const { client, close } = await connectClient(ws);
-    for (const name of ['get_sync_status', 'get_implementation_plan']) {
-      const result = await client.callTool({ name, arguments: {} });
-      expect(isErrorOf(result)).toBe(true);
-      expect(textOf(result)).toContain('local checkout');
-    }
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const name of ['get_sync_status', 'get_implementation_plan', 'request_repository_sync', 'get_repository_analysis_plan', 'list_repository_files', 'read_repository_file']) expect(names).not.toContain(name);
+    expect(names).toContain('organize_workspace');
     await close();
   });
 

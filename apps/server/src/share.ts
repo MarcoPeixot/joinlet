@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import type { SealedRoom } from '@strukt/workspace/collaboration';
 import { noAudit } from './audit';
 import type { AuditEntry, AuditLog, AuditReason } from './audit';
 import type { InviteView } from './invites';
@@ -21,6 +22,7 @@ export interface ShareHost {
   setPublicOrigin(origin: string | null): void;
   people(): Promise<SharePerson[]>;
   setOwnerInvite?(id: string): void;
+  seal?(item: string): Promise<SealedRoom>;
   stop(): Promise<void>;
 }
 
@@ -114,6 +116,8 @@ export function createShare({ start, audit: auditFor = () => noAudit, tunnel: op
 
   return {
     status,
+    /** Before an item of the shared folder is deleted: nobody else's typing is lost. `undefined` when not shared. */
+    seal: async (root: string, item: string) => current?.root === root ? current.host.seal?.(item) : undefined,
     /** Only the loopback owner's guarded routes may use this credential. Never sent in guest links. */
     ownerTarget(path: string) {
       const share = running();

@@ -37,7 +37,7 @@ export function Checklist(){
   const identity=activeId??navigationIdentity(adapter)??source.label;
   journey.open(identity);setReview(false);
   let active=true;
-  const poll=async()=>{const captured=journey.token();const unavailable=()=>{if(active&&workspace.store.getState().source===source)journey.unavailable(captured);};try{const response=await fetch('/api/repositories',{headers:requestAuthHeaders()});if(!response.ok){unavailable();return;}const body=await response.json();if(!active||workspace.store.getState().source!==source||!journey.matches(captured))return;
+  const poll=async()=>{const captured=journey.token();const unavailable=()=>{if(active&&workspace.store.getState().source===source)journey.unavailable(captured);};try{const response=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(!response.ok){unavailable();return;}const body=await response.json();if(!active||workspace.store.getState().source!==source||!journey.matches(captured))return;
    const connection=(body.connections as (JourneyConnection&{root?:string})[]).find(c=>cloud||source.label===c.root+'/.arch');if(connection)journey.connection(connection,captured);else unavailable();
   }catch{unavailable();}};
   void poll();const timer=setInterval(()=>void poll(),4000);
@@ -73,7 +73,7 @@ export function Checklist(){
    if(entry){await workspace.openDiagram(entry.slug);diagramStore.getState().select({nodes:[entry.id],edges:[]});uiStore.setState({inspectorTab:'overview',rightPanel:null});}else showToast(uiText('Use uma conexão de repositório para consultar evidências do código.'));return;
   }
   if(step==='review'){setReview(true);return;}
-  if(step==='save'){const captured=journey.token();journey.saved(false);await workspace.flush();const response=await fetch('/api/repositories',{headers:requestAuthHeaders()});if(response.ok){const body=await response.json();if(workspace.store.getState().source===source&&journey.matches(captured)){const c=body.connections.find((c:JourneyConnection&{root?:string})=>cloud||source.label===c.root+'/.arch');if(c)journey.connection(c,captured);}}const room=collaborationViewState();journey.saved(!workspace.hasUnsaved()&&!hasPendingCodeEdits()&&!room.client?.pending&&(room.status===null||room.status==='connected'));if(!journey.store.getState().done.save)showToast(uiText('Aguardando confirmação da gravação.'));}
+  if(step==='save'){const captured=journey.token();journey.saved(false);await workspace.flush();const response=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(response.ok){const body=await response.json();if(workspace.store.getState().source===source&&journey.matches(captured)){const c=body.connections.find((c:JourneyConnection&{root?:string})=>cloud||source.label===c.root+'/.arch');if(c)journey.connection(c,captured);}}const room=collaborationViewState();journey.saved(!workspace.hasUnsaved()&&!hasPendingCodeEdits()&&!room.client?.pending&&(room.status===null||room.status==='connected'));if(!journey.store.getState().done.save)showToast(uiText('Aguardando confirmação da gravação.'));}
  };
  return <m.section aria-label={uiText('Primeiros passos')} className="mx-2 mb-2 shrink-0 rounded-[12px] bg-panel-2 px-2 py-1.5" initial={{opacity:0}} animate={{opacity:1}} transition={FADE}>
   <div className="flex items-center gap-1 pl-1.5"><span className="flex-1 whitespace-nowrap text-caption font-medium text-muted">{uiText('Começando ·')} {done.length}/{applicable.length}</span>

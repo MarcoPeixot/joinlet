@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import {
+import { BetaLimitError, TRASH_DAYS, isTrashPath,
   assertBetaManifest,
   checkCommentWrite,
   pinCommentIdentity,
@@ -10,7 +10,7 @@ import {
   workspaceFiles,
   type StorageAdapter,
 } from "@strukt/workspace";
-import { guestWriteRule } from "../../server/src/collaborationHttp";
+import { guestWriteRule, isArchPath } from "../../server/src/collaborationHttp";
 import { privateValues } from "./secrets";
 import type { RemoteAuth } from "./auth";
 import { contextFiles } from '@strukt/workspace/context';
@@ -45,9 +45,7 @@ const validPath = (path: string) =>
   !path.startsWith("/") &&
   !path.includes("\\") &&
   !/[\x00-\x1f]/.test(path) &&
-  (["repository.json", "repository-state.json", "sources.json", "sync.json"].includes(path) || !!guestWriteRule(path) ||
-    /^diagrams\/[a-z0-9][a-z0-9-]*\.strukt(?:\.bak)?$/.test(path) ||
-    /^context\/[A-Za-z0-9_./-]+\.(md|txt|json)$/.test(path));
+  isArchPath(path);
 const MAX_BYTES = 25 * 1024 * 1024;
 
 /** A guest as a member. A comment's owner holds 60 characters at most (`comments.ts`), so the hash is cut. */
@@ -65,6 +63,7 @@ export function createHostedStore(
     CREATE TABLE IF NOT EXISTS hosted_guests(id TEXT PRIMARY KEY, invite TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS hosted_settings(user INTEGER PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS hosted_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hosted_imports(owner INTEGER NOT NULL, draft TEXT NOT NULL, workspace TEXT NOT NULL, PRIMARY KEY(owner,draft));
     CREATE INDEX IF NOT EXISTS hosted_invites_workspace ON hosted_invites(workspace);`);
   // SQLite cannot drop a UNIQUE column constraint in place. Preserve IDs and revisions atomically.
   db.transaction(() => {
@@ -78,7 +77,13 @@ export function createHostedStore(
     const columns=db.query('PRAGMA table_info(hosted_workspaces)').all() as {name:string}[];
     if(!columns.some(c=>c.name==='opened'))db.exec('ALTER TABLE hosted_workspaces ADD COLUMN opened INTEGER NOT NULL DEFAULT 0');
     db.exec('CREATE INDEX IF NOT EXISTS hosted_workspaces_owner ON hosted_workspaces(owner)');
+    // A trigger, so that a previous version of the server deleting an account leaves no import record behind.
+    db.exec('CREATE TRIGGER IF NOT EXISTS hosted_imports_gone AFTER DELETE ON hosted_workspaces BEGIN DELETE FROM hosted_imports WHERE workspace=OLD.id; END');
   }).immediate();
+  // What agents deleted, apart from the files: a server from before it never lists it, and the trigger (not a foreign
+  // key, which nothing turns on) takes it with the workspace whoever deletes that, that older server included.
+  db.exec(`CREATE TABLE IF NOT EXISTS hosted_trash(workspace TEXT NOT NULL, path TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(workspace,path));
+    CREATE TRIGGER IF NOT EXISTS hosted_trash_gone AFTER DELETE ON hosted_workspaces BEGIN DELETE FROM hosted_trash WHERE workspace=OLD.id; END;`);
   const crypto = privateValues(encryptionKey);
   const audit = (
     workspace: string,
@@ -100,6 +105,25 @@ export function createHostedStore(
     if (!row) throw new HostedError(404, "Workspace not found.");
     return row.owner;
   };
+  const size = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  /** Says the limit, how much is used and what takes the room, so whoever reads it can act. */
+  const full = (workspace: string, used: number) => {
+    const largest = db.query("SELECT path, length(CAST(text AS BLOB)) AS bytes FROM hosted_files WHERE workspace=? ORDER BY bytes DESC LIMIT 5").all(workspace) as { path: string; bytes: number }[];
+    return `Workspace storage limit reached: ${size(used)} of ${size(MAX_BYTES)} in use. Largest: ${largest.map((file) => `${file.path} (${size(file.bytes)})`).join(", ")}. Export or remove unused files.`;
+  };
+  const tableOf = (path: string) => isTrashPath(path) ? "hosted_trash" : "hosted_files";
+  const used = (workspace: string, table = "hosted_files") => (db.query(`SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM ${table} WHERE workspace=?`).get(workspace) as { bytes: number }).bytes;
+  /** The trash has its own quota; only a new deletion makes its oldest entries leave before their time. */
+  const trimTrash = (workspace: string, grows: number, keep: string) => {
+    if (used(workspace, "hosted_trash") + grows <= MAX_BYTES) return;
+    const oldest = db.query("SELECT path FROM hosted_trash WHERE workspace=? AND path LIKE '.joinlet-trash/%/item.json' ORDER BY json_extract(CASE WHEN json_valid(text) THEN text ELSE '{}' END, '$.deletedAt')").all(workspace) as { path: string }[];
+    for (const { path } of oldest) {
+      const folder = path.slice(0, -"item.json".length);
+      if (folder === keep) continue;
+      db.query("DELETE FROM hosted_trash WHERE workspace=? AND path LIKE ?").run(workspace, `${folder}%`);
+      if (used(workspace, "hosted_trash") + grows <= MAX_BYTES) return;
+    }
+  };
   const adapter = (workspace: string): StorageAdapter => {
     const ownerId = owner(workspace);
     const read = (path: string) => {
@@ -108,7 +132,7 @@ export function createHostedStore(
       return (
         (
           db
-            .query("SELECT text FROM hosted_files WHERE workspace=? AND path=?")
+            .query(`SELECT text FROM ${tableOf(path)} WHERE workspace=? AND path=?`)
             .get(workspace, path) as { text: string } | null
         )?.text ?? null
       );
@@ -125,6 +149,7 @@ export function createHostedStore(
             )
             .all(workspace) as { path: string }[]
         ).map((row) => row.path),
+      trashFiles: async () => (db.query("SELECT path FROM hosted_trash WHERE workspace=? ORDER BY path").all(workspace) as { path: string }[]).map((row) => row.path),
       write: async (path, text) => {
         if (!validPath(path) || Buffer.byteLength(text) > 1_000_000)
           throw new HostedError(413, "Workspace file is invalid or too large.");
@@ -132,24 +157,17 @@ export function createHostedStore(
           const before = read(path);
           if (path === MANIFEST_PATH)
             assertBetaManifest(before, text, auth.beta.accountPlan(ownerId));
-          const bytes = (
-            db
-              .query(
-                "SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=?",
-              )
-              .get(workspace) as { bytes: number }
-          ).bytes;
-          if (
-            auth.beta.accountPlan(ownerId).id !== "administrator" &&
-            bytes - Buffer.byteLength(before ?? "") + Buffer.byteLength(text) >
-              MAX_BYTES
-          )
-            throw new HostedError(
-              413,
-              "Workspace storage limit reached (25 MB). Export or remove unused files.",
-            );
+          const grows = Buffer.byteLength(text) - Buffer.byteLength(before ?? "");
+          if (auth.beta.accountPlan(ownerId).id !== "administrator") {
+            // Never refused: it comes right before the original leaves, and deleting has to work in a full workspace.
+            if (isTrashPath(path)) trimTrash(workspace, grows, `${path.split("/").slice(0, 2).join("/")}/`);
+            else {
+              const bytes = used(workspace);
+              if (grows > 0 && bytes + grows > MAX_BYTES) throw new HostedError(413, full(workspace, bytes), 'workspace_full');
+            }
+          }
           db.query(
-            "INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)",
+            `INSERT OR REPLACE INTO ${tableOf(path)}(workspace,path,text) VALUES (?,?,?)`,
           ).run(workspace, path, text);
           db.query(
             "UPDATE hosted_workspaces SET revision=revision+1 WHERE id=?",
@@ -158,7 +176,8 @@ export function createHostedStore(
       },
       batch: async changes => {
         db.transaction(() => {
-          let bytes = (db.query("SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=?").get(workspace) as {bytes:number}).bytes;
+          const before0 = used(workspace);
+          let bytes = before0;
           for(const change of changes) {
             if(!validPath(change.path) || (change.text !== null && Buffer.byteLength(change.text)>1_000_000) || (change.text===null && change.path===MANIFEST_PATH)) throw new HostedError(400,'Invalid workspace batch.');
             const before=read(change.path);
@@ -166,10 +185,10 @@ export function createHostedStore(
             if(change.path===MANIFEST_PATH && change.text!==null) assertBetaManifest(before,change.text,auth.beta.accountPlan(ownerId));
             bytes += Buffer.byteLength(change.text??'')-Buffer.byteLength(before??'');
           }
-          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES) throw new HostedError(413,'Workspace storage limit reached.');
+          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>before0 && bytes>MAX_BYTES) throw new HostedError(413,full(workspace,before0),'workspace_full');
           for(const change of changes) {
-            if(change.text===null) db.query('DELETE FROM hosted_files WHERE workspace=? AND path=?').run(workspace,change.path);
-            else db.query('INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(workspace,change.path,change.text);
+            if(change.text===null) db.query(`DELETE FROM ${tableOf(change.path)} WHERE workspace=? AND path=?`).run(workspace,change.path);
+            else db.query(`INSERT OR REPLACE INTO ${tableOf(change.path)}(workspace,path,text) VALUES (?,?,?)`).run(workspace,change.path,change.text);
           }
           if(changes.length) db.query('UPDATE hosted_workspaces SET revision=revision+1 WHERE id=?').run(workspace);
         }).immediate();
@@ -178,7 +197,7 @@ export function createHostedStore(
         if (!validPath(path) || path === MANIFEST_PATH)
           throw new HostedError(400, "Invalid workspace path.");
         db.transaction(() => {
-          db.query("DELETE FROM hosted_files WHERE workspace=? AND path=?").run(
+          db.query(`DELETE FROM ${tableOf(path)} WHERE workspace=? AND path=?`).run(
             workspace,
             path,
           );
@@ -200,12 +219,51 @@ export function createHostedStore(
     audit(id,'workspace.created');
     return id;
   }).immediate;
-  const workspaceFor = db.transaction((userId: number) => {
+  const workspaceFor = db.transaction((userId: number, locale?: string) => {
     const row = db
       .query("SELECT id FROM hosted_workspaces WHERE owner=? ORDER BY created,rowid LIMIT 1")
       .get(userId) as { id: string } | null;
     if (row) return row.id;
-    return createWorkspace(userId,'My workspace');
+    return createWorkspace(userId, /^pt\b/i.test(locale ?? '') ? 'Meu workspace' : 'My workspace');
+  }).immediate;
+  /** A browser draft becomes one new workspace, all or nothing; sending the same draft again answers with it. */
+  const importWorkspace = db.transaction((userId: number, draft: unknown, files: unknown, locale?: string) => {
+    if (typeof draft !== 'string' || !/^[0-9a-f]{64}$/.test(draft) || !files || typeof files !== 'object' || Array.isArray(files))
+      throw new HostedError(400, 'Invalid workspace import.');
+    const made = db.query('SELECT workspace FROM hosted_imports WHERE owner=? AND draft=?').get(userId, draft) as { workspace: string } | null;
+    if (made) return made.workspace;
+    const entries = Object.entries(files as Record<string, unknown>);
+    let bytes = 0;
+    for (const [path, text] of entries) {
+      if (!validPath(path) || typeof text !== 'string') throw new HostedError(400, 'Invalid workspace import.');
+      const size = Buffer.byteLength(text);
+      if (size > 1_000_000) throw new HostedError(413, 'Workspace file is invalid or too large.');
+      bytes += size;
+    }
+    if (auth.beta.accountPlan(userId).id !== 'administrator' && bytes > MAX_BYTES) throw new HostedError(413, 'Workspace storage limit reached.');
+    const manifest = (files as Record<string, string>)[MANIFEST_PATH];
+    let parsed: { name?: unknown };
+    try {
+      assertBetaManifest(null, manifest!, auth.beta.accountPlan(userId));
+      parsed = JSON.parse(manifest!);
+    } catch (error) {
+      if (error instanceof BetaLimitError) throw error;
+      throw new HostedError(400, 'Invalid workspace import.');
+    }
+    if (typeof parsed.name !== 'string') throw new HostedError(400, 'Invalid workspace import.');
+    // Never two with the same name: the account's own stays as it was, the copy says where it came from.
+    const taken = new Set((db.query("SELECT f.text FROM hosted_workspaces w JOIN hosted_files f ON f.workspace=w.id AND f.path=? WHERE w.owner=?").all(MANIFEST_PATH, userId) as { text: string }[])
+      .map((row) => { try { return String(JSON.parse(row.text).name); } catch { return ''; } }));
+    const origin = /^pt\b/i.test(locale ?? '') ? 'deste navegador' : 'from this browser';
+    let name = parsed.name;
+    for (let copy = 1; taken.has(name); copy++) name = `${parsed.name.slice(0, 90)} (${origin}${copy > 1 ? ` ${copy}` : ''})`;
+    const id = createWorkspace(userId, name);
+    db.query('DELETE FROM hosted_files WHERE workspace=?').run(id);
+    for (const [path, text] of entries)
+      db.query('INSERT INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(id, path,
+        path === MANIFEST_PATH && name !== parsed.name ? JSON.stringify({ ...parsed, name }, null, 2) + '\n' : text as string);
+    db.query('INSERT INTO hosted_imports(owner,draft,workspace) VALUES (?,?,?)').run(userId, draft, id);
+    return id;
   }).immediate;
   const inviteRow = (id: string) =>
     db.query("SELECT * FROM hosted_invites WHERE id=?").get(id) as {
@@ -230,8 +288,9 @@ export function createHostedStore(
     adapter,
     workspaceFor,
     createWorkspace,
-    listWorkspaces(userId: number, create = true) {
-      if (create) workspaceFor(userId);
+    importWorkspace,
+    listWorkspaces(userId: number, create = true, locale?: string) {
+      if (create) workspaceFor(userId, locale);
       const rows=db.query("SELECT w.id,w.created,w.opened,f.text FROM hosted_workspaces w LEFT JOIN hosted_files f ON f.workspace=w.id AND f.path='strukt.json' WHERE w.owner=? ORDER BY w.opened DESC,w.created DESC,w.id").all(userId) as {id:string;created:number;opened:number;text:string|null}[];
       return rows.map(row=>{
         let manifest:{name?:string;logo?:string}={};try{manifest=JSON.parse(row.text??'{}');}catch{}
@@ -263,9 +322,11 @@ export function createHostedStore(
       userId: number;
       csrf: string;
       login?: string;
-    }, requestedWorkspace?: string): HostedAccess {
-      const workspace = requestedWorkspace ?? workspaceFor(user.userId);
-      if(owner(workspace)!==user.userId)throw new HostedError(403,'This account cannot access that workspace.');
+    }, requestedWorkspace?: string, locale?: string): HostedAccess {
+      const workspace = requestedWorkspace ?? workspaceFor(user.userId, locale);
+      // A workspace that does not exist answers like somebody else's: an id says nothing by itself.
+      const held = db.query("SELECT owner FROM hosted_workspaces WHERE id=?").get(workspace) as { owner: number } | null;
+      if(held?.owner!==user.userId)throw new HostedError(403,'This account cannot access that workspace.');
       return {
         workspace,
         ownerId: user.userId,
@@ -387,7 +448,8 @@ export function createHostedStore(
         typeof id === "string" ? { inviteId: id } : {},
       );
     },
-    join(value: string, current?: string) {
+    /** With `hold`, '' instead of swapping the identity `current` holds: the app first shows what is unsent under it. */
+    join(value: string, current?: string, hold = false): string {
       const invite = inviteRow(hash(value));
       if (!active(invite))
         throw new HostedError(
@@ -401,6 +463,7 @@ export function createHostedStore(
           .get(hash(current)) as { invite: string; expires: number } | null;
         if (held && held.invite === invite!.id && held.expires > now())
           return current;
+        if (hold) return '';
       }
       const cookie = token(),
         id = hash(cookie),
@@ -417,6 +480,7 @@ export function createHostedStore(
       });
       return cookie;
     },
+    guestMember: (cookie: string) => guestMember(hash(cookie)),
     guest(cookie: string): HostedAccess | null {
       const id = hash(cookie),
         row = db
@@ -435,6 +499,12 @@ export function createHostedStore(
         role: invite!.role,
         valid: () => !!api.guest(cookie),
       };
+    },
+    /** What is in a trash longer than `TRASH_DAYS` goes on its own. */
+    expireTrash() {
+      const old = db.query("SELECT workspace, path FROM hosted_trash WHERE path LIKE '.joinlet-trash/%/item.json' AND json_extract(CASE WHEN json_valid(text) THEN text ELSE '{}' END, '$.deletedAt') < ?")
+        .all(new Date(now() - TRASH_DAYS * 86_400_000).toISOString()) as { workspace: string; path: string }[];
+      for (const { workspace, path } of old) db.query("DELETE FROM hosted_trash WHERE workspace=? AND path LIKE ?").run(workspace, `${path.slice(0, -"item.json".length)}%`);
     },
     leave(cookie: string) {
       const guest = api.guest(cookie);
@@ -455,7 +525,7 @@ export function createHostedStore(
         );
       const storage = adapter(access.workspace),
         rule = guestWriteRule(path);
-      if (!rule)
+      if (!rule || (!access.owner && isTrashPath(path)))
         throw new HostedError(
           403,
           "This file cannot be changed through sharing.",
@@ -480,15 +550,7 @@ export function createHostedStore(
       if (expected !== undefined && current !== expected)
         throw new HostedError(409, "This file changed. Reload before saving.");
       if (text === null) {
-        if (
-          (
-            db
-              .query(
-                "SELECT text FROM hosted_files WHERE workspace=? AND path=?",
-              )
-              .get(access.workspace, path) as { text: string } | null
-          )?.text !== (current ?? undefined)
-        )
+        if ((await storage.read(path) ?? undefined) !== (current ?? undefined))
           throw new HostedError(
             409,
             "This file changed. Reload before saving.",
@@ -521,14 +583,7 @@ export function createHostedStore(
             "This invitation has expired or was revoked.",
             "invite_ended",
           );
-        const latest =
-          (
-            db
-              .query(
-                "SELECT text FROM hosted_files WHERE workspace=? AND path=?",
-              )
-              .get(access.workspace, path) as { text: string } | null
-          )?.text ?? null;
+        const latest = await storage.read(path);
         if (latest !== current)
           throw new HostedError(
             409,

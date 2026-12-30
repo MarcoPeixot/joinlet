@@ -2,7 +2,7 @@ import { uiText } from '../i18n';
 import { selectPresentationComponent } from '../present/presentStore';
 import { center, computeRects, connectorStyle, descendantsOf, innermostGroupAt, isAncestor, own, translateSubtree } from '@strukt/core';
 import type { DiagramModel, DiagramOp, ID, NodeBox, Rect, SnapGuide } from '@strukt/core';
-import { Background, BackgroundVariant, ConnectionMode, Panel, ReactFlow, useReactFlow } from '@xyflow/react';
+import { Background, BackgroundVariant, ConnectionMode, Panel, ReactFlow, useReactFlow, useStoreApi } from '@xyflow/react';
 import type { Connection, EdgeChange, NodeChange, NodeTypes, OnConnectEnd, OnNodeDrag, Viewport } from '@xyflow/react';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -159,6 +159,7 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
   // An AI draft and a version compare are the same read-only diff preview (only one can be open at a time).
   const draft = aiDraft ?? comparing ?? branchPreview;
   const flow = useReactFlow();
+  const flowState = useStoreApi();
   const mobile = useIsMobile();
   const fitInset = useUi((s) => s.fitInsetBottom);
   // How wide the pane is next to the docked chrome: a narrow one keeps the fitted diagram clear of the tool palette.
@@ -175,6 +176,28 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
     const frame = requestAnimationFrame(() => void flow.fitView({ ...fitRef.current, ...(targets ? { nodes: targets.map(id => ({ id })) } : {}), duration: 200 }));
     return () => cancelAnimationFrame(frame);
   }, [fitRequest, flow, inactive]);
+  // A node made out of sight (no free spot left in view) brings the camera to it.
+  const editingId = useUi((s) => s.editingId);
+  useEffect(() => {
+    if (inactive || !editingId) return;
+    let frame = requestAnimationFrame(() => {
+      // One more frame: React Flow has measured the new node by then.
+      frame = requestAnimationFrame(() => {
+        const node = flow.getInternalNode(editingId), pane = flowState.getState().domNode?.getBoundingClientRect();
+        if (!node || !pane) return;
+        const { x, y } = node.internals.positionAbsolute, w = node.measured.width ?? 160, h = node.measured.height ?? 64;
+        const from = flow.flowToScreenPosition({ x, y }), to = flow.flowToScreenPosition({ x: x + w, y: y + h });
+        // The top margin clears the floating bar.
+        if (from.x >= pane.left && from.y >= pane.top + 56 && to.x <= pane.right && to.y <= pane.bottom) {
+          // Stops a move still running (towards the previous new node) from carrying this one away.
+          void flow.setViewport(flow.getViewport());
+          return;
+        }
+        void flow.setCenter(x + w / 2, y + h / 2, { zoom: flow.getZoom(), duration: 200 });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editingId, flow, flowState, inactive]);
   // Rotating a phone (or crossing the breakpoint) re-fits once the resizing settles.
   useEffect(() => {
     if (!mobile) return;

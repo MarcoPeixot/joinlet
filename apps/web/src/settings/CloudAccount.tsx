@@ -26,15 +26,7 @@ export function CloudAccount() {
     setError(null);
     try {
       await workspace.flush();
-      const response = await fetch("/api/remote/disconnect", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-strukt-csrf": session.csrf,
-        },
-        body: "{}",
-      });
-      if (!response.ok) throw Error(uiText("Não foi possível desconectar."));
+      await signOut(session.csrf);
       location.assign(appUrl());
     } catch (error) {
       setError(String((error as Error).message));

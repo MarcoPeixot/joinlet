@@ -1,9 +1,10 @@
 import { identifyNavigation } from './navigation';
+import { authorOf, keepText } from './unsent';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
-import { systemMessage, uiText } from '../i18n';
-import { MANIFEST_PATH, StorageConflict, StorageRefused } from '@strukt/workspace';
+import { systemMessage, uiText, getLocale } from '../i18n';
+import { BOARD_PATH, MANIFEST_PATH, StorageConflict, StorageRefused, isTrashPath } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
-import { ACCESS_ENDED, accessEnded } from './accessEnded';
+import { ACCESS_ENDED, accessEnded, checkSession } from './accessEnded';
 import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
 
@@ -21,7 +22,7 @@ export interface RemoteSession {
   /** The plan as `/api/remote/plan` would answer it. */
   beta?: { plan?: unknown; accountPlan?: unknown };
 }
-export type RemoteConnection = { kind: 'ready'; session: RemoteSession } | { kind: 'login'; mcpUrl: string } | { kind: 'ended'; message: string } | null;
+export type RemoteConnection = { kind: 'ready'; session: RemoteSession } | { kind: 'login'; mcpUrl: string } | { kind: 'ended'; message: string } | { kind: 'denied' } | null;
 
 /** Cloud storage has a display label rather than the workspace's private scope ID. */
 export function matchesRemoteSource(session: RemoteSession, label?: string): boolean {
@@ -32,7 +33,8 @@ export async function remoteSession(): Promise<RemoteConnection> {
   setRequestCsrf(undefined);
   setRequestWorkspace(undefined);
   const requested=typeof location==='undefined'?null:new URLSearchParams(location.search).get('workspace');
-  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):'')).catch(() => null);
+  // A new account's first workspace is named in this language.
+  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):''), { headers: { 'x-joinlet-locale': getLocale() } }).catch(() => null);
   if (!response) return null;
   if (response.status === 401) {
     const body = await response.json().catch(() => ({})) as { mcpUrl?: string; code?: string; error?: string };
@@ -40,6 +42,8 @@ export async function remoteSession(): Promise<RemoteConnection> {
     return typeof body.mcpUrl === 'string' ? { kind: 'login', mcpUrl: body.mcpUrl } : null;
   }
   if (response.status === 403) {
+    // A link to a workspace this account is not in: the boot screen offers another account or the way back.
+    if (requested) return { kind: 'denied' };
     const body = await response.json();
     throw new Error(systemMessage(body.error ?? 'Workspace unavailable.'));
   }
@@ -79,10 +83,21 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   let manifestWrites = 0;
   const mergedListeners = new Set<(update: ManifestUpdate) => void>();
   async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
-    const data = await response.json() as Record<string, unknown>;
+    // A dead connection (after sleep, a changed network) would otherwise hold the save and the re-read for minutes.
+    // The deadline is for silence, not for the whole exchange: a slow download renews it, a big upload gets more (10 KB/s).
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => abort.abort(new DOMException('No answer from the server.', 'TimeoutError')), ms); };
+    arm(init?.method === 'POST' ? 90_000 + String(init.body).length / 10 : url.endsWith('&all=1') ? 90_000 : 30_000);
+    let response: Response, data: Record<string, unknown>;
+    try {
+      response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {signal:abort.signal,...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
+      const body = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, out) { arm(30_000); out.enqueue(chunk); } }));
+      data = await new Response(body).json() as Record<string, unknown>;
+    } finally { clearTimeout(timer!); }
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
+      else if (response.status === 401 || response.status === 403) void checkSession(session);
       const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
       // A `code` names something that can change (an ended session, a full workspace, a plan limit).
       const refused = [400, 403, 422].includes(response.status) && !data.code;
@@ -94,15 +109,31 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const blocked = (path: string) => session.readOnly === true && !(session.role === 'comment' && path.startsWith('comments/'));
   /** Bytes being sent with `keepalive`: the browser allows 64 KB at a time. */
   let leaving = 0;
+  /** Sent with no answer (deadline, dropped connection): the host may hold it, and then it is no one else's change. */
+  const unanswered = new Map<string, string | null>();
   const post = async (path: string, body: Record<string, unknown>) => {
+    // Not for a creation: nothing may be read before it is sent, and its caller renames instead of repeating.
+    const changes = (body.create ? [] : Array.isArray(body.changes) ? body.changes : typeof body.path === 'string' ? [body] : []) as { path: string; text?: string | null; expected?: unknown }[];
+    for (const change of changes) {
+      if (!unanswered.has(change.path) || change.expected === undefined) continue;
+      const stored = (await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string | null;
+      if (stored === unanswered.get(change.path)) change.expected = stored;
+      unanswered.delete(change.path);
+    }
     const text = JSON.stringify({ repo: session.repo, ...body });
     // A save still on its way when the tab closes or reloads is delivered anyway. A larger one only has the warning.
     const size = new TextEncoder().encode(text).length, keepalive = leaving + size <= 60_000;
     if (keepalive) leaving += size;
-    const data = await request(path, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
-      body: text, keepalive,
-    }).finally(() => { if (keepalive) leaving -= size; });
+    let data: Record<string, unknown>;
+    try {
+      data = await request(path, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
+        body: text, keepalive,
+      });
+    } catch (error) {
+      if (!(error instanceof StorageConflict)) for (const change of changes) unanswered.set(change.path, change.text ?? null);
+      throw error;
+    } finally { if (keepalive) leaving -= size; }
     if (typeof data.revision === 'number') {
       revision = data.revision;
       revisionCheckedAt = Date.now();
@@ -183,6 +214,12 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     seenManifest = manifest.text;
     if (merged) for (const listener of [...mergedListeners]) listener({ base: merged.base, theirs: manifest.text! });
   };
+  /** The old text of a replaced file goes as its hash: with both texts, a workspace within the limit passes the request's. */
+  const hashExpected = async <T extends {expected:string|null}>({ expected, ...change }: T) => {
+    if (expected === null) return { ...change, expected };
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected));
+    return { ...change, expectedHash: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('') };
+  };
   /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
   const remember = (path: string, text: string | null) => {
     baseline.set(path, text);
@@ -191,10 +228,47 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     return text;
   };
   const read = async (path: string) => remember(path, (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null);
+  /**
+   * On the local network every guest also writes the Overview. The same rule as the cloud batch: what someone else
+   * added is kept, merged from the text this guest last had.
+   */
+  const writeBoard = async (text: string): Promise<void> => {
+    for (let attempt = 0; ; attempt++) {
+      const server = baseline.get(BOARD_PATH) ?? null;
+      const mine = diverged.get(BOARD_PATH)?.app ?? server;
+      const sent = server === mine || server === null ? text : mergeJsonTexts(mine, text, server);
+      if (sent === null) throw new StorageConflict(uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.", [BOARD_PATH]));
+      try {
+        await post('/api/remote/workspace', { path: BOARD_PATH, text: sent, expected: server });
+        baseline.set(BOARD_PATH, sent);
+        if (sent === text) diverged.delete(BOARD_PATH);
+        else diverged.set(BOARD_PATH, { app: text, server: sent });
+        if (!knownFiles.includes(BOARD_PATH)) knownFiles.push(BOARD_PATH);
+        return;
+      } catch (error) {
+        if (!(error instanceof StorageConflict) || attempt >= MANIFEST_RETRIES) throw error;
+        const theirs = (await request(`${endpoint}&path=${encodeURIComponent(BOARD_PATH)}`)).text as string | null;
+        if (!diverged.has(BOARD_PATH) && server !== null) diverged.set(BOARD_PATH, { app: server, server });
+        baseline.set(BOARD_PATH, theirs);
+      }
+    }
+  };
   return identifyNavigation({
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
     read,
+    checkpoint() {
+      const kept = new Map(baseline), merged = new Map(diverged), manifest = seenManifest;
+      return () => {
+        baseline.clear();
+        for (const [path, text] of kept) baseline.set(path, text);
+        for (const [path, value] of merged) diverged.set(path, value);
+        seenManifest = manifest;
+      };
+    },
+    keepRefused(path, text) {
+      keepText({ repo: session.repo, item: `file:${path}`, text, member: authorOf(session) });
+    },
     async snapshot() {
       const data = await request(`${endpoint}&all=1`);
       if (!Array.isArray(data.files)) return read;
@@ -208,11 +282,12 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
       if (blocked(path)) return;
       if (path === MANIFEST_PATH) return writeManifest(text);
+      if (path === BOARD_PATH && session.mode === 'lan') return writeBoard(text);
       await post('/api/remote/workspace', { path, text, ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}) });
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);
     },
-    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[], options?: {claim?:string}) {
+    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[], options?: {claim?:string;exact?:boolean}) {
       const writable = changes.filter(change => !(session.mode === 'cloud' && change.path.startsWith('context/')) && !blocked(change.path));
       if (!writable.length) return;
       if (options?.claim) return claim(writable, options.claim);
@@ -233,10 +308,10 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       try {
         for(let attempt=0;sent.length;attempt++) {
           try {
-            await post('/api/remote/workspace', {changes:sent, merges:true});
+            await post('/api/remote/workspace', {changes:options?.exact?await Promise.all(sent.map(hashExpected)):sent, merges:true});
             break;
           } catch(error) {
-            if(!(error instanceof StorageConflict)||attempt>=MANIFEST_RETRIES)throw error;
+            if(!(error instanceof StorageConflict)||options?.exact||attempt>=MANIFEST_RETRIES)throw error;
             // Someone else wrote: merge what they did into what we send.
             let moved=false;
             const next: typeof sent=[];
@@ -318,6 +393,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     async list() {
       knownFiles = (await request(endpoint)).files as string[];
       return knownFiles;
+    },
+    async trashFiles() {
+      return ((await request(`${endpoint}&trash=1`)).files as string[]).filter(isTrashPath);
     },
     async pollManifest() {
       const mark = manifestWrites;

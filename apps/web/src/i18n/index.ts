@@ -8,21 +8,31 @@ export function registerTranslations(messages: Readonly<Record<string, string>>)
   Object.assign(catalog, messages);
   errorPatterns = undefined;
 }
-function readLocale(): Locale {
+const supported = (value: string | null): value is Locale => value === 'en' || value === 'pt-BR';
+/** The link's `?lang` (this visit only), then the person's saved choice; without either, the browser's language. */
+function readLocale(): { locale: Locale; chosen: boolean } {
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(LOCALE_KEY); } catch { /* Blocked storage still follows the browser. */ }
   try {
     const query = new URLSearchParams(location.search).get('lang');
-    if (query === 'en' || query === 'pt-BR') return query;
-    return localStorage.getItem(LOCALE_KEY) === 'pt-BR' ? 'pt-BR' : 'en';
-  } catch { return 'en'; }
+    if (supported(query)) return { locale: query, chosen: true };
+    if (supported(stored)) return { locale: stored, chosen: true };
+    return { locale: typeof window !== 'undefined' && /^pt\b/i.test(navigator.language) ? 'pt-BR' : 'en', chosen: false };
+  } catch { return { locale: 'en', chosen: false }; }
 }
-const locale = readLocale();
+const { locale, chosen } = readLocale();
 export function getLocale(): Locale { return locale; }
+/** False while the language only follows the browser. */
+export function isLocaleChosen(): boolean { return chosen; }
 
 /** Translate application-owned copy only. Never pass user documents, names, or AI output. */
 export function uiText(source: string, values?: readonly unknown[]): string {
   const message = locale === 'en' ? catalog[source] ?? source : source;
   return values ? message.replace(/\{(\d+)\}/g, (token, index: string) => Number(index) < values.length ? String(values[Number(index)]) : token) : message;
 }
+
+/** The same copy in a chosen language: what another visit, in that language, would have written. */
+export const textIn = (to: Locale) => (source: string): string => (to === 'en' ? catalog[source] ?? source : source);
 
 let prepareChange: (() => Promise<void>) | undefined;
 export function beforeLocaleChange(prepare: () => Promise<void>): void { prepareChange = prepare; }

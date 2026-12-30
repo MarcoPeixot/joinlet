@@ -3,15 +3,15 @@ import { applyOps, emptyModel } from '@strukt/core';
 import type { DiagramOp, ID, NodeBox } from '@strukt/core';
 import type { Snapshot } from '../state/diagramStore';
 
-export const EXAMPLE_OPS: DiagramOp[] = [
+const exampleOps = (t: (source: string) => string): DiagramOp[] => [
   { op: 'add_group', id: 'Frontend', color: 'blue', icon: 'monitor-smartphone' },
   { op: 'add_node', id: 'Web App', parentId: 'Frontend', icon: 'react' },
   { op: 'add_node', id: 'Mobile', parentId: 'Frontend', icon: 'smartphone' },
   { op: 'add_node', id: 'API Gateway', icon: 'nginx' },
-  { op: 'add_group', id: 'Serviços', label: uiText('Serviços'), color: 'purple', icon: 'layers' },
-  { op: 'add_node', id: 'Pedidos', label: uiText('Pedidos'), parentId: 'Serviços', icon: 'nodejs', tech: 'Node.js' },
-  { op: 'add_node', id: 'Pagamentos', label: uiText('Pagamentos'), parentId: 'Serviços', icon: 'server', tech: 'Go' },
-  { op: 'add_group', id: 'Dados', label: uiText('Dados'), color: 'green', icon: 'database' },
+  { op: 'add_group', id: 'Serviços', label: t('Serviços'), color: 'purple', icon: 'layers' },
+  { op: 'add_node', id: 'Pedidos', label: t('Pedidos'), parentId: 'Serviços', icon: 'nodejs', tech: 'Node.js' },
+  { op: 'add_node', id: 'Pagamentos', label: t('Pagamentos'), parentId: 'Serviços', icon: 'server', tech: 'Go' },
+  { op: 'add_group', id: 'Dados', label: t('Dados'), color: 'green', icon: 'database' },
   { op: 'add_node', id: 'PostgreSQL', parentId: 'Dados', icon: 'postgres' },
   { op: 'add_node', id: 'Redis', parentId: 'Dados', icon: 'redis' },
   { op: 'add_node', id: 'Kafka', icon: 'kafka' },
@@ -22,9 +22,10 @@ export const EXAMPLE_OPS: DiagramOp[] = [
   { op: 'connect', from: 'Pedidos', to: 'PostgreSQL', label: 'SQL' },
   { op: 'connect', from: 'Pagamentos', to: 'PostgreSQL' },
   { op: 'connect', from: 'Pedidos', to: 'Redis', label: 'cache' },
-  { op: 'connect', from: 'Pedidos', to: 'Kafka', connector: '-->', label: uiText("eventos") },
+  { op: 'connect', from: 'Pedidos', to: 'Kafka', connector: '-->', label: t("eventos") },
   { op: 'connect', from: 'Kafka', to: 'Pagamentos', connector: '-->' },
 ];
+export const EXAMPLE_OPS = exampleOps(uiText);
 
 export const EXAMPLE_POSITIONS: Record<ID, NodeBox> = {
   'Web App': { x: 60, y: 80 },
@@ -37,8 +38,8 @@ export const EXAMPLE_POSITIONS: Record<ID, NodeBox> = {
   Kafka: { x: 600, y: 440 },
 };
 
-export function exampleSnapshot(): Snapshot {
-  const result = applyOps(emptyModel(), EXAMPLE_OPS);
+export function exampleSnapshot(t: (source: string) => string = uiText): Snapshot {
+  const result = applyOps(emptyModel(), exampleOps(t));
   if (!result.ok) throw new Error(uiText("Exemplo inválido: {0}", [result.error.message]));
   return { model: result.model, layout: { nodes: { ...EXAMPLE_POSITIONS }, edges: {} } };
 }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createFolderAdapter, hasPermission, requestPermission } from './folder';
+import { describe, expect, it, vi } from 'vitest';
+import { createFolderAdapter, folderNotices, hasPermission, requestPermission } from './folder';
 import type { DirHandleLike, FileHandleLike } from './folder';
 
 /** In-memory stand-in for FileSystemDirectoryHandle (the real API only exists in Chrome/Edge). */
@@ -154,5 +154,142 @@ describe('requestPermission', () => {
   it('is true only when the request grants read-write access', async () => {
     expect(await requestPermission(fakeDir('a', 'granted'))).toBe(true);
     expect(await requestPermission(fakeDir('a', 'denied'))).toBe(false);
+  });
+});
+
+describe('a folder that also changes on disk', () => {
+  const lines = (...items: string[]) => items.join('\n\n') + '\n';
+  /** Another program writing the same file: an adapter of its own, over the same folder. */
+  const elsewhere = (root: DirHandleLike, path: string, text: string) => createFolderAdapter(root).write(path, text);
+
+  function keptCopies() {
+    const copies: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) copies.push(copy); };
+    return copies;
+  }
+
+  async function opened(text: string) {
+    const root = fakeDir('loja');
+    await elsewhere(root, 'docs/a.md', text);
+    const adapter = createFolderAdapter(root, 'p1');
+    await adapter.read('docs/a.md');
+    return { root, adapter };
+  }
+
+  it('joins changes that do not touch each other', async () => {
+    const { root, adapter } = await opened(lines('um', 'dois', 'três'));
+    await elsewhere(root, 'docs/a.md', lines('um no disco', 'dois', 'três'));
+    await adapter.write('docs/a.md', lines('um', 'dois', 'três na tela'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('um no disco', 'dois', 'três na tela'));
+    expect((await adapter.list()).filter((path) => path.endsWith('.bak'))).toEqual([]);
+  });
+
+  it('keeps both versions when they touch', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('disco'));
+    const copies = keptCopies();
+    await adapter.write('docs/a.md', lines('tela'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('tela'));
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('disco'));
+    // Never listed: not uploaded, exported or zipped; and ignored by Git.
+    expect(await adapter.list()).toEqual(['docs/a.md']);
+    expect(await adapter.read('.joinlet-disco/.gitignore')).toBe('*\n');
+  });
+
+  it('keeps a copy of what changed on disk before removing it', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('mudou fora'));
+    const copies = keptCopies();
+    await adapter.remove('docs/a.md');
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('mudou fora'));
+  });
+
+  it('does not recreate a document deleted while being edited: the text is kept where the notice says', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await createFolderAdapter(root).remove('docs/a.md');
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [] }));
+    const copies = keptCopies();
+    await adapter.write('docs/a.md', lines('digitado'));
+    expect(await adapter.list()).toEqual(['strukt.json']);
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('digitado'));
+  });
+
+  it('recreates a deleted document the list still has', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [{ slug: 'a' }] }));
+    await createFolderAdapter(root).remove('docs/a.md');
+    const copies = keptCopies();
+    await adapter.write('docs/a.md', lines('digitado'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('digitado'));
+    expect(copies).toEqual([]);
+  });
+
+  it('tells whether the list on disk still has the item of a kept copy', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [{ slug: 'a' }] }));
+    let listed: (() => Promise<boolean>) | undefined;
+    folderNotices.merged = (merge) => { listed = merge.listed; };
+    await adapter.keepAside!('docs/a.md', 'outra');
+    await vi.waitFor(() => expect(listed).toBeDefined());
+    expect(await listed!()).toBe(true);
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [] }));
+    expect(await listed!()).toBe(false);
+  });
+
+  it('brings the notice of a kept copy back after a reload, until it is dismissed', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('disco'));
+    await adapter.write('docs/a.md', lines('tela'));
+    let notices: { copy: string | null; dismiss(): void }[] = [];
+    folderNotices.merged = (merge) => void notices.push(merge);
+    await createFolderAdapter(root, 'p1').snapshot!();
+    await vi.waitFor(() => expect(notices.at(-1)?.copy).toContain('.joinlet-disco/docs/a.md.'));
+    notices.at(-1)!.dismiss();
+    notices = [];
+    await createFolderAdapter(root, 'p1').snapshot!();
+    await new Promise((done) => setTimeout(done));
+    expect(notices).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps only the last few copies of a file', async () => {
+    const { adapter } = await opened(lines('um'));
+    const copies = keptCopies();
+    vi.useFakeTimers();
+    for (let i = 1; i <= 5; i++) {
+      vi.setSystemTime(i * 1000);
+      await adapter.keepAside!('docs/a.md', `versão ${i}`);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    vi.useRealTimers();
+    expect(await Promise.all(copies.map((copy) => adapter.read(copy)))).toEqual([null, null, 'versão 3', 'versão 4', 'versão 5']);
+  });
+
+  it('says so when the text left unwritten does not fit in storage', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new DOMException('cheio', 'QuotaExceededError'); }, removeItem: () => {} });
+    const { adapter } = await opened(lines('um'));
+    const failed = vi.fn();
+    folderNotices.stashFailed = failed;
+    adapter.stash!([['docs/a.md', lines('não cabe')]]);
+    expect(failed).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('writes on the next open what a reload left unwritten', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const { root, adapter } = await opened(lines('um'));
+    adapter.stash!([['docs/a.md', lines('um', 'digitado antes do F5')]]);
+    const next = createFolderAdapter(root, 'p1');
+    const read = await next.snapshot!();
+    expect(await read('docs/a.md')).toBe(lines('um', 'digitado antes do F5'));
+    expect(await next.read('docs/a.md')).toBe(lines('um', 'digitado antes do F5'));
+    expect(stored.size).toBe(0);
+    vi.unstubAllGlobals();
   });
 });

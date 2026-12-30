@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { Database } from 'bun:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -87,6 +88,54 @@ try {
    const polled=await fetch(base+'/api/repository-connector/poll',{method:'POST',headers:{authorization:`Bearer ${connectors.get(scope)!.token}`,'content-type':'application/json'},body:'{}'});
    const data=await polled.json() as {commands:{type:string}[]};assert.deepEqual(data.commands.map(c=>c.type),scope===first?['pick']:[]);
  }
+ // A browser draft: one new workspace with exactly its files, however many times it is sent; nothing else changes.
+ const draft={draft:'a'.repeat(64),files:{'strukt.json':(await remote.hosted.store.adapter(second).read('strukt.json'))!,'docs/draft.md':'# Local draft\n'}};
+ const importer=remote.auth.accounts.register('import@example.test','synthetic')!,importing=remote.auth.createWebSession(importer.id);
+ const bring=(body:unknown,csrf=importing.csrf)=>fetch(base+'/api/remote/import',{method:'POST',headers:{cookie:`joinlet_session=${importing.token}`,'content-type':'application/json','x-strukt-csrf':csrf},body:JSON.stringify(body)});
+ const home=remote.hosted.store.workspaceFor(importer.id,'pt-BR,pt;q=0.9'),untouched=await remote.hosted.store.adapter(home).list();
+ assert.match((await remote.hosted.store.adapter(home).read('strukt.json'))!,/Meu workspace/);
+ assert.equal((await bring(draft,'wrong')).status,403);
+ assert.equal((await bring({...draft,files:{...draft.files,'../escape':'x'}})).status,400);
+ assert.equal((await bring({...draft,files:{'docs/draft.md':'no manifest'}})).status,400);
+ assert.equal(remote.hosted.store.listWorkspaces(importer.id,false).length,1);
+ const brought=await (await bring(draft)).json() as {id:string};
+ const again=await (await bring(draft)).json() as {id:string};
+ assert.equal(again.id,brought.id);
+ assert.equal(remote.hosted.store.listWorkspaces(importer.id,false).length,2);
+ assert.deepEqual((await remote.hosted.store.adapter(brought.id).list()).sort(),['docs/draft.md','strukt.json']);
+ assert.deepEqual(await remote.hosted.store.adapter(home).list(),untouched);
+ // The same name twice would be indistinguishable in the list.
+ const named=remote.hosted.store.importWorkspace(importer.id,'b'.repeat(64),{'strukt.json':(await remote.hosted.store.adapter(home).read('strukt.json'))!},'pt-BR');
+ assert.match((await remote.hosted.store.adapter(named).read('strukt.json'))!,/Meu workspace \(deste navegador\)/);
+ // A request above 1 MB (a ZIP import, a large draft) is accepted from a signed-in person, never from a stranger.
+ const big={draft:'c'.repeat(64),files:{'strukt.json':draft.files['strukt.json'],'docs/a.md':'a'.repeat(900_000),'docs/b.md':'b'.repeat(900_000)}};
+ assert.equal((await bring(big)).status,201);
+ assert.equal((await fetch(base+'/api/remote/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(big)})).status,413);
+ // The connector route takes folder snapshots, only from a connected connector.
+ for(const headers of [{'content-type':'application/json'},{'content-type':'application/json',authorization:'Bearer nobody'}] as Record<string,string>[])
+   assert.equal((await fetch(base+'/api/repository-connector/update',{method:'POST',headers,body:JSON.stringify(big)})).status,413);
+ const connector=[...connectors.values()][0]!;
+ const send=(files:Record<string,string>)=>fetch(base+'/api/repository-connector/update',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${connector.token}`},body:JSON.stringify({status:{phase:'ready'},files})});
+ assert.equal((await send({'docs/a.md':'a'.repeat(900_000),'docs/b.md':'b'.repeat(900_000)})).status,200);
+ // The worst legitimate workspace at the limit: sketches are JSON inside JSON, so their text doubles on the way.
+ const sketches=(mark:string)=>Object.fromEntries(Array.from({length:26},(_,i)=>[`sketches/s${i}.excalidraw`,`{"${mark}":[${'"",'.repeat(300_000)}""]}`]));
+ assert.equal((await send(sketches('a'))).status,200);
+ // Replacing all of it (a ZIP import) sends the new text and the hash of the old one, in one write.
+ const target=remote.hosted.store.createWorkspace(importer.id,'Full'),full=remote.hosted.store.adapter(target);
+ const old=sketches('b'),next=sketches('c');
+ await full.batch!(Object.entries(old).map(([path,text])=>({path,text,expected:null})));
+ const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
+ const replace=(changes:unknown[])=>fetch(base+'/api/remote/workspace',{method:'POST',headers:{cookie:`joinlet_session=${importing.token}`,'content-type':'application/json','x-strukt-csrf':importing.csrf},body:JSON.stringify({repo:target,changes,merges:true})});
+ const changes=Object.entries(next).map(([path,text])=>({path,text,expectedHash:hash(old[path]!)}));
+ assert.equal((await replace([...changes.slice(1),{...changes[0],expectedHash:hash('stale')}])).status,409);
+ assert.equal(await full.read('sketches/s1.excalidraw'),old['sketches/s1.excalidraw'],'all or nothing');
+ assert.equal((await replace(changes)).status,200);
+ assert.equal(await full.read('sketches/s25.excalidraw'),next['sketches/s25.excalidraw']);
+ // A previous version deletes the account's workspaces without knowing the import records: none stay.
+ const imports=()=>remote.auth.database.query('SELECT * FROM hosted_imports WHERE owner=?').all(importer.id);
+ assert.ok(imports().length);
+ remote.auth.database.query('DELETE FROM hosted_workspaces WHERE owner=?').run(importer.id);
+ assert.deepEqual(imports(),[]);
  console.log('Joinlet multiple workspaces smoke passed: legacy migration, existing identity and invitations, scoped connections, isolated writes, CSRF and guest restrictions.');
 } finally {
  remote.drain();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(dir,{recursive:true,force:true});

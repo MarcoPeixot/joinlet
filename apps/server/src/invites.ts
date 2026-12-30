@@ -34,7 +34,7 @@ export type InviteEvent = { type: 'create' | 'revoke' | 'expire'; invite: Invite
 /** `dead`: the token belonged to an invite that was revoked or has expired (told apart from a made-up one). */
 export type InviteResolution =
   | { status: 'live'; invite: Invite }
-  | { status: 'dead'; reason: 'revoked' | 'expired'; name: string }
+  | { status: 'dead'; reason: 'revoked' | 'expired'; name: string; id: string }
   | { status: 'unknown' };
 
 export interface InviteRegistryOptions {
@@ -72,12 +72,12 @@ function cleanName(value: unknown): string {
 export function createInviteRegistry({ now = Date.now, newId = randomUUID, newToken = newInviteToken, onEvent, maxInvites = MAX_INVITES }: InviteRegistryOptions = {}) {
   const live = new Map<string, { invite: Invite; digest: Buffer }>();
   /** SHA-256 of tokens that were revoked or expired (bounded), to tell "ended" from "never existed". */
-  const dead = new Map<string, { reason: 'revoked' | 'expired'; name: string }>();
+  const dead = new Map<string, { reason: 'revoked' | 'expired'; name: string; id: string }>();
   let compared = 0;
 
   const bury = (entry: { invite: Invite; digest: Buffer }, reason: 'revoked' | 'expired') => {
     live.delete(entry.invite.id);
-    dead.set(entry.digest.toString('hex'), { reason, name: entry.invite.name });
+    dead.set(entry.digest.toString('hex'), { reason, name: entry.invite.name, id: entry.invite.id });
     if (dead.size > MAX_DEAD) dead.delete(dead.keys().next().value as string);
     onEvent?.({ type: reason === 'revoked' ? 'revoke' : 'expire', invite: entry.invite });
   };
@@ -112,7 +112,7 @@ export function createInviteRegistry({ now = Date.now, newId = randomUUID, newTo
       if (found) {
         if (found.invite.expiresAt !== null && found.invite.expiresAt <= now()) {
           bury(found, 'expired');
-          return { status: 'dead', reason: 'expired', name: found.invite.name };
+          return { status: 'dead', reason: 'expired', name: found.invite.name, id: found.invite.id };
         }
         return { status: 'live', invite: found.invite };
       }

@@ -4,6 +4,8 @@ export interface NavigationState {
   view: View;
   diagram: string | null;
 }
+/** Items this tab deleted itself: what it had not sent of them goes with them, as the person asked. */
+export const deletedHere = new Set<string>();
 const identities = new WeakMap<StorageAdapter, string>();
 export function identifyNavigation<T extends StorageAdapter>(
   adapter: T,

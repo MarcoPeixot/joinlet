@@ -128,7 +128,7 @@ export async function autoLayout(
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': ELK_DIRECTION[direction],
-      'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+      ...(model.edges.length ? { 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' } : {}),
       'elk.padding': '[top=0,left=0,bottom=0,right=0]',
       'elk.spacing.nodeNode': '48',
       'elk.layered.spacing.nodeNodeBetweenLayers': '80',

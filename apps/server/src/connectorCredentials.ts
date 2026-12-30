@@ -6,7 +6,7 @@ import { digest } from '@strukt/workspace/repository-reader';
 
 export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string;workspaceName?:string }
 /** What `joinlet status` reads: written by the running connector, holds no secrets. */
-export interface ConnectorStatus { seenAt:number;syncedAt?:number;phase?:string;pending?:string[];proposals?:number;error?:string }
+export interface ConnectorStatus { seenAt:number;syncedAt?:number;phase?:string;pending?:string[];proposals?:number;error?:string;pid?:number }
 const connectorsDirectory=()=>join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'connectors');
 const paths=(origin:string)=>{
   const directory=connectorsDirectory();
@@ -50,6 +50,18 @@ export async function connectorOrigins(root:string):Promise<string[]> {
     try{const value=JSON.parse(await readFile(join(directory,name),'utf8'));if(typeof value.origin==='string'&&typeof value.root==='string'&&resolve(value.root)===resolve(root))found.add(value.origin);}catch{/* unreadable files are not connections */}
   }
   return [...found].sort();
+}
+/** What the connector last sent and where the folder's Git was, so that a later run can tell what was deleted while it was off. */
+export interface SentMemory { root:string;arch:string;head:string|null;moves:number;paths:string[] }
+const sentPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.sent`);};
+export async function saveSentMemory(origin:string,id:string,memory:SentMemory) {
+  await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});
+  const path=sentPath(origin,id),pending=path+'.'+randomUUID()+'.tmp';
+  try {await writeFile(pending,JSON.stringify(memory),{mode:0o600});await rename(pending,path);}
+  finally {await rm(pending,{force:true});}
+}
+export async function loadSentMemory(origin:string,id:string):Promise<SentMemory|null> {
+  try{const value=JSON.parse(await readFile(sentPath(origin,id),'utf8'));return typeof value.root==='string'&&Array.isArray(value.paths)&&value.paths.every((path:unknown)=>typeof path==='string')?value:null;}catch{return null;}
 }
 const statusPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.status`);};
 export async function saveConnectorStatus(origin:string,id:string,status:ConnectorStatus) {

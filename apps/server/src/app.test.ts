@@ -241,13 +241,13 @@ describe('HTTP API', () => {
     const app = createApp({ ai: null, runner });
     const status = await app.request('/api/git/status?dir=%2Ftmp%2Fnao-existe');
     expect(status.status).toBe(400);
-    expect(await status.json()).toEqual({ ok: false, error: 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).' });
+    expect(await status.json()).toEqual({ ok: false, error: 'A pasta do repositório não existe neste computador.' });
 
     expect((await app.request('/api/git/status')).status).toBe(400);
     expect((await app.request('/api/git/changes')).status).toBe(400);
     const light = await app.request('/api/git/changes?dir=%2Ftmp%2Fnao-existe');
     expect(light.status).toBe(400);
-    expect(await light.json()).toEqual({ ok: false, error: 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).' });
+    expect(await light.json()).toEqual({ ok: false, error: 'A pasta do repositório não existe neste computador.' });
     const foreign = await app.request('http://evil.example/api/git/changes?dir=%2Ftmp%2Fx', { headers: { host: 'evil.example' } });
     expect(foreign.status).toBe(403);
     const relative = await post(app, '/api/git/diff', { dir: 'relativo' });

@@ -61,10 +61,11 @@ export function newWorkspace(name: string, first?: { title: string; snapshot: Di
 type ItemContent = DiagramSnapshot | string;
 
 /** Adds an item with a slug derived from its title (unique per kind) and gives it a Quadro card. */
-export function addItem(data: WorkspaceData, kind: ItemKind, title: string, content?: ItemContent): { data: WorkspaceData; slug: string } {
+/** `reserved`: names that are free in the list and still not to be taken (what is in the trash keeps its history). */
+export function addItem(data: WorkspaceData, kind: ItemKind, title: string, content?: ItemContent, reserved: readonly string[] = []): { data: WorkspaceData; slug: string } {
   if (kind === 'diagram') assertBetaGrowth('diagrams', data.manifest.diagrams.length, data.manifest.diagrams.length + 1);
   const key = ITEM_LIST[kind];
-  const slug = uniqueSlug(title, new Set(data.manifest[key].map((e) => e.slug)));
+  const slug = uniqueSlug(title, new Set([...data.manifest[key].map((e) => e.slug), ...reserved]));
   const manifest = { ...data.manifest, [key]: [...data.manifest[key], { slug, title }] };
   const next: WorkspaceData = { ...data, manifest };
   if (kind === 'diagram') next.diagrams = { ...data.diagrams, [slug]: (content as DiagramSnapshot | undefined) ?? emptyDiagram() };
@@ -147,7 +148,7 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
 }
 
 /** History, generated context, comments and backups are not part of a load: they are read when someone asks. */
-const NOT_IN_A_LOAD = /^(versions|context|comments)\/|\.bak$/;
+const NOT_IN_A_LOAD = /^(versions|context|comments|trash)\/|\.bak$/;
 
 /** What a host sends so that opening a workspace takes one round trip instead of one per file. */
 export async function snapshotFiles(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<{ files: string[]; contents: Record<string, string> }> {
@@ -164,7 +165,7 @@ export async function snapshotFiles(adapter: Pick<StorageAdapter, 'read' | 'list
  * `diagrams/<slug>.strukt` is converted to `.strukt.json` on the spot, keeping the original as
  * `<slug>.strukt.bak`.
  */
-export async function loadWorkspace(adapter: StorageAdapter, read = (path: string) => adapter.read(path)): Promise<{ data: WorkspaceData; warnings: string[] } | null> {
+export async function loadWorkspace(adapter: StorageAdapter, read = (path: string) => adapter.read(path)): Promise<{ data: WorkspaceData; warnings: string[]; missing?: string[] } | null> {
   const manifestText = await read(MANIFEST_PATH);
   if (manifestText === null) return null;
   const { manifest, warnings } = parseManifest(manifestText);
@@ -236,9 +237,12 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
   });
   // Merged in manifest order, so results and warnings are the same as a serial read.
   /** Listed in the manifest, content gone. */
-  const lost: string[] = [];
+  const lost: string[] = [], missingPaths: string[] = [];
   for (const { slug, flows, perspectives, notes, snapshot, missing } of loadedDiagrams) {
-    if (missing) lost.push(`“${manifest.diagrams.find((entry) => entry.slug === slug)!.title}” (${diagramPath(slug)})`);
+    if (missing) {
+      lost.push(`“${manifest.diagrams.find((entry) => entry.slug === slug)!.title}” (${diagramPath(slug)})`);
+      missingPaths.push(diagramPath(slug));
+    }
     if (flows) {
       data.flows ??= {};
       data.flows[slug] = flows;
@@ -271,11 +275,11 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
     data.diagrams[slug] = { ...snapshot, model };
   }
   const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => read(docPath(slug)));
-  manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) lost.push(`“${title}” (${docPath(slug)})`); });
+  manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) { lost.push(`“${title}” (${docPath(slug)})`); missingPaths.push(docPath(slug)); } });
   const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => read(sketchPath(slug)));
   manifest.sketches.forEach(({ slug }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); });
   data.board = reconcileBoard(parseBoard(await read(BOARD_PATH)), manifest);
   // These items are listed but their content is gone: say which, instead of showing them empty in silence.
   if (lost.length) warnings.push(`Conteúdo não encontrado, o item aparece vazio: ${lost.join(', ')}.`);
-  return { data, warnings };
+  return { data, warnings, missing: missingPaths };
 }

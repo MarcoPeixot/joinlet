@@ -216,3 +216,15 @@ describe('who is online', () => {
     expect(await createCollaborationRooms({ load: async () => new Y.Doc(), append: async () => {}, project: () => {} }).people()).toEqual([]);
   });
 });
+
+describe('sealing a room before its item is deleted', () => {
+  it('hands over the live text when the files cannot take it', async () => {
+    const rooms = createCollaborationRooms({
+      load: async () => new Y.Doc(), append: async () => {}, project: () => {},
+      flush: async () => { throw new Error('full'); }, files: () => ({ 'docs/a.md': 'typed' }),
+    });
+    await rooms.join('r', { id: 'p', send: () => {}, close: () => {} });
+    const release = await rooms.seal('r');
+    expect(release.live).toEqual({ 'docs/a.md': 'typed' });
+  });
+});

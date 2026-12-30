@@ -17,6 +17,20 @@ export interface StorageAdapter {
   /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
+  /** For a read that may be thrown away: call the result to forget what was read since, so the next write is checked against what the app still has. */
+  checkpoint?(): () => void;
+  /** The files under `.joinlet-trash/`, which `list` leaves out on a disk or on the cloud host. */
+  trashFiles?(): Promise<string[]>;
+  /** `false`: deletions keep no copy here (a GitHub branch, whose history already does). */
+  readonly trash?: false;
+  /** This client keeps the files and wrote their dates, so it may delete what is past `TRASH_DAYS`. Never a remote one. */
+  readonly expiresTrash?: true;
+  /** Called while the page is leaving: keeps, synchronously, what has not reached storage yet. */
+  stash?(files: readonly (readonly [path: string, text: string | null])[]): void;
+  /** Keeps a version that lost its place where the person can find it (never read back as content). */
+  keepAside?(path: string, text: string): Promise<void>;
+  /** Shared storage: what is stored stays, and this text goes where the person can copy it back. */
+  keepRefused?(path: string, text: string): void;
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
@@ -24,7 +38,8 @@ export interface StorageAdapter {
    * on disk. Adapters without it (memory, IndexedDB) disable the external-change watcher.
    */
   stamps?(): Promise<Record<string, number>>;
-  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string }): Promise<void>;
+  /** All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. */
+  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean }): Promise<void>;
 }
 
 /** A write refused because the file changed since it was read (an adapter that checks, like the host's REST surface). */

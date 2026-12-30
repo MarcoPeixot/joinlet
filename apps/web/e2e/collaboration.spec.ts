@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
@@ -24,6 +25,22 @@ async function rename(page: Page, id: string, to: string) {
   await input.fill(to);
   await input.press('Enter');
 }
+
+test('a write on disk (another branch, another program) reaches the open document of both people, once', async ({ browser }) => {
+  const editors = [];
+  for (let person = 0; person < 2; person++) {
+    const page = await (await portugueseContext(browser)).newPage();
+    await page.goto(invite());
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notas' }).click();
+    const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+    await expect(editor).toContainText('Olá');
+    editors.push(editor);
+  }
+  await writeFile(join(host.root, '.arch/docs/notas.md'), 'Escrito por outro branch');
+  for (const editor of editors) await expect(editor).toHaveText('Escrito por outro branch');
+  await editors[0]!.page().waitForTimeout(3000);
+  for (const editor of editors) await expect(editor).toHaveText('Escrito por outro branch');
+});
 
 test('two guests coedit Markdown and see diagram changes', async ({ browser }) => {
   const first = await portugueseContext(browser);
