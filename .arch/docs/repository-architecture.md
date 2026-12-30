@@ -313,7 +313,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - dompurify — `apps/web/src/docs/markdown.ts:46`
 - ignore — `apps/web/src/workspace/folderReader.ts:1`
 - lucide — `apps/web/scripts/build-lucide-categories.ts:12`
-- lucide-react — `apps/web/src/app/BootScreen.tsx:5`
+- lucide-react — `apps/web/src/app/BootScreen.tsx:6`
 - marked — `apps/web/docs/site.mjs:2`
 - motion — `apps/web/src/App.tsx:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:10`

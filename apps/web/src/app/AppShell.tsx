@@ -27,6 +27,7 @@ import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
+import { NewVersionNotice } from './NewVersionNotice';
 import { catalogStore, useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
@@ -49,7 +50,6 @@ const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
-const NewVersionNotice = lazyWithRetry(() => import('./NewVersionNotice').then((m) => ({ default: m.NewVersionNotice })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
 const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const CreateWorkspaceDialog = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.CreateWorkspaceDialog })));
@@ -224,7 +224,7 @@ export function AppShell() {
       <div inert={projectsOpen || changingProject || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
-        <ChunkBoundary quiet><Suspense fallback={null}><NewVersionNotice /></Suspense></ChunkBoundary>
+        <NewVersionNotice />
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>
           {/* The bar (absolute, above everything) comes first in the DOM so Tab meets it before the sidebar and the canvas. */}

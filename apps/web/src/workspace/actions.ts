@@ -1,5 +1,5 @@
 import { uiText } from '../i18n';
-import { deletedHere } from './unsent';
+import { deletedHere } from './navigation';
 import { own } from '@strukt/core';
 import { diagramSlugOf, docSlugOf, removeComments, removeVersions, snapshotItem } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';

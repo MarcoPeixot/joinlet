@@ -6,7 +6,8 @@ import { uiStore } from '../ui/uiStore';
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
 import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator, watchUnsentEdits } from './collaboration';
-import { dropKept, deletedHere, keptStore, readUnsent, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { dropKept, keptStore, readUnsent, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { deletedHere } from './navigation';
 
 class FakeSocket {
   static all: FakeSocket[] = [];

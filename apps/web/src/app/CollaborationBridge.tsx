@@ -11,6 +11,7 @@ import { collaborationSession } from '../workspace/boot';
 import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { KeptTextNotice } from './KeptTextNotice';
+import { setTitleLookup } from '../workspace/unsent';
 import { LiveNotices } from './LiveNotices';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
@@ -27,6 +28,11 @@ export function CollaborationBridge() {
   useEffect(() => {
     const session = collaborationSession();
     if (!session || !matchesCollaborationSession(source?.label, session)) return;
+    setTitleLookup((item) => {
+      const [kind, slug] = item.split(':');
+      const manifest = workspace.store.getState().data?.manifest;
+      return (kind === 'doc' ? manifest?.docs : manifest?.diagrams)?.find((entry) => entry.slug === slug)?.title;
+    });
     return watchUnsentEdits(session, (kind, slug) => {
       const data = workspace.store.getState().data;
       return Object.hasOwn((kind === 'doc' ? data?.docs : data?.diagrams) ?? {}, slug);
