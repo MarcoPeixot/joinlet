@@ -304,3 +304,19 @@ test('a browser whose clock is a month ahead deletes nothing from the cloud tras
   await page.waitForTimeout(2000);
   expect(await cloud.trash()).toEqual(before);
 });
+
+test('a new item does not take the name of one in the trash', async ({ page }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Ata', markdown: '# Ata\n\nantiga\n' });
+  expect((await call('delete_item', { kind: 'doc', slug: 'ata' })).error).toBe(false);
+  await page.reload();
+  await nav(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Nome do documento' }).fill('Ata');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Ata')).toBeVisible();
+  const cloud = await files(page);
+  await expect.poll(async () => (await cloud.list()).filter((path) => path.startsWith('docs/ata'))).toEqual(['docs/ata-2.md']);
+  await nav(page).getByRole('button', { name: 'Restaurar Ata', exact: true }).click();
+  await expect.poll(() => cloud.read('docs/ata.md')).toContain('antiga');
+});
