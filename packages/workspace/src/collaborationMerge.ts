@@ -1,5 +1,8 @@
 /** Past this many differences the changed region is not aligned (see `changes`). */
 const MAX_EDITS = 3_000;
+/** And past this much comparing in one call, all regions together, so do the ones still to come. */
+const MAX_WORK = 30_000_000;
+interface Budget { left: number }
 
 /** The range `[start, end)` of the base replaced by `add`. */
 interface Change { start: number; end: number; add: string[] }
@@ -30,10 +33,10 @@ function slide(a: string[], list: Change[]): Change[] {
 }
 
 /**
- * Myers' diff, as the changes that turn `a` into `b`. Past `MAX_EDITS` the whole region counts as one change, unless
+ * Myers' diff, as the changes that turn `a` into `b`. Past `MAX_EDITS`, or out of budget, the whole region counts as one change, unless
  * `paired` (lines) and both have as many: then they are compared one to one, which covers a reindent or a replace-all.
  */
-function changes(a: string[], b: string[], paired = false): Change[] {
+function changes(a: string[], b: string[], budget: Budget, paired = false): Change[] {
   let head = 0, endA = a.length, endB = b.length;
   while (head < endA && head < endB && a[head] === b[head]) head++;
   while (endA > head && endB > head && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
@@ -43,7 +46,8 @@ function changes(a: string[], b: string[], paired = false): Change[] {
   const trace: Int32Array[] = [];
   // reach[d + 1 + k]: how far into `a` the furthest path with `d` differences gets on diagonal k.
   let reach = new Int32Array(3), steps = -1;
-  for (let d = 0; steps < 0 && d <= Math.min(n + m, MAX_EDITS); d++) {
+  for (let d = 0; steps < 0 && d <= Math.min(n + m, MAX_EDITS) && budget.left > 0; d++) {
+    budget.left -= d;
     const next = new Int32Array(2 * d + 3);
     for (let k = -d; k <= d; k += 2) {
       const down = k === -d || (k !== d && reach[d + k - 1]! < reach[d + k + 1]!);
@@ -75,7 +79,7 @@ function changes(a: string[], b: string[], paired = false): Change[] {
 }
 
 /** Line changes, one per line where as many lines replace as many, so that each is merged on its own. */
-const lineChanges = (from: string[], to: string[]) => changes(from, to, true).flatMap((change) => change.end - change.start !== change.add.length
+const lineChanges = (from: string[], to: string[], budget: Budget) => changes(from, to, budget, true).flatMap((change) => change.end - change.start !== change.add.length
   ? [change]
   : change.add.map((line, i) => ({ start: change.start + i, end: change.start + i + 1, add: [line] })));
 
@@ -103,12 +107,12 @@ function join(ours: string, theirs: string, behind: boolean, between: string): s
 }
 
 /** Lines first, then words inside each changed stretch of lines: small changes are found however large the text is. */
-function wordChanges(from: string, to: string): Change[] {
+function wordChanges(from: string, to: string, budget: Budget): Change[] {
   const a = lines(from);
   let at = 0, line = 0;
-  return lineChanges(a, lines(to)).flatMap((change) => {
+  return lineChanges(a, lines(to), budget).flatMap((change) => {
     for (; line < change.start; line++) at += words(a[line]!).length;
-    return changes(words(a.slice(change.start, change.end).join('')), words(change.add.join(''))).map(({ start, end, add }) => ({ start: at + start, end: at + end, add }));
+    return changes(words(a.slice(change.start, change.end).join('')), words(change.add.join('')), budget).map(({ start, end, add }) => ({ start: at + start, end: at + end, add }));
   });
 }
 
@@ -116,7 +120,7 @@ function wordChanges(from: string, to: string): Change[] {
 export function textSplices(from: string, to: string): { at: number; remove: number; insert: string }[] {
   const offsets = [0];
   for (const word of words(from)) offsets.push(offsets[offsets.length - 1]! + word.length);
-  return wordChanges(from, to).map((change) => ({ at: offsets[change.start]!, remove: offsets[change.end]! - offsets[change.start]!, insert: change.add.join('') })).reverse();
+  return wordChanges(from, to, { left: MAX_WORK }).map((change) => ({ at: offsets[change.start]!, remove: offsets[change.end]! - offsets[change.start]!, insert: change.add.join('') })).reverse();
 }
 
 /** `side`: 0 ours, 1 theirs, -1 marks lines that are merged as a whole. */
@@ -158,8 +162,8 @@ function clash(group: Sided[]): boolean {
  * lines it wrote, so a change too large to align does not double the text.
  */
 export function mergeTexts(base: string, ours: string, theirs: string, behind = false, clashed?: () => void): string {
-  const from = words(base);
-  const all: Sided[] = [ours, theirs].flatMap((text, side) => wordChanges(base, text).map((change) => ({ ...change, side })));
+  const from = words(base), budget = { left: MAX_WORK };
+  const all: Sided[] = [ours, theirs].flatMap((text, side) => wordChanges(base, text, budget).map((change) => ({ ...change, side })));
   function apply(list: Change[], start: number, end: number): string {
     const out: string[] = [];
     let at = start;
@@ -194,7 +198,7 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
       const stretch = lines(from.slice(start, end).join(''));
       // What each side wrote, and how much of the stretch it touched: removing counts, or a deletion would come back.
       const side = (text: string) => {
-        const changed = lineChanges(stretch, lines(text));
+        const changed = lineChanges(stretch, lines(text), budget);
         const written = changed.flatMap((change) => change.add).join('');
         return { written, touched: written.length + changed.reduce((sum, change) => sum + stretch.slice(change.start, change.end).join('').length, 0) };
       };
