@@ -1,7 +1,7 @@
 import { identifyNavigation } from './navigation';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
-import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
+import { BOARD_PATH, MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
 import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
@@ -138,6 +138,31 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     return text;
   };
   const read = async (path: string) => remember(path, (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null);
+  /**
+   * On the local network every guest also writes the Overview. The same rule as the cloud batch: what someone else
+   * added is kept, merged from the text this guest last had.
+   */
+  const writeBoard = async (text: string): Promise<void> => {
+    for (let attempt = 0; ; attempt++) {
+      const server = baseline.get(BOARD_PATH) ?? null;
+      const mine = diverged.get(BOARD_PATH)?.app ?? server;
+      const sent = server === mine || server === null ? text : mergeJsonTexts(mine, text, server);
+      if (sent === null) throw new StorageConflict(uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.", [BOARD_PATH]));
+      try {
+        await post('/api/remote/workspace', { path: BOARD_PATH, text: sent, expected: server });
+        baseline.set(BOARD_PATH, sent);
+        if (sent === text) diverged.delete(BOARD_PATH);
+        else diverged.set(BOARD_PATH, { app: text, server: sent });
+        if (!knownFiles.includes(BOARD_PATH)) knownFiles.push(BOARD_PATH);
+        return;
+      } catch (error) {
+        if (!(error instanceof StorageConflict) || attempt >= MANIFEST_RETRIES) throw error;
+        const theirs = (await request(`${endpoint}&path=${encodeURIComponent(BOARD_PATH)}`)).text as string | null;
+        if (!diverged.has(BOARD_PATH) && server !== null) diverged.set(BOARD_PATH, { app: server, server });
+        baseline.set(BOARD_PATH, theirs);
+      }
+    }
+  };
   return identifyNavigation({
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
@@ -155,6 +180,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
       if (blocked(path)) return;
       if (path === MANIFEST_PATH) return writeManifest(text);
+      if (path === BOARD_PATH && session.mode === 'lan') return writeBoard(text);
       await post('/api/remote/workspace', { path, text, ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}) });
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);

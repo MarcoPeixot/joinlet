@@ -6,6 +6,7 @@ import { diagramStore } from '../state/appStore';
 import { showToast } from '../ui/uiStore';
 import { isCollaborativeSource } from './collaborativeSource';
 import { createExternalWatcher } from './external';
+import { folderNotices } from './folder';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
@@ -52,6 +53,21 @@ workspace.store.subscribe((state, prev) => {
   if (state.external === null && prev.external !== null) void externalWatcher.resync();
 });
 externalWatcher.start();
+
+/** A save that met changes made on disk: once it is done, the screen shows the merged files. */
+let mergedOnDisk: string | null = null;
+folderNotices.merged = (path, copy) => {
+  mergedOnDisk = path;
+  showToast(copy
+    ? uiText("O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a do disco está em .arch/{0}.", [copy])
+    : uiText("O disco também tinha mudado: as duas mudanças foram juntadas."));
+};
+workspace.store.subscribe((state, prev) => {
+  if (!mergedOnDisk || state.save !== 'saved' || prev.save === 'saved') return;
+  const path = mergedOnDisk;
+  mergedOnDisk = null;
+  void workspace.reload().catch(() => workspace.setExternal([path]));
+});
 
 /** "Recarregar do disco" (banner and ⌘K): drops pending writes after confirming, then re-reads. */
 export async function reloadWorkspace(): Promise<void> {

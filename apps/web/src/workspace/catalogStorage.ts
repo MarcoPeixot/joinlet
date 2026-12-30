@@ -1,7 +1,7 @@
 import { assertBetaGrowth, isWorkspaceLogo } from '@strukt/workspace';
 import { uiText } from '../i18n';
 import { openDb } from './idb';
-import { catalogStore, LEGACY_WORKSPACE } from './catalog';
+import { catalogStore, LEGACY_WORKSPACE, workspaceCount } from './catalog';
 import type { WorkspaceCatalog, WorkspaceEntry, WorkspaceLocation } from './catalog';
 
 async function readMetadata(key: string): Promise<unknown> {
@@ -78,7 +78,7 @@ export async function updateCatalog(change: (current: WorkspaceCatalog | null) =
   const catalog = await updateMetadata('catalog', (value) => {
     const before = parseCatalog(value);
     const next = change(before);
-    assertBetaGrowth('workspaces', before?.entries.length ?? 0, next.entries.length);
+    assertBetaGrowth('workspaces', workspaceCount(before?.entries ?? []), workspaceCount(next.entries));
     parseCatalog(next);
     return next;
   });

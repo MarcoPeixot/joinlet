@@ -26,6 +26,8 @@ export interface Saver {
   /** pt-BR reason of the last failure (status 'error'). */
   readonly error: string | null;
   hasPending(): boolean;
+  /** Everything scheduled and not yet confirmed on disk, resolved to its text. */
+  unwritten(): [path: string, text: string | null][];
   subscribe(listener: () => void): () => void;
   dispose(): void;
 }
@@ -54,6 +56,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   const retryDelay = options.retryDelay ?? 1000;
   const queue = new Map<string, FileContent>();
   const known = new Map<string, string>();
+  let writing: [string, FileContent][] = [];
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let chain: Promise<void> = Promise.resolve();
@@ -82,6 +85,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     if (!queue.size || disposed) return;
     setStatus('saving');
     const taken = [...queue];
+    writing = taken;
     queue.clear();
     let failed: string | null = null;
     let conflict = false;
@@ -148,6 +152,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
         }
       }
     }
+    writing = [];
     if (disposed) return;
     if (failed) {
       // A conflict waits for the person, but what they do next must still be saved.
@@ -208,6 +213,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       return error;
     },
     hasPending: () => queue.size > 0 || status === 'saving',
+    unwritten: () => [...new Map([...writing, ...queue])].map(([path, content]) => [path, typeof content === 'function' ? content() : content]),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

@@ -161,6 +161,8 @@ export interface Workspace {
    */
   rewriteAll(): Promise<void>;
   hasUnsaved(): boolean;
+  /** The page is leaving: hand what is not on disk yet to the storage that can keep it. */
+  stash(): void;
   /** Every file of the current workspace, as it goes to disk (zip export, copy to a folder). */
   files(): Record<string, string>;
   /** Storage of the open workspace: versions (M5) are read and written there directly. */
@@ -1233,6 +1235,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       return saver.flush();
     },
     hasUnsaved: () => saver?.hasPending() ?? false,
+    stash() { if (saver) session?.adapter.stash?.(saver.unwritten()); },
     files: () => workspaceFiles(data()),
     // `session` (not a separate variable) is the single source of truth for "the open workspace's
     // adapter": it is swapped atomically with `saver` and the store's `data` inside `open()`, so a

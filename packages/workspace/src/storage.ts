@@ -18,6 +18,8 @@ export interface StorageAdapter {
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
+  /** Called while the page is leaving: keeps, synchronously, what has not reached storage yet. */
+  stash?(files: readonly (readonly [path: string, text: string | null])[]): void;
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart

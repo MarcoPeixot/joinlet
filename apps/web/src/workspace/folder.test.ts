@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createFolderAdapter, hasPermission, requestPermission } from './folder';
 import type { DirHandleLike, FileHandleLike } from './folder';
 
@@ -154,5 +154,57 @@ describe('requestPermission', () => {
   it('is true only when the request grants read-write access', async () => {
     expect(await requestPermission(fakeDir('a', 'granted'))).toBe(true);
     expect(await requestPermission(fakeDir('a', 'denied'))).toBe(false);
+  });
+});
+
+describe('a folder that also changes on disk', () => {
+  const lines = (...items: string[]) => items.join('\n\n') + '\n';
+  /** Another program writing the same file: an adapter of its own, over the same folder. */
+  const elsewhere = (root: DirHandleLike, path: string, text: string) => createFolderAdapter(root).write(path, text);
+
+  async function opened(text: string) {
+    const root = fakeDir('loja');
+    await elsewhere(root, 'docs/a.md', text);
+    const adapter = createFolderAdapter(root, 'p1');
+    await adapter.read('docs/a.md');
+    return { root, adapter };
+  }
+
+  it('joins changes that do not touch each other', async () => {
+    const { root, adapter } = await opened(lines('um', 'dois', 'três'));
+    await elsewhere(root, 'docs/a.md', lines('um no disco', 'dois', 'três'));
+    await adapter.write('docs/a.md', lines('um', 'dois', 'três na tela'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('um no disco', 'dois', 'três na tela'));
+    expect((await adapter.list()).filter((path) => path.endsWith('.bak'))).toEqual([]);
+  });
+
+  it('keeps both versions when they touch', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('disco'));
+    await adapter.write('docs/a.md', lines('tela'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('tela'));
+    const copy = (await adapter.list()).find((path) => path.endsWith('.bak'))!;
+    expect(await adapter.read(copy)).toBe(lines('disco'));
+  });
+
+  it('keeps a copy of what changed on disk before removing it', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'docs/a.md', lines('mudou fora'));
+    await adapter.remove('docs/a.md');
+    const copy = (await adapter.list()).find((path) => path.endsWith('.bak'))!;
+    expect(await adapter.read(copy)).toBe(lines('mudou fora'));
+  });
+
+  it('writes on the next open what a reload left unwritten', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const { root, adapter } = await opened(lines('um'));
+    adapter.stash!([['docs/a.md', lines('um', 'digitado antes do F5')]]);
+    const next = createFolderAdapter(root, 'p1');
+    const read = await next.snapshot!();
+    expect(await read('docs/a.md')).toBe(lines('um', 'digitado antes do F5'));
+    expect(await next.read('docs/a.md')).toBe(lines('um', 'digitado antes do F5'));
+    expect(stored.size).toBe(0);
+    vi.unstubAllGlobals();
   });
 });

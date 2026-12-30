@@ -28,7 +28,7 @@ import { workspace } from './appWorkspace';
 import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission } from './folder';
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
-import { folderUnavailable } from './folderUnavailable';
+import { folderError, folderPermissionMessage, folderUnavailable, isOffline } from './folderUnavailable';
 import { createRepositoryAdapter } from './repository';
 import { openProjectSdk } from './sdkSession';
 import { createManifestSync, setManifestSync } from './manifestSync';
@@ -37,7 +37,7 @@ import type { AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
-import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog } from './catalog';
+import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog, workspaceCount } from './catalog';
 import type { WorkspaceLocation } from './catalog';
 
 export type BootPhase =
@@ -169,7 +169,9 @@ const workspaceGone = (handle: DirHandleLike) => (): WorkspaceData => {
 };
 
 /** `done`: what to say once the folder is open (merged with any load warning). */
-async function openFolder(handle: DirHandleLike, init: () => WorkspaceData, done?: string, projectId?: string): Promise<void> {
+async function openFolder(handle: DirHandleLike, init: () => WorkspaceData, done?: string, id?: string): Promise<void> {
+  // The adapter and the project list share one id, so what a reload leaves unwritten is found again.
+  const projectId = id ?? crypto.randomUUID();
   const warnings = await openWith(createFolderAdapter(handle, projectId), init);
   folder = handle;
   const messages = done ? [done] : [];
@@ -227,8 +229,11 @@ async function openBrowserGuest(): Promise<void> {
     catalogStore.setState({ available: false });
     if (reason(error).includes(uiText("lista de projetos está inválida"))) throw error;
   }
-  const active = catalog?.entries.find(entry => entry.id === catalog.activeId && entry.location.kind === 'browser');
-  if (active) await openRegisteredWorkspace(active.id);
+  const active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  if (active?.location.kind === 'folder' && !(await hasPermission(active.location.handle))) {
+    folder = active.location.handle;
+    bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
+  } else if (active?.location.kind === 'folder' || active?.location.kind === 'browser') await openRegisteredWorkspace(active.id);
   else await openBrowser();
 }
 
@@ -505,12 +510,13 @@ export async function reopenFolder(): Promise<void> {
   if (!folder) return;
   try {
     if (!(await requestPermission(folder))) {
-      showToast(uiText("Sem permissão para a pasta."));
+      showToast(folderPermissionMessage());
       return;
     }
-    await openFolder(folder, workspaceGone(folder));
+    const active = catalogStore.getState().catalog?.entries.find((entry) => entry.id === catalogStore.getState().catalog?.activeId);
+    await openFolder(folder, workspaceGone(folder), undefined, active?.location.kind === 'folder' ? active.id : undefined);
   } catch (err) {
-    showToast(uiText("Não foi possível abrir a pasta: {0}", [reason(err)]));
+    showToast(uiText("Não foi possível abrir a pasta: {0}", [folderError(err)]));
   }
 }
 
@@ -551,8 +557,36 @@ async function readFolderArch(arch: StorageAdapter): Promise<Record<string, stri
   return files;
 }
 
+async function analyzeFolder(request: AnalyzeRequest): Promise<Extract<AnalyzeReply, { changes: unknown }>> {
+  const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
+  const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<AnalyzeReply>) => resolve(event.data);
+    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
+    worker.postMessage(request);
+  }).finally(() => worker.terminate());
+  if ('error' in reply) throw Object.assign(new Error(reply.error), { name: reply.name });
+  return reply;
+}
+
+function sayUnreadable(paths: string[]): void {
+  if (paths.length) showToast(uiText('Não foi possível ler: {0}. O resto foi analisado; confira as permissões e escolha a pasta de novo.', [`${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ` (+${paths.length - 5})` : ''}`]));
+}
+
 /** "Escolher pasta do projeto": analyzes the folder in this browser and saves the result in the open workspace. Returns the files read. */
 export async function importFolderArchitecture(handle: DirHandleLike): Promise<number> {
+  for (;;) {
+    try {
+      return await importOnce(handle);
+    } catch (error) {
+      if (!isOffline(error)) throw new Error(folderError(error));
+      // The connection dropped: say so, and carry on by itself when it is back.
+      showToast(folderError(error));
+      await new Promise<void>((online) => (globalThis.navigator.onLine ? setTimeout(online, 3_000) : window.addEventListener('online', () => online(), { once: true })));
+    }
+  }
+}
+
+async function importOnce(handle: DirHandleLike): Promise<number> {
   await workspace.flush();
   const target = adapter, data = workspace.store.getState().data;
   if (!target || !data) throw new Error(uiText('Abra um workspace antes de escolher a pasta.'));
@@ -565,13 +599,7 @@ export async function importFolderArchitecture(handle: DirHandleLike): Promise<n
   // A project that already has its `.arch` brings it along: an untouched workspace starts from it instead of being redrawn.
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
-  const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
-  const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
-    worker.onmessage = (event: MessageEvent<AnalyzeReply>) => resolve(event.data);
-    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
-    worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() } satisfies AnalyzeRequest);
-  }).finally(() => worker.terminate());
-  if ('error' in reply) throw new Error(reply.error);
+  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() });
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
   await workspace.flush();
@@ -581,10 +609,36 @@ export async function importFolderArchitecture(handle: DirHandleLike): Promise<n
     await workspace.openDiagram('repository');
     requestFit();
   }
+  sayUnreadable(reply.unreadable);
   return reply.files;
 }
 
-/** "Abrir pasta…": opens `<pasta>/.arch`, or copies the current workspace there when it has none. */
+/**
+ * A project with code and no `.arch`: draws it on screen from memory, then asks before writing anything into the
+ * folder. Returns `null` when the folder has nothing to draw, `false` when the person says no.
+ */
+async function drawProject(handle: DirHandleLike, target: StorageAdapter): Promise<boolean | null> {
+  if (typeof Worker === 'undefined') return null;
+  showToast(uiText('Lendo e analisando a pasta…'));
+  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale() });
+  if (!reply.files) return null;
+  const drawn = createMemoryAdapter(Object.fromEntries(reply.changes.flatMap(({ path, text }) => (text === null ? [] : [[path, text]]))), uiText('Prévia (nada gravado)'));
+  const previous = { adapter, folder };
+  await openWith(drawn, () => newWorkspace(handle.name));
+  await workspace.openDiagram('repository').catch(() => {});
+  requestFit();
+  // Let the drawing reach the screen before the question covers it.
+  await new Promise((painted) => setTimeout(painted, 600));
+  if (window.confirm(uiText('Esta é a arquitetura de “{0}”, lida de {1} arquivos. Criar {2} na pasta para guardá-la? Nenhum outro arquivo é alterado.', [handle.name, reply.files, target.label]))) {
+    await writeFiles(target, await readFiles(drawn, () => true));
+    sayUnreadable(reply.unreadable);
+    return true;
+  }
+  if (previous.adapter) await openWith(previous.adapter, () => newWorkspace(handle.name), previous.folder);
+  return false;
+}
+
+/** "Abrir pasta…": opens `<pasta>/.arch`; a project without one is drawn first, an empty folder can take a copy. */
 export async function openFolderPicker(): Promise<void> {
   try {
     if(await (await import('./openRepositoryFolder')).openRepositoryFolder())return;
@@ -595,18 +649,29 @@ export async function openFolderPicker(): Promise<void> {
     }
     const handle = await pickFolder();
     if (!handle) return;
+    if (!(await requestPermission(handle))) {
+      showToast(folderPermissionMessage());
+      return;
+    }
     await changeProject(async () => {
       const catalog = catalogStore.getState().catalog;
-      const previous = catalog?.entries.find((entry) => entry.id === catalogStore.getState().activeId)?.location;
+      const activeId = catalogStore.getState().activeId;
+      const previous = catalog?.entries.find((entry) => entry.id === activeId)?.location;
       const target = createFolderAdapter(handle);
       const current = workspace.store.getState().data;
-      const copying = (await target.read('strukt.json')) === null;
-      let projectId = copying ? catalogStore.getState().activeId ?? undefined : undefined;
+      const empty = (await target.read('strukt.json')) === null;
+      // The browser's first workspace stays listed as it is; any other one moves into an empty folder, as before.
+      let projectId = empty && activeId !== LEGACY_WORKSPACE ? activeId ?? undefined : undefined;
       for (const entry of catalog?.entries ?? []) if (entry.location.kind === 'folder' && (entry.location.handle === handle || await handle.isSameEntry?.(entry.location.handle))) projectId = entry.id;
-      if (!projectId) assertBetaGrowth('workspaces', catalog?.entries.length ?? 0, (catalog?.entries.length ?? 0) + 1);
-      if (copying) {
-        if (!current || !window.confirm(uiText("A pasta “{0}” não tem um workspace do Joinlet. Copiar o workspace atual para {1}?", [handle.name, target.label]))) return;
-        if (adapter) await writeFiles(target, await extraFiles(adapter));
+      const entries = catalog?.entries ?? [];
+      if (!projectId) assertBetaGrowth('workspaces', workspaceCount(entries), workspaceCount([...entries, { id: '', location: { kind: 'folder', handle } }]));
+      if (empty) {
+        const drawn = await drawProject(handle, target);
+        if (drawn === false) return;
+        if (drawn === null) {
+          if (!current || !window.confirm(uiText("A pasta “{0}” não tem um workspace do Joinlet. Copiar o workspace atual para {1}?", [handle.name, target.label]))) return;
+          if (adapter) await writeFiles(target, await extraFiles(adapter));
+        }
       }
       await openFolder(handle, () => workspace.store.getState().data!, uiText("Workspace aberto em {0}.", [target.label]), projectId);
       await leaveRepository(previous?.kind === 'repository' ? previous.root : undefined);
@@ -614,7 +679,7 @@ export async function openFolderPicker(): Promise<void> {
       catalogStore.setState({ open: false });
     });
   } catch (err) {
-    showToast(uiText("Não foi possível abrir a pasta: {0}", [reason(err)]));
+    showToast(uiText("Não foi possível abrir a pasta: {0}", [folderError(err)]));
   }
 }
 
@@ -708,7 +773,11 @@ export function shouldWarnOnUnload(): boolean {
 
 export function guardUnsavedChanges(): void {
   // Page lifecycle events cannot await asynchronous saves. Flush opportunistically, but never claim durability.
-  const flush = () => { void flushCodeEdits().then(() => workspace.flush()).catch(() => {}); };
+  const flush = () => {
+    // First, synchronously: the async write below may not survive the page.
+    workspace.stash();
+    void flushCodeEdits().then(() => workspace.flush()).catch(() => {});
+  };
   window.addEventListener('beforeunload', (event) => {
     if (!shouldWarnOnUnload()) return;
     flush();
