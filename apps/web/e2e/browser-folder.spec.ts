@@ -147,6 +147,7 @@ test('after closing the browser, one button asks for the folder again', async ()
 test('writing revoked after the folder was opened is explained', async () => {
   test.setTimeout(60_000);
   const b = await inFolder('revoked');
+  await b.page.waitForTimeout(2000); // the browser remembers the folder just after showing it
   await b.context.close();
   const again = await profile('revoked', 2);
   await again.page.goto(`${origin}/app/?lang=pt-BR`);

@@ -26,7 +26,7 @@ import { requestFit, showToast } from '../ui/uiStore';
 import { versionStore } from '../versions/session';
 import { setAccessEndedHandler } from './accessEnded';
 import { workspace } from './appWorkspace';
-import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission, hasStash } from './folder';
+import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission, hasStash, dropStash } from './folder';
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
 import { folderError, folderPermissionMessage, folderUnavailable, isOffline } from './folderUnavailable';
@@ -38,8 +38,11 @@ import type { AnalyzeReply, AnalyzeRequest } from './analyzeFolder.worker';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
-import { catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog, workspaceCount } from './catalog';
+import { catalogHooks, catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog, workspaceCount } from './catalog';
 import type { WorkspaceLocation } from './catalog';
+
+// A project that left the list takes its kept text along; text still waiting to be written stays.
+catalogHooks.left = (id) => { if (!hasStash(id)) dropStash(id); };
 
 export type BootPhase =
   | { kind: 'loading' }

@@ -76,3 +76,6 @@ export function showProjects(): void {
 export function showCreateWorkspace(): void {
   catalogStore.setState({ creating: true, error: null });
 }
+
+/** Set by boot, which already holds what a project leaves behind: importing it from the storage chunk would cost the first load a file. */
+export const catalogHooks: { left?: (id: string) => void } = {};
