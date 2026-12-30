@@ -11,8 +11,9 @@ test('a focused edge pulses along its line, ending before the arrowhead', async 
 
   const pulse = edge.locator('.strukt-flow path').first();
   await expect(pulse).toHaveCount(1);
-  const line = await edge.locator('.react-flow__edge-path').getAttribute('d');
-  expect(await pulse.getAttribute('d')).toBe(line);
+  // Both read in one go: the line is still settling while the panel opens.
+  const [line, along] = await edge.evaluate((el) => ['.react-flow__edge-path', '.strukt-flow path'].map((part) => el.querySelector(part)!.getAttribute('d')));
+  expect(along).toBe(line);
 
   // The line (and so the pulse) ends short of the arrowhead's tip, which is the route's last point.
   const end = (d: string) => d.trim().split(/\s+/).slice(-2).map(Number);
