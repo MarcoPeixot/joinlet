@@ -6,7 +6,8 @@ import { createRemoteApp } from './app';
 
 const sha=(s:string)=>createHash('sha1').update(s).digest('hex');
 const blobs=new Map<string,string>(),trees=new Map<string,{path:string;type:string;sha:string;size?:number;mode:string}[]>(),flatTrees=new Map<string,Map<string,string>>(),commits=new Map<string,{tree:{sha:string};parents:string[]}>(),refs=new Map<string,string>();
-let commitCount=0,pullCount=0;const pulls:{html_url:string;body:string;head:{ref:string;repo:{full_name:string}}}[]=[];
+let commitCount=0,pullCount=0;
+let duringPublish:(()=>Promise<unknown>)|null=null;const pulls:{html_url:string;body:string;head:{ref:string;repo:{full_name:string}}}[]=[];
 const blob=(text:string)=>{const id=sha(text);blobs.set(id,text);return id;};
 function tree(files:Map<string,string>):string{
   const children=new Map<string,Map<string,string>>(),entries:{path:string;type:string;sha:string;size?:number;mode:string}[]=[];
@@ -35,7 +36,7 @@ const fake=async(input:RequestInfo|URL,init?:RequestInit)=>{
  const getBlob=path.match(/^\/repos\/org\/repo\/git\/blobs\/(.+)$/);if(getBlob)return json({encoding:'base64',content:Buffer.from(blobs.get(getBlob[1]!)!).toString('base64')});
  if(path==='/repos/org/repo/git/blobs'&&method==='POST')return json({sha:blob(Buffer.from(body.content,'base64').toString('utf8'))});
  if(path==='/repos/org/repo/git/trees'&&method==='POST'){const files=new Map(flatTrees.get(body.base_tree));for(const change of body.tree){if(change.sha===null)files.delete(change.path);else files.set(change.path,change.sha);}return json({sha:tree(files)});}
- if(path==='/repos/org/repo/git/commits'&&method==='POST'){commitCount++;const id=sha(JSON.stringify(body));commits.set(id,{tree:{sha:body.tree},parents:body.parents});return json({sha:id});}
+ if(path==='/repos/org/repo/git/commits'&&method==='POST'){await duringPublish?.();commitCount++;const id=sha(JSON.stringify(body));commits.set(id,{tree:{sha:body.tree},parents:body.parents});return json({sha:id});}
  if(path==='/repos/org/repo/merges'&&method==='POST'){const work=refs.get(body.base)!,source=refs.get(body.head)??body.head;if(work===source)return new Response(null,{status:204});const files=new Map(flatTrees.get(commits.get(work)!.tree.sha));for(const[path,id]of sourceFiles)files.set(path,id);refs.set(body.base,commit(files,[work,source]));return json({});}
  throw Error(`Unexpected mock GitHub request ${method} ${url.pathname}`);
 };
@@ -76,6 +77,11 @@ try{
   assert.deepEqual(await listed(mine),[]);
   await assert.rejects(()=>client.callTool({name:'get_sync_status',arguments:{}}));
   }finally{await client.close();}
+ // Disconnected while an analysis is publishing: the analysis records its own result and the token stays gone.
+ await request(`/api/repositories/${connected.id}/mcp`,{});
+ duringPublish=async()=>{assert.equal((await fetch(base+'/api/agents/disconnect',{method:'POST',headers:{cookie:`joinlet_session=${session.token}`,'x-strukt-csrf':session.csrf,'content-type':'application/json'},body:JSON.stringify({id:`repository:${connected.id}`})})).status,200);};
+ sourceFiles.set('src/api.ts',blob('import pg from "pg";\nexport const api=pg;\n'));refs.set('main',commit(sourceFiles,[refs.get('main')!]));remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();duringPublish=null;
+ const after=JSON.parse(remote.repositories.queue.get(connected.id)!.data);assert.equal(after.mcp,undefined);assert.ok(after.pullRequest);assert.equal(after.failures,0);
  assert.equal(remote.auth.accounts.get(account.id)!.github_id,null);assert.equal(remote.hosted.store.workspaceFor(account.id),primary);
  assert.equal(await remote.hosted.store.adapter(primary).read('diagrams/repository.strukt.json'),null);
  console.log('Joinlet GitHub worker smoke passed: pinned snapshots, source updates, one PR, batched commits and password account preservation.');

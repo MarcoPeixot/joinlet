@@ -16,6 +16,10 @@ it('never leaves a folder that is behind the Joinlet silently stuck when the con
   expect(execFileSync('bun',[new URL('./repositoryReconnectSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:90_000})).toContain('1 of 1 runs passed');
 },95_000);
 
+it('keeps deleted what was deleted while the connector was off, without reading an older checkout as a deletion',()=>{
+  expect(execFileSync('bun',[new URL('./repositoryOfflineDeleteSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:120_000})).toContain('Joinlet offline deletion smoke passed');
+},125_000);
+
 it('starts API and worker concurrently and preserves authenticated workspaces after restart',()=>{
  expect(execFileSync('bun',[new URL('./repositoryStartupSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet concurrent startup smoke passed');
 },65_000);

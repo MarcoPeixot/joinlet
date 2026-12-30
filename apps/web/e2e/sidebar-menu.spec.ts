@@ -24,8 +24,9 @@ test('an item shows one "…" menu on hover instead of three loose buttons', asy
   await expect(menu.getByRole('menuitem', { name: 'Renomear', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Sem pasta', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Excluir', exact: true })).toBeVisible();
-  // While the menu is open the "…" stays visible, even with the pointer on the menu.
-  await expect(more).toBeVisible();
+  // While the menu is open the "…" stays visible, even with the pointer on the menu. The open menu hides the rest
+  // of the page from assistive technology, so the button is asked for by role with hidden elements included.
+  await expect(page.getByRole('button', { name: 'Ações de Exemplo', exact: true, includeHidden: true })).toBeVisible();
 });
 
 test('the "…" sits at the right end of the row and its menu grows past the sidebar', async ({ page }) => {

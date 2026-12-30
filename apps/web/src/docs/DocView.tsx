@@ -23,7 +23,8 @@ import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
 import { editorTheme } from '../ui/editorTheme';
-import { showToast } from '../ui/uiStore';
+import { showToast, uiStore, useUi } from '../ui/uiStore';
+import { findPassage } from './find';
 import { applyFormat } from './format';
 import { livePreviewWithReferences, markdownHighlight } from './livePreview';
 import { commentMarks } from './commentMarks';
@@ -333,6 +334,22 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
   useEffect(() => {
     viewRef.current?.dispatch({ effects: live.reconfigure(mdReady ? livePreviewWithReferences(resolveCitations) : []) });
   }, [ready, live, mdReady, resolveCitations]);
+
+  // The search led here: show the passage (in the text, whatever form was open) and select it.
+  const passage = useUi((s) => s.passage);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!active || !ready || !view || passage?.slug !== slug) return;
+    setMode('edit');
+    // After the palette has given focus back and the editor is visible again.
+    const timer = setTimeout(() => {
+      const hit = findPassage(view.state.doc.toString(), passage.query);
+      if (hit) view.dispatch({ selection: { anchor: hit.from, head: hit.to }, effects: EditorView.scrollIntoView(hit.from, { y: 'center' }) });
+      view.focus();
+      uiStore.setState({ passage: null });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [active, ready, slug, passage]);
 
   const insertOutline = (template: 'outline' | 'adr' = 'outline') => {
     const view = viewRef.current;

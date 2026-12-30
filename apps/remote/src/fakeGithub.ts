@@ -17,7 +17,7 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
   interface Pull { number: number; html_url: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; head: { ref: string; sha: string; repo: { full_name: string } } }
   const repo = { id: 1, full_name: 'org/repo', private: true, default_branch: 'main', archived: false, disabled: false, permissions: { push: true } };
   const pulls: Pull[] = [];
-  type Failure = 'down' | 'timeout' | 'cut' | '500' | '502' | '401' | 'forbidden' | 'protected' | 'gone' | 'ratelimit' | 'refuse-pull' | 'lost-answer';
+  type Failure = 'down' | 'timeout' | 'cut' | '500' | '502' | '401' | 'forbidden' | 'protected' | 'protected-classic' | 'gone' | 'ratelimit' | 'refuse-pull' | 'lost-answer';
   let failure: Failure | null = null;
   let calls: string[] = [];
   let before: { match: RegExp; run: () => void } | null = null;
@@ -52,6 +52,8 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     if (!rest) return json(repo);
     if (/^\/rules\/branches\//.test(rest)) return json(failure === 'protected' ? [{ type: 'pull_request' }] : []);
     follow();
+    const branch = /^\/branches\/(.+)$/.exec(rest);
+    if (branch) return refs.has(branch[1]!) ? json({ protected: failure === 'protected-classic' }) : refused(404, 'Branch not found');
     if (rest === '/branches') return json([...refs.keys()].map((name) => ({ name })));
     if (rest === '/pulls' && method === 'GET') {
       const state = url.searchParams.get('state') ?? 'open', head = url.searchParams.get('head')?.split(':')[1];
@@ -81,6 +83,7 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     found = /^\/git\/refs\/heads\/(.+)$/.exec(rest);
     if (found) {
       if (failure === 'protected') return refused(422, 'Repository rule violations found: changes must be made through a pull request.');
+      if (failure === 'protected-classic') return refused(422, `Protected branch update failed for refs/heads/${found[1]}.`);
       if (!ancestors(body.sha).includes(refs.get(found[1]!)!)) return refused(422, 'Update is not a fast forward');
       refs.set(found[1]!, body.sha);
       if (failure === 'lost-answer') { failure = null; throw new TypeError('socket closed'); }
