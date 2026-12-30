@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRemoteApp } from "../../../remote/src/app";
 import { createRemoteCollaboration } from "../../../remote/src/collaboration";
-const probe = createServer().listen(0, "127.0.0.1");
+const probe = createServer().listen(Number(process.env.JOINLET_BROWSER_PORT ?? 0), "127.0.0.1");
 await once(probe, "listening");
 const port = (probe.address() as { port: number }).port;
 await new Promise<void>((resolve) => probe.close(() => resolve()));

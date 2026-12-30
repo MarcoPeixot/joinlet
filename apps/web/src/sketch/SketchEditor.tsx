@@ -7,6 +7,7 @@ import '@excalidraw/excalidraw/index.css';
 import { own } from '@strukt/core';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Theme } from '../ui/theme';
+import { uiStore } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 
 /** The app already saves, exports and themes: the canvas keeps only what edits the sketch itself. */
@@ -97,7 +98,14 @@ export default function SketchEditor({ slug, theme, active = true }: { slug: str
   };
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-canvas">
+    // Excalidraw keeps ⌘K even with nothing selected. With a selection it stays its "add link"; otherwise it is the app's search.
+    <div className="absolute inset-0 overflow-hidden bg-canvas" onKeyDownCapture={(event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return;
+      if (Object.keys(api.current?.getAppState().selectedElementIds ?? {}).length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      uiStore.setState({ paletteOpen: true });
+    }}>
       <Excalidraw excalidrawAPI={(value) => { api.current = value; }} viewModeEnabled={isViewOnly() || !active} handleKeyboardGlobally={false} initialData={initial} onChange={onChange} theme={theme} UIOptions={UI_OPTIONS} langCode={getLocale()} />
     </div>
   );
