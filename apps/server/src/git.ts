@@ -243,20 +243,24 @@ async function makeWayForPull(git: (args: string[]) => ReturnType<CommandRunner>
     const found = await git(['rev-parse', '--verify', '--quiet', name]);
     return found.code === 0 ? found.stdout.trim() : '';
   };
+  const modeAt = async (ref: string, path: string) => (await git(['ls-tree', '--full-tree', ref, '--', path])).stdout.slice(0, 6);
+  // Where what was sent left HEAD's history: a PR with several publications has earlier ones in between.
+  const fork = sent ? (await git(['merge-base', sent, 'HEAD'])).stdout.trim() : '';
   const coming: { path: string; incoming: string }[] = [];
   for (const path of dirty) {
     if (!path.startsWith(`${prefix}.arch/`) && !AGENT_CONFIG_PATHS.some((config) => path === `${prefix}${config}`)) return null;
     const [incoming, head, staged] = await Promise.all([blob(`${sha}:${path}`), blob(`HEAD:${path}`), blob(`:0:${path}`)]);
     way.left.add(path);
-    if (incoming === head) continue;
+    const modeChanged = !!incoming && !!head && (await modeAt(sha, path)) !== (await modeAt('HEAD', path));
+    if (incoming === head && !modeChanged) continue;
     if (staged !== head && staged !== incoming) return null;
     // hash-object on the file itself, so that the attributes of its path apply.
     const local = await git(['hash-object', '--', join(top, path)]);
     if (incoming !== (local.code === 0 ? local.stdout.trim() : '')) {
-      const own = sent && incoming === (await blob(`${sent}:${path}`)) && head === (await blob(`${sent}^:${path}`));
+      const own = fork && incoming === (await blob(`${sent}:${path}`)) && head === (await blob(`${fork}:${path}`));
       if (!own) return null;
     }
-    if (staged !== incoming) coming.push({ path, incoming });
+    if (staged !== incoming || modeChanged) coming.push({ path, incoming });
   }
 
   const told: string[] = [];
@@ -265,7 +269,7 @@ async function makeWayForPull(git: (args: string[]) => ReturnType<CommandRunner>
   };
   for (const { path, incoming } of coming) {
     told.push(path);
-    const mode = incoming ? (await git(['ls-tree', '--full-tree', sha, '--', path])).stdout.slice(0, 6) : '';
+    const mode = incoming ? await modeAt(sha, path) : '';
     const done = await git(incoming ? ['update-index', '--add', '--cacheinfo', `${mode},${incoming},${path}`] : ['update-index', '--force-remove', '--', join(top, path)]);
     if (done.code !== 0) { way.failed = true; break; }
   }
