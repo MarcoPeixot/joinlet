@@ -990,13 +990,13 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         scheduleManifest();
         return true;
       }
-      const { mergeFile } = await import('@strukt/workspace/repository-merge');
+      const { join } = await import('./join');
       const [, kind, slug] = /^(docs|sketches|diagrams)\/(.+?)(?:\.md|\.excalidraw|\.strukt\.json|\.layout\.json)$/.exec(path) ?? [];
       for (let attempt = 0; attempt < 5; attempt++) {
         if (session !== s) return false;
         const current = workspaceFiles(s.data)[path];
         if (current === undefined) return false;
-        const next = current === sent ? disk : mergeFile(path, sent, current, disk, prefer).text ?? current;
+        const next = current === sent ? disk : join(path, sent, current, disk, prefer).text ?? current;
         if ((kind === 'docs' || kind === 'sketches') && slug) {
           saver.seed({ [path]: disk });
           setData({ ...s.data, [kind]: { ...s.data[kind], [slug]: next } });
@@ -1333,20 +1333,22 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         const changed = () => new Error('The workspace changed while it was being read.');
         if (keepEdits && (held.hasPending() || diagram.getState().pending || overtaken())) throw changed();
         const before = workspaceFiles(s.data);
-        // The disk has a newer version: a queued write would clobber it. What is typed while the disk
-        // is read stays queued until both have met.
-        if (!keepEdits) held.cancel();
+        // Nothing is written by itself until what is typed while the disk is read has met what is there.
         held.hold();
         try {
           const stored = await s.adapter.snapshot?.();
           // Before anything is taken from the answer: what the person started while it was on the way wins.
           if (overtaken()) throw changed();
-          const forget = keepEdits ? s.adapter.checkpoint?.() : undefined;
+          // Giving up must leave the next write checked against what was stored before this read.
+          const forget = s.adapter.checkpoint?.();
           const loaded = await loadWorkspace(s.adapter, stored);
           if (!loaded) throw new Error(uiText("O workspace não existe mais no disco."));
           await beforeSwitch(true);
-          const { mergeFile } = await import('@strukt/workspace/repository-merge');
+          const { join } = await import('./join');
           const disk = workspaceFiles(loaded.data);
+          // A browser folder keeps the screen and sets the disk's version aside; shared storage keeps what is
+          // stored and sets aside what was typed.
+          const prefer = s.adapter.keepAside ? 'cloud' as const : 'folder' as const;
           const shared = isCollaborativeSource(s.adapter.label);
           // The open room owns these: the tab is ahead of the files.
           const roomPaths = shared ? [...[...collaborativeDocs.keys(), ...(collaborativeDoc ? [collaborativeDoc] : [])].map((slug) => docPath(slug)),
@@ -1363,13 +1365,13 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
               if (mine === before[path] && !room) continue;
               kept = true;
               if (mine === undefined) delete files[path];
-              else if (theirs === undefined || room) {
-                files[path] = mine;
-                if (theirs === undefined && before[path] !== undefined && !room) aside.push([path, mine]);
-              } else {
-                const merged = mergeFile(path, before[path] ?? null, mine, theirs, 'cloud');
-                files[path] = merged.text ?? mine;
-                if (merged.conflict) aside.push([path, theirs]);
+              else if (room || (theirs === undefined && before[path] === undefined)) files[path] = mine;
+              // Deleted there while edited here: it stays deleted, and the text is set aside.
+              else if (theirs === undefined) aside.push([path, mine]);
+              else {
+                const merged = join(path, before[path] ?? null, mine, theirs, prefer);
+                files[path] = merged.text ?? theirs;
+                if (merged.conflict) aside.push([path, prefer === 'cloud' ? theirs : mine]);
               }
             }
             const read = async (path: string) => files[path] ?? null;
@@ -1378,7 +1380,10 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
           } while (s.data !== screen);
           if (session !== s) return [];
           if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+          const keep = (s.adapter.keepAside ?? s.adapter.keepRefused)?.bind(s.adapter);
+          // Nowhere to put the version that would lose: show neither, and try again later.
           if (overtaken()) { forget?.(); throw changed(); }
+          if (aside.length && !keep) { forget?.(); throw new Error(uiText("O disco e a tela mudaram o mesmo trecho, então nada foi trocado.")); }
 
           const { view, diagram: slug } = store.getState();
           const keeps = slug !== null && own(next.diagrams, slug) !== undefined;
@@ -1386,15 +1391,20 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
           // An open diagram the disk did not change keeps its history and whatever is being edited on it.
           const same = keeps && after[diagramPath(slug)] === now[diagramPath(slug)] && after[layoutPath(slug)] === now[layoutPath(slug)];
           if (same) next = { ...next, diagrams: { ...next.diagrams, [slug]: screen.diagrams[slug]! } };
+          held.cancel();
           held.forget();
           held.seed(disk);
           setData(next);
+          const wanted = workspaceFiles(next);
+          for (const path of new Set([...Object.keys(before), ...Object.keys(now)])) {
+            if (now[path] !== before[path] && wanted[path] !== disk[path] && !roomPaths.includes(path)) held.schedule(path, () => workspaceFiles(s.data)[path] ?? null);
+          }
           const shown = keeps ? slug : next.manifest.diagrams[0]?.slug ?? null;
           if (!same) load(shown);
           const stays = view.kind === 'board' || (view.kind === 'diagram' ? shown !== null
             : own(view.kind === 'doc' ? next.docs : next.sketches, view.slug) !== undefined);
           store.setState({ view: stays ? view : shown ? { kind: 'diagram' } : { kind: 'board' }, external: null });
-          for (const [path, text] of aside) await s.adapter.keepAside?.(path, text);
+          for (const [path, text] of aside) await keep!(path, text);
           return loaded.warnings;
         } finally {
           held.release();

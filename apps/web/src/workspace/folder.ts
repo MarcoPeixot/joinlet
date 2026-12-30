@@ -65,7 +65,7 @@ export interface DiskMerge {
   /** The disk's version, kept aside when both changed the same place. */
   copy: string | null;
   /** Call once the screen shows `disk`: from then on that is what a write is compared against. */
-  adopted(): void;
+  adopted(): void; dismiss(): void;
 }
 export const folderNotices: { merged?: (merge: DiskMerge) => void; stashFailed?: () => void } = {};
 /**
@@ -74,6 +74,15 @@ export const folderNotices: { merged?: (merge: DiskMerge) => void; stashFailed?:
  */
 const COPIES = '.joinlet-disco';
 const KEPT_PER_FILE = 3;
+/** The copies the person has not dismissed, so the notice comes back after a reload. */
+const KEPT = 'joinlet:kept:';
+type Kept = { path: string; copy: string };
+const readKept = (key: string): Kept[] => {
+  try { return JSON.parse(localStorage.getItem(key) ?? '[]') as Kept[]; } catch { return []; }
+};
+const writeKept = (key: string, list: Kept[]) => {
+  try { if (list.length) localStorage.setItem(key, JSON.stringify(list)); else localStorage.removeItem(key); } catch { /* the copy is still on disk */ }
+};
 const STASH = 'joinlet:pending:';
 type Stash = Record<string, { base: string | null; text: string | null }>;
 const readStash = (key: string): Stash => {
@@ -90,7 +99,10 @@ const writeStash = (key: string, entries: Stash) => {
 };
 /** Whether a project still has text waiting for its folder. */
 export const hasStash = (navigationId: string): boolean => Object.keys(readStash(STASH + navigationId)).length > 0;
-export const dropStash = (navigationId: string): void => writeStash(STASH + navigationId, {});
+export const dropStash = (navigationId: string): void => {
+  writeStash(STASH + navigationId, {});
+  writeKept(KEPT + navigationId, []);
+};
 
 /**
  * Workspace in `<folder>/.arch/`. `createWritable()` writes to a swap file that replaces the
@@ -122,6 +134,8 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
   /** The text of each file as the app last read or wrote it: what a write is compared against. */
   const seen = new Map<string, string | null>();
   const key = navigationId ? STASH + navigationId : null;
+  const keptKey = navigationId ? KEPT + navigationId : null;
+  const dismiss = (copy: string) => { if (keptKey) writeKept(keptKey, readKept(keptKey).filter((k) => k.copy !== copy)); };
   const stored = async (path: string): Promise<string | null> => {
       const at = await parentOf(root, path, false);
       if (!at) return null;
@@ -161,6 +175,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     const same: string[] = [];
     for await (const entry of dir.values()) if (entry.name.startsWith(file) && /^\d+\.bak$/.test(entry.name.slice(file.length))) same.push(entry.name);
     for (const old of same.sort().slice(0, -KEPT_PER_FILE)) if (old !== name) await dir.removeEntry(old);
+    if (keptKey) writeKept(keptKey, [...readKept(keptKey).filter((k) => k.path !== path), { path, copy }]);
     return copy;
   };
   const forget = (path: string) => {
@@ -171,7 +186,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
 
   /** After the write has resolved, so that whoever asked for it has recorded it first. */
   const tell = (path: string, sent: string, disk: string, copy: string | null) =>
-    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
+    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, dismiss: () => { if (copy) dismiss(copy); }, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
 
   const adapter: StorageAdapter = {
     kind: 'folder',
@@ -182,6 +197,12 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       return text;
     },
     async write(path, text) {
+      // Deleted from outside while being edited: recreating it would leave a file no list shows.
+      if (/^(docs|sketches)\//.test(path) && seen.get(path) != null && await stored(path) === null) {
+        tell(path, '', '', await keepCopy(path, text));
+        forget(path);
+        return;
+      }
       const disk = await changedOutside(path);
       let next = text, copy: string | null = null;
       if (disk !== null && disk !== text) {
@@ -224,6 +245,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
         seen.set(path, base);
         if (text === null) await adapter.remove(path);
         else await adapter.write(path, text);
+      }
+      for (const { path, copy } of keptKey ? readKept(keptKey) : []) {
+        if (await stored(copy) === null) dismiss(copy);
+        else tell(path, '', '', copy);
       }
       return adapter.read;
     },

@@ -306,7 +306,7 @@ test('deleting a node the disk just connected keeps both versions, and the other
   writeFileSync(join(b.dir, '.arch', path), JSON.stringify(model, null, 2) + '\n');
   await node(b.page, 'Kafka').click();
   await b.page.keyboard.press('Delete');
-  await expect(b.page.getByText(/a outra está guardada em \.arch\/\.joinlet-disco/)).toBeVisible({ timeout: 20_000 });
+  await expect(b.page.getByText(/guardada em \.arch\/\.joinlet-disco/)).toBeVisible({ timeout: 20_000 });
   expect(disk(b.dir, path)).not.toContain('do agente');
   await b.page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
   await expect.poll(() => disk(b.dir, path)).toContain('do agente');
@@ -385,4 +385,34 @@ test('the local engine running on the same folder and the tab do not undo each o
     expect(disk(dir, 'diagrams/repository.strukt.json')).toMatch(/redis/i);
     await expect(node(b.page, 'Feito na aba')).toBeVisible();
   } finally { motor.kill('SIGKILL'); }
+});
+
+test('a document deleted on disk while being typed is kept where the notice says, also after F5, until dismissed', async () => {
+  test.setTimeout(90_000);
+  const b = await withDocs('deleted', 2);
+  await b.page.keyboard.type('antes.');
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md')).toContain('antes.');
+  rmSync(join(b.dir, '.arch/docs/doc-0.md'));
+  await b.page.keyboard.type(' depois de apagado.');
+  const notice = b.page.getByText(/guardada em \.arch\/\.joinlet-disco\/docs\/doc-0\.md/);
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  expect(disk(b.dir, 'docs/doc-0.md')).toBeNull();
+  await b.page.reload();
+  await reopen(b.page, b.dir);
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  const copy = (await notice.innerText()).match(/\.joinlet-disco\/\S+?\.bak/)![0];
+  expect(disk(b.dir, copy)).toContain('depois de apagado.');
+  await b.page.waitForTimeout(8000); // the saves of the reopening finish: what is written below is a separate change
+  const manifest = JSON.parse(disk(b.dir, 'strukt.json')!);
+  manifest.docs = manifest.docs.filter((d: { slug: string }) => d.slug !== 'doc-0');
+  writeFileSync(join(b.dir, '.arch/strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(sidebar(b.page).getByRole('button', { name: 'Documento 0', exact: true })).toHaveCount(0, { timeout: 20_000 });
+  await expect(b.page.getByRole('button', { name: 'Voltar para a outra versão' })).toHaveCount(0);
+  await b.page.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await b.page.reload();
+  await reopen(b.page, b.dir);
+  await expect(sidebar(b.page)).toBeVisible();
+  await b.page.waitForTimeout(3000);
+  await expect(notice).toHaveCount(0);
 });
