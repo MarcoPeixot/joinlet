@@ -61,14 +61,16 @@ test('chrome: ⌘B folds the sidebar, an empty canvas offers a start, the AI pil
   await expect(sidebar).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toBeVisible();
-  // No toggle button on desktop (⌘B and Configurações do it); the sidebar has no collapse button either.
-  await expect(page.getByRole('button', { name: /barra lateral/ })).toHaveCount(0);
+  // The top bar has no toggle on desktop; the sidebar has its own, in its header.
+  await expect(page.getByRole('banner').getByRole('button', { name: /barra lateral/ })).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: /barra lateral/ })).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+b');
   await expect(sidebar).toBeVisible();
 
-  await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+  // Clear of the tool palette, which floats over the canvas's top left corner.
+  await page.locator('.react-flow__pane').click({ position: { x: 200, y: 20 } });
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   await expect(page.locator('.react-flow__node')).toHaveCount(0);
@@ -172,7 +174,7 @@ test('code panel: ⌘Z in the editor is the app undo and never empties the diagr
   // The app undo restores the old box; re-adding Mobile from the text would place it anew.
   expect((await mobile.boundingBox())?.x).toBeCloseTo(before.x, 0);
   expect((await mobile.boundingBox())?.y).toBeCloseTo(before.y, 0);
-  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.keyboard.press('ControlOrMeta+Shift+Z');
   await expect(mobile).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await page.keyboard.press('ControlOrMeta+z');
