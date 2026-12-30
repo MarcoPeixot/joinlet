@@ -143,13 +143,13 @@
       },
       {
         "contains": "Joinlet multiple workspaces smoke passed",
-        "line": 90,
+        "line": 106,
         "path": "apps/remote/src/hostedWorkspacesSmoke.ts",
-        "snippet": "0af2dd87"
+        "snippet": "4eae3743"
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 190,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
@@ -2329,7 +2329,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 114,
+        "line": 116,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2461,7 +2461,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 190,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },

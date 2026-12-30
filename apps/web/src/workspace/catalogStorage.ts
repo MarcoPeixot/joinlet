@@ -68,8 +68,13 @@ export function parseCatalog(value: unknown): WorkspaceCatalog | null {
   return catalog;
 }
 
+/** This browser's projects, without touching the open list (a Cloud session shows the account's instead). */
+export async function readCatalog(): Promise<WorkspaceCatalog | null> {
+  return parseCatalog(await readMetadata('catalog'));
+}
+
 export async function loadCatalog(): Promise<WorkspaceCatalog | null> {
-  const catalog = parseCatalog(await readMetadata('catalog'));
+  const catalog = await readCatalog();
   catalogStore.setState({ catalog, available: true });
   return catalog;
 }

@@ -34,7 +34,7 @@ export function Toolbar({ center }: { center: () => { x: number; y: number } }) 
   const tip = { tooltipSide: row ? 'bottom' : 'right' } as const;
 
   return (
-    <div role="toolbar" aria-orientation={row ? 'horizontal' : 'vertical'} aria-label={uiText("Ferramentas do diagrama")} className="sk-diagram-tools sk-float absolute left-3 z-20 flex max-h-[80%] flex-col items-center gap-0.5 overflow-y-auto rounded-panel p-1 max-sm:left-1/2 max-sm:max-w-[calc(100%-24px)] max-sm:-translate-x-1/2 max-sm:flex-row max-sm:overflow-x-auto max-sm:overflow-y-hidden">
+    <div role="toolbar" aria-orientation={row ? 'horizontal' : 'vertical'} aria-label={uiText("Ferramentas do diagrama")} className="sk-diagram-tools sk-float absolute left-3 z-20 flex max-h-[80%] flex-col items-center gap-0.5 overflow-y-auto rounded-panel p-1 max-sm:right-3 max-sm:mx-auto max-sm:w-fit max-sm:flex-row max-sm:flex-wrap max-sm:justify-center max-sm:overflow-visible">
       <IconButton {...tip} label={uiText("Adicionar nó (N)")} disabled={locked} onClick={() => addNodeAt(center(), 'shape')}>
         <Square />
       </IconButton>

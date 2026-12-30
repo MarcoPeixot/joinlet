@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import {
+import { BetaLimitError,
   assertBetaManifest,
   checkCommentWrite,
   pinCommentIdentity,
@@ -62,6 +62,7 @@ export function createHostedStore(
     CREATE TABLE IF NOT EXISTS hosted_guests(id TEXT PRIMARY KEY, invite TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS hosted_settings(user INTEGER PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS hosted_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hosted_imports(owner INTEGER NOT NULL, draft TEXT NOT NULL, workspace TEXT NOT NULL, PRIMARY KEY(owner,draft));
     CREATE INDEX IF NOT EXISTS hosted_invites_workspace ON hosted_invites(workspace);`);
   // SQLite cannot drop a UNIQUE column constraint in place. Preserve IDs and revisions atomically.
   db.transaction(() => {
@@ -197,12 +198,42 @@ export function createHostedStore(
     audit(id,'workspace.created');
     return id;
   }).immediate;
-  const workspaceFor = db.transaction((userId: number) => {
+  const workspaceFor = db.transaction((userId: number, locale?: string) => {
     const row = db
       .query("SELECT id FROM hosted_workspaces WHERE owner=? ORDER BY created,rowid LIMIT 1")
       .get(userId) as { id: string } | null;
     if (row) return row.id;
-    return createWorkspace(userId,'My workspace');
+    return createWorkspace(userId, /^pt\b/i.test(locale ?? '') ? 'Meu workspace' : 'My workspace');
+  }).immediate;
+  /** A browser draft becomes one new workspace, all or nothing; sending the same draft again answers with it. */
+  const importWorkspace = db.transaction((userId: number, draft: unknown, files: unknown) => {
+    if (typeof draft !== 'string' || !/^[0-9a-f]{64}$/.test(draft) || !files || typeof files !== 'object' || Array.isArray(files))
+      throw new HostedError(400, 'Invalid workspace import.');
+    const made = db.query('SELECT workspace FROM hosted_imports WHERE owner=? AND draft=?').get(userId, draft) as { workspace: string } | null;
+    if (made) return made.workspace;
+    const entries = Object.entries(files as Record<string, unknown>);
+    let bytes = 0;
+    for (const [path, text] of entries) {
+      if (!validPath(path) || typeof text !== 'string') throw new HostedError(400, 'Invalid workspace import.');
+      const size = Buffer.byteLength(text);
+      if (size > 1_000_000) throw new HostedError(413, 'Workspace file is invalid or too large.');
+      bytes += size;
+    }
+    if (auth.beta.accountPlan(userId).id !== 'administrator' && bytes > MAX_BYTES) throw new HostedError(413, 'Workspace storage limit reached.');
+    const manifest = (files as Record<string, string>)[MANIFEST_PATH];
+    let name: unknown;
+    try {
+      assertBetaManifest(null, manifest!, auth.beta.accountPlan(userId));
+      name = JSON.parse(manifest!).name;
+    } catch (error) {
+      if (error instanceof BetaLimitError) throw error;
+      throw new HostedError(400, 'Invalid workspace import.');
+    }
+    const id = createWorkspace(userId, name as string);
+    db.query('DELETE FROM hosted_files WHERE workspace=?').run(id);
+    for (const [path, text] of entries) db.query('INSERT INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(id, path, text as string);
+    db.query('INSERT INTO hosted_imports(owner,draft,workspace) VALUES (?,?,?)').run(userId, draft, id);
+    return id;
   }).immediate;
   const inviteRow = (id: string) =>
     db.query("SELECT * FROM hosted_invites WHERE id=?").get(id) as {
@@ -227,6 +258,7 @@ export function createHostedStore(
     adapter,
     workspaceFor,
     createWorkspace,
+    importWorkspace,
     listWorkspaces(userId: number, create = true) {
       if (create) workspaceFor(userId);
       const rows=db.query("SELECT w.id,w.created,w.opened,f.text FROM hosted_workspaces w LEFT JOIN hosted_files f ON f.workspace=w.id AND f.path='strukt.json' WHERE w.owner=? ORDER BY w.opened DESC,w.created DESC,w.id").all(userId) as {id:string;created:number;opened:number;text:string|null}[];
@@ -260,8 +292,8 @@ export function createHostedStore(
       userId: number;
       csrf: string;
       login?: string;
-    }, requestedWorkspace?: string): HostedAccess {
-      const workspace = requestedWorkspace ?? workspaceFor(user.userId);
+    }, requestedWorkspace?: string, locale?: string): HostedAccess {
+      const workspace = requestedWorkspace ?? workspaceFor(user.userId, locale);
       if(owner(workspace)!==user.userId)throw new HostedError(403,'This account cannot access that workspace.');
       return {
         workspace,

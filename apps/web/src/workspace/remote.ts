@@ -1,6 +1,6 @@
 import { identifyNavigation } from './navigation';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
-import { systemMessage, uiText } from '../i18n';
+import { systemMessage, uiText, getLocale } from '../i18n';
 import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
@@ -29,7 +29,8 @@ export async function remoteSession(): Promise<RemoteConnection> {
   setRequestCsrf(undefined);
   setRequestWorkspace(undefined);
   const requested=typeof location==='undefined'?null:new URLSearchParams(location.search).get('workspace');
-  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):'')).catch(() => null);
+  // A new account's first workspace is named in this language.
+  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):''), { headers: { 'x-joinlet-locale': getLocale() } }).catch(() => null);
   if (!response) return null;
   if (response.status === 401) {
     const body = await response.json().catch(() => ({})) as { mcpUrl?: string; code?: string; error?: string };

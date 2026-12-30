@@ -8,15 +8,26 @@ export function registerTranslations(messages: Readonly<Record<string, string>>)
   Object.assign(catalog, messages);
   errorPatterns = undefined;
 }
-function readLocale(): Locale {
+const supported = (value: string | null): value is Locale => value === 'en' || value === 'pt-BR';
+/** The person's choice (the link's `?lang`, then the saved one) wins; without one, the browser's language. */
+function readLocale(): { locale: Locale; chosen: boolean } {
+  let stored: string | null = null;
+  try { stored = localStorage.getItem(LOCALE_KEY); } catch { /* Blocked storage still follows the browser. */ }
   try {
     const query = new URLSearchParams(location.search).get('lang');
-    if (query === 'en' || query === 'pt-BR') return query;
-    return localStorage.getItem(LOCALE_KEY) === 'pt-BR' ? 'pt-BR' : 'en';
-  } catch { return 'en'; }
+    if (supported(query)) {
+      // A link carries `lang` only for a chosen language (see `appUrl`), so keep it on this origin too.
+      if (!supported(stored)) try { localStorage.setItem(LOCALE_KEY, query); } catch { /* The URL still carries it. */ }
+      return { locale: query, chosen: true };
+    }
+    if (supported(stored)) return { locale: stored, chosen: true };
+    return { locale: typeof window !== 'undefined' && /^pt\b/i.test(navigator.language) ? 'pt-BR' : 'en', chosen: false };
+  } catch { return { locale: 'en', chosen: false }; }
 }
-const locale = readLocale();
+const { locale, chosen } = readLocale();
 export function getLocale(): Locale { return locale; }
+/** False while the language only follows the browser. */
+export function isLocaleChosen(): boolean { return chosen; }
 
 /** Translate application-owned copy only. Never pass user documents, names, or AI output. */
 export function uiText(source: string, values?: readonly unknown[]): string {

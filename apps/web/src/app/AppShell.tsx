@@ -18,6 +18,7 @@ import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
 import { SPRING } from '../ui/motion';
+import { exampleSnapshot } from '../samples/example';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
@@ -47,6 +48,7 @@ const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
+const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
 const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
@@ -231,6 +233,7 @@ export function AppShell() {
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
         </div>
+        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} example={exampleSnapshot} /></Suspense></ChunkBoundary>}
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
         <ContextModalMount />
