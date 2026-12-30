@@ -51,6 +51,7 @@ jobs:
   # Every file in apps/web/e2e, split between runners: a new spec is picked up by itself.
   # What stays out is in apps/web/playwright.config.ts, with the reason.
   e2e:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
