@@ -485,13 +485,13 @@ describe('workspace', () => {
       diagram.getState().apply([{ op: 'add_node', id: 'API' }, { op: 'add_node', id: 'Fila' }], { API: { x: 0, y: 0 }, Fila: { x: 200, y: 0 } });
       await workspace.flush();
       // A shared room would own the open diagram: leave it, so it is joined like any file.
-      const colleague = () => { files.set('docs/notas.md', 'um do colega\n\ndois\n'); files.set('diagrams/visao-geral.strukt.json', colleagues); };
+      const colleague = () => { files.set('docs/notas.md', 'colega\n\ndois\n'); files.set('diagrams/visao-geral.strukt.json', colleagues); };
       colleague();
       let typed = false;
       const type = () => {
         if (typed) return;
         typed = true;
-        workspace.setDoc(doc, 'um meu\n\ndois\n');
+        workspace.setDoc(doc, 'meu\n\ndois\n');
         diagram.getState().apply([{ op: 'remove', id: 'Fila' }, { op: 'add_node', id: 'Minha' }], { Minha: { x: 400, y: 0 } });
       };
       const served = globalThis.fetch;
@@ -505,10 +505,10 @@ describe('workspace', () => {
       const { workspace, doc } = await meet(createRemoteAdapter({ repo: 'a/b', csrf: 'x', ...(mode && { mode }) } as never), files);
       await workspace.reload();
       await workspace.flush();
-      expect(workspace.store.getState().data!.docs[doc]).toBe('um do colega\n\ndois\n');
-      expect(files.get('docs/notas.md')).toBe('um do colega\n\ndois\n');
+      expect(workspace.store.getState().data!.docs[doc]).toBe('colega\n\ndois\n');
+      expect(files.get('docs/notas.md')).toBe('colega\n\ndois\n');
       const box = keptStore.getState().kept.splice(0);
-      expect(box.find((entry) => entry.item === 'file:docs/notas.md')?.text).toBe('um meu\n\ndois\n');
+      expect(box.find((entry) => entry.item === 'file:docs/notas.md')?.text).toBe('meu\n\ndois\n');
     });
 
     it('no motor local: fica o que está na tela e a versão do disco é guardada', async () => {
@@ -516,9 +516,9 @@ describe('workspace', () => {
       const { workspace, doc } = await meet(createRepositoryAdapter('/repo'), files);
       await workspace.reload();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(workspace.store.getState().data!.docs[doc]).toBe('um meu\n\ndois\n');
-      expect(files.get('docs/notas.md')).toBe('um meu\n\ndois\n');
-      expect([...files].find(([path]) => path.startsWith('.joinlet-disco/docs/notas.md.'))?.[1]).toBe('um do colega\n\ndois\n');
+      expect(workspace.store.getState().data!.docs[doc]).toBe('meu\n\ndois\n');
+      expect(files.get('docs/notas.md')).toBe('meu\n\ndois\n');
+      expect([...files].find(([path]) => path.startsWith('.joinlet-disco/docs/notas.md.'))?.[1]).toBe('colega\n\ndois\n');
       expect(workspace.store.getState().save).toBe('saved');
     });
 

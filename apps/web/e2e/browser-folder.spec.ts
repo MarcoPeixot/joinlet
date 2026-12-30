@@ -430,11 +430,11 @@ test('a document deleted on disk while being typed is kept where the notice says
 test('deleting and undoing a document keeps the way back to its other version', async () => {
   test.setTimeout(90_000);
   const b = await withDocs('undo-kept', 2);
-  changeOnDisk(b.dir, 'docs/doc-0.md', 'fim', 'fim do disco');
+  changeOnDisk(b.dir, 'docs/doc-0.md', 'fim', 'final do disco');
   await b.page.keyboard.press('ControlOrMeta+ArrowUp');
   await b.page.keyboard.press('ControlOrMeta+End');
   await b.page.keyboard.press('ArrowUp');
-  await b.page.keyboard.type(' da tela');
+  await b.page.keyboard.type('s da tela');
   const back = b.page.getByRole('button', { name: 'Voltar para a outra versão' });
   await expect(back).toBeVisible({ timeout: 20_000 });
   await itemAction(b.page, 'Documento 0', 'Excluir');
