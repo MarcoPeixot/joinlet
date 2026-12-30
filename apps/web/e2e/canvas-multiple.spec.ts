@@ -145,3 +145,17 @@ test('the diagram-area menu fits a phone and saves an empty area in the same fil
   await page.reload();
   await expect(page.locator('.strukt-group[data-canvas-frame]')).toHaveCount(1);
 });
+
+test('a node added right after an empty area keeps its name field', async ({ page }) => {
+  await page.goto('/app/');
+  await page.getByRole('button', { name: 'Adicionar diagrama ao canvas', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Diagramas no canvas', exact: true });
+  await picker.getByLabel('Nome do diagrama no canvas').fill('Novo fluxo');
+  // Forced order: the closing picker hands focus back from a zero timer, held here until after the click below.
+  await page.evaluate(() => { const real = window.setTimeout; window.setTimeout = ((run: TimerHandler, wait?: number, ...args: unknown[]) => real(run, wait || 800, ...args)) as typeof window.setTimeout; });
+  await picker.getByRole('button', { name: 'Criar área vazia', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await page.getByRole('button', { name: 'Adicionar nó (N)', exact: true }).click();
+  await page.waitForTimeout(1_500);
+  await expect(page.locator('.strukt-label-input')).toBeFocused();
+});
