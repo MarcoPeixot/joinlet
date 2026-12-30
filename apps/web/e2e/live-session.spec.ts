@@ -445,3 +445,21 @@ test('what was typed after a restored backup goes to the recovery box', async ({
   await expect(recovery(page).getByRole('textbox')).toHaveValue(/DEPOIS DA COPIA/, { timeout: 45_000 });
   await context.close();
 });
+
+test('the cursor of a doc left in a hidden tab goes away, and comes back with the person', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  const elsewhere = await browser.newContext(), other = await signedIn(elsewhere);
+  await openDoc(page);
+  await openDoc(other);
+  await page.keyboard.type('AQUI '); // editing keeps the tab open when another item is picked
+  const caret = other.locator('.cm-remote-caret');
+  await expect(caret).toHaveCount(1);
+  await item(page, 'Mapa').click();
+  await expect(caret).toHaveCount(0);
+  await page.getByRole('tab', { name: /Plano/ }).click();
+  await expect(caret).toHaveCount(1);
+  await expect(editor(page)).toContainText('AQUI');
+  await elsewhere.close();
+  await context.close();
+});
