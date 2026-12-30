@@ -9,6 +9,7 @@ import { createApp } from './app';
 import { createRepositoryService, chooseRepositoryFolder } from './repositories';
 import { localRepositoryAi } from './localRepositoryAi';
 import { createFsAdapter } from '@strukt/workspace/fs';
+import { isSyncedPath } from './collaborationHttp';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { REPOSITORY_STATE, RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
@@ -172,7 +173,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       if(!current||!lastStatus||!existsSync(current))return;
       const storage=createFsAdapter(join(current,'.arch')),files:Record<string,string|null>={};
       const stable=lastStatus.persistedRevision && ['ready','review','paused'].includes(lastStatus.phase);
-      const paths=stable?await storage.list():[],at=stable?await gitPosition(current):{head:null,moves:0};
+      const paths=stable?(await storage.list()).filter(isSyncedPath):[],at=stable?await gitPosition(current):{head:null,moves:0};
       // A .arch that was just generated says nothing about what the person deleted.
       if(stable&&remembered&&!lastStatus.initialized)for(const path of await deletedWhileOff(current,remembered,at))if(!paths.includes(path))files[path]=null;
       for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
