@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { emptyModel } from '@strukt/core';
 import { createMemoryAdapter } from './storage';
-import { serializeDiagram } from './diagram';
+import { deserializeDiagram, serializeDiagram } from './diagram';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, COLLAB_MAX_FIELD } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
-import { applyCollaborativeDiagramDelta, readCollaborativeDiagram } from './collaboration';
+import { applyCollaborativeDiagramDelta, arrangeCollaborativeDiagram, readCollaborativeDiagram, seedCollaborativeDiagram } from './collaboration';
 import { COLLAB_GONE, COLLAB_UPDATE, collaborationPacket, createCollaborationRooms } from './collaborationRoom';
 import { collaborationRoomName, createCollaborationStore } from './collaborationStore';
 import type { PersistedCollaborationRoom } from './collaborationStore';
@@ -525,5 +525,17 @@ describe('a diagram with no positions', () => {
     expect(after.Novo).toBeDefined();
     expect({ API: after.API, Banco: after.Banco }).toEqual(before);
     await h.store.release!(room);
+  });
+
+  it('arranges in slices, once: opening the room again computes nothing', async () => {
+    const doc = new Y.Doc();
+    const ids = Array.from({ length: 1200 }, (_, i) => `n${i}`);
+    seedCollaborativeDiagram(doc, deserializeDiagram(written(ids).json, written(ids).layout).snapshot);
+    let slices = 0;
+    doc.on('update', () => { slices++; });
+    expect(await arrangeCollaborativeDiagram(doc)).not.toBeNull();
+    expect(slices).toBe(3);
+    expect(Object.keys(readCollaborativeDiagram(doc)!.layout.nodes)).toHaveLength(1200);
+    expect(await arrangeCollaborativeDiagram(doc)).toBeNull();
   });
 });

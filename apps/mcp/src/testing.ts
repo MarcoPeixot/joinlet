@@ -54,7 +54,7 @@ export interface TestClient {
   close(): Promise<void>;
 }
 
-export async function connectClient(ws: McpWorkspace, options: { runner?: CommandRunner } = {}): Promise<TestClient> {
+export async function connectClient(ws: McpWorkspace, options: { runner?: CommandRunner; hosted?: boolean } = {}): Promise<TestClient> {
   const server = createStruktServer(ws, options);
   const client = new Client({ name: 'strukt-test', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
