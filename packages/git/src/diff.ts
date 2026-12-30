@@ -33,6 +33,8 @@ export interface DiagramDiff {
   title: string;
   changes: ModelChanges;
   edges: { prev: Record<ID, EdgeEl>; next: Record<ID, EdgeEl> };
+  /** What people call the elements whose id is not their name. */
+  names: Record<ID, string>;
 }
 
 export interface DiffResult {
@@ -77,7 +79,8 @@ export function diffWorkspaces(from: Side, to: Side): DiffResult {
     const title = from.data.manifest.diagrams.find((d) => d.slug === slug)?.title ?? to.data.manifest.diagrams.find((d) => d.slug === slug)!.title;
     const prev = own(from.data.diagrams, slug)?.model ?? emptyModel();
     const next = own(to.data.diagrams, slug)?.model ?? emptyModel();
-    return { slug, title, changes: compareModels(prev, next), edges: { prev: edgeMap(prev), next: edgeMap(next) } };
+    const names = Object.fromEntries([...Object.values(prev.elements), ...Object.values(next.elements)].flatMap((el) => (el.label ? [[el.id, el.label]] : [])));
+    return { slug, title, changes: compareModels(prev, next), edges: { prev: edgeMap(prev), next: edgeMap(next) }, names };
   });
   const docSlugs = [...new Set([...from.data.manifest.docs.map((d) => d.slug), ...to.data.manifest.docs.map((d) => d.slug)])].sort();
   const docs = { added: [] as string[], removed: [] as string[], changed: [] as string[] };
@@ -180,15 +183,17 @@ export function renderDiffMarkdown(result: DiffResult): string {
     if (!anyChange(c)) continue;
     changes++;
     lines.push(`### ${diagram.title} (\`${diagram.slug}\`)`, '');
-    if (c.elements.added.length) lines.push(`- Adicionados: ${c.elements.added.map((id) => `\`${id}\``).join(', ')}`);
-    if (c.elements.removed.length) lines.push(`- Removidos: ${c.elements.removed.map((id) => `\`${id}\``).join(', ')}`);
+    const name = (id: ID) => (own(diagram.names, id) ?? id).replace(/[`\s]+/g, ' ');
+    const link = (edge: EdgeEl | undefined, id: ID) => (edge ? `${name(edge.from)} → ${name(edge.to)}` : id);
+    if (c.elements.added.length) lines.push(`- Adicionados: ${c.elements.added.map((id) => `\`${name(id)}\``).join(', ')}`);
+    if (c.elements.removed.length) lines.push(`- Removidos: ${c.elements.removed.map((id) => `\`${name(id)}\``).join(', ')}`);
     const renamed = Object.entries(c.renamed);
     if (renamed.length) lines.push(`- Renomeados: ${renamed.map(([from, to]) => `\`${from}\` → \`${to}\``).join(', ')}`);
     const changed = c.elements.changed.filter((id) => !Object.hasOwn(c.renamed, id));
-    if (changed.length) lines.push(`- Alterados: ${changed.map((id) => `\`${id}\``).join(', ')}`);
-    if (c.edges.added.length) lines.push(`- Conexões adicionadas: ${c.edges.added.map((id) => `\`${endsOf(diagram.edges.next[id], id)}\``).join(', ')}`);
-    if (c.edges.removed.length) lines.push(`- Conexões removidas: ${c.edges.removed.map((id) => `\`${endsOf(diagram.edges.prev[id], id)}\``).join(', ')}`);
-    if (c.edges.changed.length) lines.push(`- Conexões alteradas: ${c.edges.changed.map((id) => `\`${endsOf(diagram.edges.next[id], id)}\``).join(', ')}`);
+    if (changed.length) lines.push(`- Alterados: ${changed.map((id) => `\`${name(id)}\``).join(', ')}`);
+    if (c.edges.added.length) lines.push(`- Conexões adicionadas: ${c.edges.added.map((id) => `\`${link(diagram.edges.next[id], id)}\``).join(', ')}`);
+    if (c.edges.removed.length) lines.push(`- Conexões removidas: ${c.edges.removed.map((id) => `\`${link(diagram.edges.prev[id], id)}\``).join(', ')}`);
+    if (c.edges.changed.length) lines.push(`- Conexões alteradas: ${c.edges.changed.map((id) => `\`${link(diagram.edges.next[id], id)}\``).join(', ')}`);
     if (c.style) lines.push('- Estilo do diagrama alterado');
     lines.push('');
   }
