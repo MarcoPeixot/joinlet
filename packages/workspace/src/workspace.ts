@@ -276,7 +276,7 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
   const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => read(docPath(slug)));
   manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) { lost.push(`“${title}” (${docPath(slug)})`); missingPaths.push(docPath(slug)); } });
   const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => read(sketchPath(slug)));
-  manifest.sketches.forEach(({ slug }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); });
+  manifest.sketches.forEach(({ slug, title }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); if (sketchTexts[index] === null) { lost.push(`“${title}” (${sketchPath(slug)})`); missingPaths.push(sketchPath(slug)); } });
   data.board = reconcileBoard(parseBoard(await read(BOARD_PATH)), manifest);
   // These items are listed but their content is gone: say which, instead of showing them empty in silence.
   if (lost.length) warnings.push(`Conteúdo não encontrado, o item aparece vazio: ${lost.join(', ')}.`);
