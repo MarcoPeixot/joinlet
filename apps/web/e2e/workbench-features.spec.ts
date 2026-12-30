@@ -82,7 +82,8 @@ for (const theme of ['dark', 'light'] as const) {
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toHaveCount(0);
     expect(await page.locator('body').evaluate(el => el.scrollWidth <= innerWidth)).toBe(true);
-    expect((await main.boundingBox())!.width).toBeGreaterThan(380);
+    // Polled: the dock narrows with a spring.
+    await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(380);
   });
 }
 

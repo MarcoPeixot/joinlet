@@ -279,6 +279,16 @@ describe('publish', { timeout: 30_000 }, () => {
     expect(await failed(send(repo))).toMatch(/Nada para publicar[^]*a\.strukt\.json[^]*Pull traz de volta a versão juntada/);
   });
 
+  it('names only the first files of an old folder and says how many more there are', async () => {
+    const repo = project();
+    for (let n = 1; n <= 8; n++) repo.write(`.arch/docs/n${n}.md`, '# N\n');
+    const done = await opened(send(repo));
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.branch);
+    repo.prs[0]!.state = 'MERGED';
+    for (let n = 1; n <= 8; n++) await rm(join(repo.dir, `.arch/docs/n${n}.md`));
+    expect(await failed(send(repo))).toMatch(/\(\.arch\/docs\/n1\.md(, [^,]+){4} \(\+3\)\)/);
+  });
+
   it('never lets a hook write to a branch of the person, and leaves no branch behind while it runs', async () => {
     const repo = project();
     edit(repo, 'API', 'Cache');
