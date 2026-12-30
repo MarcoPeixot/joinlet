@@ -1566,7 +1566,7 @@
           "contains": "'bun:sqlite'",
           "line": 7,
           "path": "apps/remote/src/collaboration.ts",
-          "snippet": "1b5ae207"
+          "snippet": "1e86ea9a"
         },
         {
           "contains": "'bun:sqlite'",
@@ -1833,10 +1833,16 @@
           "snippet": "00d1c5b0"
         },
         {
+          "contains": "import { CollaborationRefusal } from './collaborationSanitize';",
+          "line": 1,
+          "path": "packages/workspace/src/collaborationBudget.ts",
+          "snippet": "267cefad"
+        },
+        {
           "contains": "export * from './collaboration';",
           "line": 1,
           "path": "packages/workspace/src/collaborationEntry.ts",
-          "snippet": "e689c402"
+          "snippet": "874c5dda"
         },
         {
           "contains": "import * as Y from 'yjs';",
@@ -1867,12 +1873,6 @@
           "line": 1,
           "path": "packages/workspace/src/collaborationSqlite.ts",
           "snippet": "1b6d2440"
-        },
-        {
-          "contains": "import { writeBatch } from './repository/transaction';",
-          "line": 1,
-          "path": "packages/workspace/src/collaborationStore.ts",
-          "snippet": "2942bd32"
         },
         {
           "contains": "'node:fs/promises'",
