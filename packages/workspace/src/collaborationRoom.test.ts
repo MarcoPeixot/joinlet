@@ -92,7 +92,7 @@ describe('collaboration rooms', () => {
     expect((await rooms.people()).map((person) => person.name).sort()).toEqual(['Ana', 'Colaborador']);
   });
 
-  it('does not deliver an update when persistence fails', async () => {
+  it('does not deliver an update when persistence fails, and asks to try again instead of refusing it', async () => {
     const events: string[] = [];
     const roomDoc = new Y.Doc();
     const rooms = createCollaborationRooms({
@@ -100,7 +100,8 @@ describe('collaboration rooms', () => {
       append: async () => { throw new Error('disk full'); },
       project: () => {},
     });
-    const peer = (id: string) => ({ id, send: (packet: Uint8Array) => { if (packet[0] === COLLAB_UPDATE) events.push(`sent:${id}`); }, close: (code: number) => events.push(`closed:${id}:${code}`) });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const peer = (id: string) => ({ id, send: (packet: Uint8Array) => { if (packet[0] === COLLAB_UPDATE) events.push(`sent:${id}`); if (packet[0] === COLLAB_ERROR) events.push(`refused:${id}`); }, close: (code: number) => events.push(`closed:${id}:${code}`) });
     const a = peer('a');
     const b = peer('b');
     await rooms.join('doc', a);
@@ -109,8 +110,10 @@ describe('collaboration rooms', () => {
     const edit = new Y.Doc();
     edit.getText('content').insert(0, 'preservado');
     await rooms.receive('doc', a, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(edit)));
-    expect(events).toEqual(['closed:a:1011']);
+    expect(events).toEqual(['closed:a:1013']);
     expect(roomDoc.getText('content').toString()).toBe('');
+    expect(warn.mock.calls.flat().join('\n')).toContain('disk full');
+    warn.mockRestore();
   });
 
   it('tells a guest a refusal\'s own message but never an adapter\'s or SQLite\'s (paths of the host)', async () => {
@@ -132,9 +135,10 @@ describe('collaboration rooms', () => {
     fail = new CollaborationRefusal('Edição recusada: grande demais.');
     await rooms.receive('doc', peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(edit)));
     await rooms.error('doc', new CollaborationRefusal('Diagrama alterado fora do Joinlet contém erros.'));
-    expect(errors).toHaveLength(4);
+    // The failed write says nothing to the guest (it is retried); the projection error and both refusals do.
+    expect(errors).toHaveLength(3);
     expect(errors.join('\n')).not.toMatch(/home|owner|EACCES|\.arch/);
-    expect(errors.slice(2)).toEqual(['Edição recusada: grande demais.', 'Diagrama alterado fora do Joinlet contém erros.']);
+    expect(errors.slice(1)).toEqual(['Edição recusada: grande demais.', 'Diagrama alterado fora do Joinlet contém erros.']);
     // The host's log keeps the real cause.
     expect(warn.mock.calls.flat().join('\n')).toContain('EACCES');
     warn.mockRestore();
