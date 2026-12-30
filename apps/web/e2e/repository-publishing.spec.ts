@@ -74,21 +74,27 @@ test('connects through GitHub, shows the architecture at once and says why publi
   await other.reload();
   const otherSidebar = other.getByRole('navigation', { name: 'Workspace' });
   await expect(otherSidebar).toBeVisible();
+  // Not only the list, which is polled by itself: the whole workspace is read again.
+  const readAgain = other.waitForRequest(/\/api\/remote\/workspace\?.*all=1/, { timeout: 30_000 });
   await act('colleague/Runbook');
+  await readAgain;
   for (const tab of [sidebar, otherSidebar]) await expect(tab.getByText('Runbook', { exact: true })).toBeVisible({ timeout: 30_000 });
   await other.close();
 
   // What is created while the tab is reading the workspace again is kept, and so is what GitHub brought.
   let release = () => {}, asked = () => {};
   const held = new Promise<void>((done) => { release = done; }), reading = new Promise<void>((done) => { asked = done; });
-  await page.route('**/api/remote/workspace?*all=1', async (route) => { asked(); await held; await route.continue(); }, { times: 1 });
+  // The answer is taken now and delivered later: it does not have what is created in between.
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, async (route) => { const response = await route.fetch(); asked(); await held; await route.fulfill({ response }); }, { times: 1 });
   await act('colleague/Oncall');
   await reading;
   await sidebar.getByRole('button', { name: 'New diagram', exact: true }).click();
   await page.getByRole('textbox', { name: 'Diagram name', exact: true }).fill('Refunds');
   await page.keyboard.press('Enter');
   release();
-  for (const name of ['Refunds', 'Oncall']) await expect(sidebar.getByText(name, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(sidebar.getByText('Refunds', { exact: true })).toBeVisible({ timeout: 100 });
+  await expect(sidebar.getByText('Oncall', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.reload();
   for (const name of ['Refunds', 'Oncall', 'Runbook']) await expect(sidebar.getByText(name, { exact: true })).toBeVisible({ timeout: 30_000 });
   await openConnectPanel(page);
