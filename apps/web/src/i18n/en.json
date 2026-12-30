@@ -436,7 +436,6 @@
   "Corrija o JSON no painel Código antes de trocar de projeto ou diagrama.": "Fix the JSON in the Code panel before switching projects or diagrams.",
   "Corrija ou apague o arquivo em .arch/comments/ para voltar a comentar.": "Fix or delete the file in .arch/comments/ to comment again.",
   "Credenciais e endereços ficam só no servidor local (": "Credentials and URLs stay on the local server (",
-  "Cria a branch, commita": "Creates the branch and commits",
   "Cria e edita diagramas, documentos e sketches": "Creates and edits diagrams, documents, and sketches",
   "Criar": "Create",
   "Criar componente": "Create component",
@@ -1650,7 +1649,6 @@
   "do projeto: o agente passa a consultar antes de alterar.": "in the project: the agent consults it before making changes.",
   "documentar e evoluir.": "document, and evolve.",
   "duplo clique": "double-click",
-  "e as configurações MCP do projeto (nunca com force) e abre o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings (never with force), and opens a PR with the semantic diff in its body. The title becomes the commit subject.",
   "e atualizado sozinho a cada mudança nos diagramas e documentos.": "and updated automatically with every diagram and document change.",
   "e configure apenas o Client ID em": "and configure only the Client ID in",
   "e ele ganha Notificações.": "and it gains Notifications.",
@@ -3209,5 +3207,10 @@
   "Prévia (nada gravado)": "Preview (nothing written)",
   "Esta é a arquitetura de “{0}”, lida de {1} arquivos. Criar {2} na pasta para guardá-la? Nenhum outro arquivo é alterado.": "This is the architecture of “{0}”, read from {1} files. Create {2} in the folder to keep it? No other file is changed.",
   "O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a do disco está em .arch/{0}.": "The same place changed on screen and on disk. The screen version was kept; the disk version is in .arch/{0}.",
-  "O disco também tinha mudado: as duas mudanças foram juntadas.": "The disk had also changed: both changes were merged."
+  "O disco também tinha mudado: as duas mudanças foram juntadas.": "The disk had also changed: both changes were merged.",
+  "PR aberto, mas com conflito: {0}": "PR opened, but with a conflict: {0}",
+  "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
+  "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
+  "Sem trocar a sua branch, commita": "Without switching your branch, commits",
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
 }
