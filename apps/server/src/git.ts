@@ -1,7 +1,7 @@
 import { assertBetaGrowth, BetaLimitError } from '@strukt/workspace';
 import { isAbsolute, join, resolve } from 'node:path';
 import { lstat, mkdtemp, rename, rm, stat } from 'node:fs/promises';
-import { AGENT_CONFIG_PATHS, diffWorktree, pendingChanges, prStatus, publish, publishState, renderDiffMarkdown } from '@strukt/git';
+import { AGENT_CONFIG_PATHS, diffWorktree, pendingChanges, prStatus, publish, publishState, renderDiffMarkdown, lastPublished } from '@strukt/git';
 import type { CommandRunner } from '@strukt/git';
 import { createMemoryAdapter, loadWorkspace, openConcerns, parseCommentsPath, workspaceFiles, writeFiles } from '@strukt/workspace';
 import { checkEvidence } from '@strukt/workspace/health';
@@ -204,49 +204,76 @@ export async function updateGitWorktree(runner: CommandRunner, dir: string, acti
   const sha = next.stdout.trim();
   const manifest = await git(['ls-tree', sha, '--', '.arch/strukt.json']);
   if (manifest.code || !/^100(?:644|755) blob /.test(manifest.stdout)) return error('A branch de destino não contém um workspace do Joinlet.');
-  if (action === 'pull' && !(await dropAlreadyIncoming(git, dir, sha))) return error(dirtyMessage);
-  if (!(await clean()) || (await head()).stdout !== original.stdout || (await current()).stdout.trim() !== expectedBranch) return error('O repositório mudou durante a operação. Atualize o painel e tente novamente.');
-  const result = action === 'switch'
-    ? await git(['switch', '--no-guess', '--no-overwrite-ignore', '--', branch!])
-    : await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-overwrite-ignore', sha]);
-  return result.code ? error(result.stderr.trim() || 'Não foi possível atualizar a branch.') : { ok: true as const };
+  const way = action === 'pull' ? await makeWayForPull(git, dir, sha, expectedBranch) : null;
+  if (action === 'pull' && !way) return error(dirtyMessage);
+  let merged = false;
+  try {
+    const status = await git(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']);
+    const unexpected = status.code !== 0 || status.stdout.split('\0').filter(Boolean).some((entry) => !way?.left.has(entry.slice(3)));
+    if (way?.failed || unexpected || (await head()).stdout !== original.stdout || (await current()).stdout.trim() !== expectedBranch) return error('O repositório mudou durante a operação. Atualize o painel e tente novamente.');
+    const result = action === 'switch'
+      ? await git(['switch', '--no-guess', '--no-overwrite-ignore', '--', branch!])
+      : await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-overwrite-ignore', sha]);
+    merged = !result.code;
+    return result.code ? error(result.stderr.trim() || 'Não foi possível atualizar a branch.') : { ok: true as const };
+  } finally {
+    if (!merged) await way?.undo();
+  }
 }
 
 /**
  * After a published PR is merged, the files that were sent are still uncommitted here and would block the pull.
- * They are only removed when the folder already matches what the fast-forward brings, deletions included, and
- * nothing different is staged: then nothing is lost.
+ * Nothing in the folder is moved, rewritten or deleted here: only the index is told what is coming, so the
+ * fast-forward passes over a file that already matches it, or whose uncommitted change sits on top of what this
+ * person published and nobody else touched. A file equal to HEAD is not a change of theirs and takes what comes.
+ * Changes to files the pull does not touch stay. Anything else refuses. A pull that dies halfway loses nothing.
  */
-async function dropAlreadyIncoming(git: (args: string[]) => ReturnType<CommandRunner>, dir: string, sha: string): Promise<boolean> {
+async function makeWayForPull(git: (args: string[]) => ReturnType<CommandRunner>, dir: string, sha: string, branch: string) {
+  const way = { left: new Set<string>(), failed: false, undo: async () => {} };
   const status = await git(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']);
-  if (status.code !== 0) return false;
-  const paths = status.stdout.split('\0').filter(Boolean).map((entry) => entry.slice(3));
-  if (!paths.length) return true;
-  if ((await git(['merge-base', '--is-ancestor', 'HEAD', sha])).code !== 0) return false;
+  if (status.code !== 0) return null;
+  const dirty = status.stdout.split('\0').filter(Boolean).map((entry) => entry.slice(3));
+  if (!dirty.length) return way;
+  if ((await git(['merge-base', '--is-ancestor', 'HEAD', sha])).code !== 0) return null;
   const top = (await git(['rev-parse', '--show-toplevel'])).stdout.trim();
   const prefix = (await git(['rev-parse', '--show-prefix'])).stdout.trim();
+  const sent = await lastPublished((await git(['rev-parse', '--absolute-git-dir'])).stdout.trim(), branch);
   /** The blob at `ref:path`; empty when the file is not there. */
   const blob = async (name: string) => {
     const found = await git(['rev-parse', '--verify', '--quiet', name]);
     return found.code === 0 ? found.stdout.trim() : '';
   };
-  const inHead = new Map<string, boolean>();
-  for (const path of paths) {
-    if (!path.startsWith(`${prefix}.arch/`) && !AGENT_CONFIG_PATHS.some((config) => path === `${prefix}${config}`)) return false;
+  const modeAt = async (ref: string, path: string) => (await git(['ls-tree', '--full-tree', ref, '--', path])).stdout.slice(0, 6);
+  // Where what was sent left HEAD's history: a PR with several publications has earlier ones in between.
+  const fork = sent ? (await git(['merge-base', sent, 'HEAD'])).stdout.trim() : '';
+  const coming: { path: string; incoming: string }[] = [];
+  for (const path of dirty) {
+    if (!path.startsWith(`${prefix}.arch/`) && !AGENT_CONFIG_PATHS.some((config) => path === `${prefix}${config}`)) return null;
     const [incoming, head, staged] = await Promise.all([blob(`${sha}:${path}`), blob(`HEAD:${path}`), blob(`:0:${path}`)]);
+    way.left.add(path);
+    const modeChanged = !!incoming && !!head && (await modeAt(sha, path)) !== (await modeAt('HEAD', path));
+    if (incoming === head && !modeChanged) continue;
+    if (staged !== head && staged !== incoming) return null;
+    // hash-object on the file itself, so that the attributes of its path apply.
     const local = await git(['hash-object', '--', join(top, path)]);
-    if (incoming !== (local.code === 0 ? local.stdout.trim() : '') || (staged !== head && staged !== incoming)) return false;
-    inHead.set(path, head !== '');
-  }
-  for (const [path, tracked] of inHead) {
-    if (tracked) {
-      if ((await git(['checkout', 'HEAD', '--', `:/${path}`])).code !== 0) return false;
-    } else {
-      if ((await git(['rm', '--cached', '--force', '--quiet', '--ignore-unmatch', '--', `:/${path}`])).code !== 0) return false;
-      await rm(join(top, path), { force: true });
+    if (incoming !== (local.code === 0 ? local.stdout.trim() : '')) {
+      const own = fork && incoming === (await blob(`${sent}:${path}`)) && head === (await blob(`${fork}:${path}`));
+      if (!own) return null;
     }
+    if (staged !== incoming || modeChanged) coming.push({ path, incoming });
   }
-  return true;
+
+  const told: string[] = [];
+  way.undo = async () => {
+    if (told.length) await git(['reset', '-q', 'HEAD', '--', ...told.map((path) => `:/${path}`)]);
+  };
+  for (const { path, incoming } of coming) {
+    told.push(path);
+    const mode = incoming ? await modeAt(sha, path) : '';
+    const done = await git(incoming ? ['update-index', '--add', '--cacheinfo', `${mode},${incoming},${path}`] : ['update-index', '--force-remove', '--', join(top, path)]);
+    if (done.code !== 0) { way.failed = true; break; }
+  }
+  return way;
 }
 
 /** Repo info + pending `.arch/` changes, for the GitHub panel. */
