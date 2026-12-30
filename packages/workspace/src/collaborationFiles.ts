@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
+import { mergeTexts, textSplices } from './collaborationMerge';
 import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
@@ -77,24 +78,40 @@ export function projectedCollaborationFiles(
   return { [diagramPath(item.slug)]: json, [layoutPath(item.slug)]: positions };
 }
 
-/** Import a file edit made by CLI/MCP; a competing text edit is reported as a conflict. */
+/**
+ * Whether `disk` is a text the room itself had after `baseline`: a file it wrote and did not get to record. It is
+ * behind the database, so importing it would bring back what was typed over since.
+ */
+export function writtenByRoom(updates: Uint8Array[], baseline: string, disk: string): boolean {
+  const replay = new Y.Doc();
+  try {
+    let passed = false;
+    for (const update of updates) {
+      Y.applyUpdate(replay, update);
+      const text = replay.getText('content').toString();
+      if (text === baseline) passed = true;
+      else if (passed && text === disk) return true;
+    }
+    return false;
+  } finally { replay.destroy(); }
+}
+
+/** Import a file edit made by CLI/MCP; a text the doc also moved on from is merged with it (see `mergeTexts`). */
 export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>): void {
   if (item.kind === 'doc') {
     const old = before[docPath(item.slug)] ?? '';
-    const next = after[docPath(item.slug)] ?? '';
-    if (old === next) return;
+    const file = after[docPath(item.slug)] ?? '';
+    if (old === file) return;
     const text = doc.getText('content');
-    if (text.toString() !== old) throw new CollaborationRefusal('Documento alterado simultaneamente fora da sessão. Resolva o conflito antes de publicar.');
-    let prefix = 0;
-    while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
-    let suffix = 0;
-    while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-    // Insert before deleting: the new text keeps the removed text as its right neighbour, so a peer's concurrent
-    // insert after that text stays after it (deleting first lets Yjs place both by client id).
+    const current = text.toString();
+    const next = current === old ? file : mergeTexts(old, current, file);
+    // Only what differs is touched, so a peer's concurrent typing stays where it was. Insert before deleting: the new
+    // text keeps the removed text as its right neighbour, so an insert after that text stays after it.
     doc.transact(() => {
-      const inserted = next.slice(prefix, next.length - suffix);
-      text.insert(prefix, inserted);
-      text.delete(prefix + inserted.length, old.length - prefix - suffix);
+      for (const { at, remove, insert } of textSplices(current, next)) {
+        text.insert(at, insert);
+        text.delete(at + insert.length, remove);
+      }
     });
     return;
   }
