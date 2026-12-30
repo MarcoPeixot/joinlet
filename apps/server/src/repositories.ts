@@ -57,10 +57,13 @@ export function createRepositoryService(analyzer: () => RepositoryAnalyzer | und
       const id = crypto.randomUUID(), now = Date.now();
       const job: RepositoryJob = { id, root: reader.root, phase: 'queued', completed: 0, total: 0, analyzedRevision: null, persistedRevision: null, coverage: 'none', pending: [], proposals: [], metrics: { files: 0, reads: 0, aiCalls: 0, written: 0 }, created: now, updated: now };
       const c: Connection = { root: reader.root, locale, engine: new RepositoryEngine(reader, storage, analyzer()), job, listeners: new Set(), running: false, again: false };
-      const schedule = (sourceOnly=true) => { clearTimeout(c.timer); c.timer = setTimeout(() => {
+      // One timer for both kinds of event: an architecture edit still waiting is not downgraded by a later source event.
+      let architectureEdited=false;
+      const schedule = (sourceOnly=true) => { architectureEdited||=!sourceOnly; clearTimeout(c.timer); c.timer = setTimeout(() => {
         // A run in progress has no analyzed revision to compare with yet: wait for it instead of queueing a second one.
-        if(sourceOnly&&c.running){schedule(sourceOnly);return;}
-        void (async()=>{if(sourceOnly&&c.job.analyzedRevision){await reader.list();if(await reader.revision()===c.job.analyzedRevision)return;}if(connections.get(id)===c)start(c);})().catch(error=>notify(c,{phase:'error',error:String(error)}));},750); };
+        if(!architectureEdited&&c.running){schedule();return;}
+        const onlySource=!architectureEdited;architectureEdited=false;
+        void (async()=>{if(onlySource&&c.job.analyzedRevision){await reader.list();if(await reader.revision()===c.job.analyzedRevision)return;}if(connections.get(id)===c)start(c);})().catch(error=>notify(c,{phase:'error',error:String(error)}));},750); };
       try { const watcher = watch(reader.root, { recursive: true }, (_event, path) => {
         const p = String(path ?? '').replaceAll('\\','/');
         reader.invalidate(p);
