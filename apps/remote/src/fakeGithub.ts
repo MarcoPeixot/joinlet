@@ -14,13 +14,15 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
   const filesAt = (ref: string) => trees.get(commits.get(refs.get(ref) ?? ref)!.tree)!;
   refs.set('main', commit(new Map(Object.entries(files).map(([path, text]) => [path, blob(text)])), []));
 
-  interface Pull { number: number; html_url: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; head: { ref: string; repo: { full_name: string } } }
+  interface Pull { number: number; html_url: string; title: string; body: string; state: 'open' | 'closed'; merged: boolean; head: { ref: string; sha: string; repo: { full_name: string } } }
   const repo = { id: 1, full_name: 'org/repo', private: true, default_branch: 'main', archived: false, disabled: false, permissions: { push: true } };
   const pulls: Pull[] = [];
   type Failure = 'down' | 'timeout' | 'cut' | '500' | '502' | '401' | 'forbidden' | 'protected' | 'gone' | 'ratelimit' | 'refuse-pull' | 'lost-answer';
   let failure: Failure | null = null;
 
   const ancestors = (id: string): string[] => [id, ...(commits.get(id)?.parents.flatMap(ancestors) ?? [])];
+  /** An open PR's head follows its branch; a finished one keeps the commit it finished with. */
+  const follow = () => { for (const pull of pulls) if (pull.state === 'open') pull.head.sha = refs.get(pull.head.ref) ?? pull.head.sha; };
   const json = (value: unknown, status = 200, headers?: Record<string, string>) => Response.json(value, { status, headers });
   const refused = (status: number, message: string, headers?: Record<string, string>) => json({ message }, status, headers);
 
@@ -44,6 +46,8 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
       if (failure === 'forbidden') return refused(403, 'Resource not accessible by integration');
     }
     if (!rest) return json(repo);
+    if (/^\/rules\/branches\//.test(rest)) return json(failure === 'protected' ? [{ type: 'pull_request' }] : []);
+    follow();
     if (rest === '/branches') return json([...refs.keys()].map((name) => ({ name })));
     if (rest === '/pulls' && method === 'GET') {
       const state = url.searchParams.get('state') ?? 'open', head = url.searchParams.get('head')?.split(':')[1];
@@ -51,7 +55,7 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     }
     if (rest === '/pulls') {
       if (failure === 'refuse-pull') return refused(422, 'Validation Failed');
-      const pull: Pull = { number: pulls.length + 1, html_url: `https://github.com/${repo.full_name}/pull/${pulls.length + 1}`, title: body.title, body: body.body, state: 'open', merged: false, head: { ref: body.head, repo: { full_name: repo.full_name } } };
+      const pull: Pull = { number: pulls.length + 1, html_url: `https://github.com/${repo.full_name}/pull/${pulls.length + 1}`, title: body.title, body: body.body, state: 'open', merged: false, head: { ref: body.head, sha: '', repo: { full_name: repo.full_name } } };
       pulls.push(pull);
       return json(pull, 201);
     }
@@ -106,7 +110,9 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
       const work = refs.get(body.base), head = refs.get(body.head) ?? body.head;
       if (!work) return refused(404, 'Base does not exist');
       if (ancestors(work).includes(head)) return new Response(null, { status: 204 });
-      const common = ancestors(head).find((id) => ancestors(work).includes(id))!;
+      // The best common ancestor: a shared commit that no other shared commit already contains.
+      const shared = ancestors(head).filter((id) => ancestors(work).includes(id));
+      const common = shared.find((id) => !shared.some((other) => other !== id && ancestors(other).includes(id)))!;
       const from = filesAt(common), ours = filesAt(work), theirs = filesAt(head), merged = new Map(ours);
       for (const path of new Set([...from.keys(), ...theirs.keys()])) {
         if (from.get(path) === theirs.get(path)) continue;
@@ -132,6 +138,7 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     text(branch: string, path: string) { const id = filesAt(branch).get(path); return id ? blobs.get(id)! : null; },
     /** Merges or closes a pull request, as the button on GitHub does. */
     finish(number: number, how: 'merge' | 'close') {
+      follow();
       const pull = pulls[number - 1]!;
       pull.state = 'closed';
       if (how === 'merge') { pull.merged = true; refs.set('main', commit(filesAt(pull.head.ref), [refs.get('main')!, refs.get(pull.head.ref)!])); }

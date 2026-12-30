@@ -87,6 +87,7 @@ registerTranslations({
   "Conectando ao GitHub…": "Connecting to GitHub…",
   "Carregando seus repositórios…": "Loading your repositories…",
   "Arquitetura criada": "Architecture created",
+  "Sem código para ler: pasta vazia ou ignorada pelo Git": "No code to read: the folder is empty or ignored by Git",
   "Aguardando o comando. Esta tela avança sozinha quando a pasta conectar.": "Waiting for the command. This screen moves on by itself once the folder connects.",
   "Próximo passo": "Next step",
   "Próximo passo: deixe seu agente caprichar": "Next step: let your agent polish it",
@@ -144,7 +145,7 @@ const PROBLEM: Record<string, string> = {
   unavailable: 'O GitHub não está respondendo. Você não precisa fazer nada.',
 };
 /** Why publication stopped and what to do about it. */
-export function problemMessage(connection: { problem?: string; error?: string }): string {
+export function problemMessage(connection: { problem?: string | null; error?: string }): string {
   const { problem, error = '' } = connection;
   if (problem && Object.hasOwn(PROBLEM, problem)) return uiText(PROBLEM[problem]!) + ' ' + uiText('O Joinlet tenta de novo sozinho.');
   if (problem === 'conflict') {

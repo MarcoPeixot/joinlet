@@ -64,6 +64,13 @@ describe('findArchDir', () => {
     expect(await findArchDir(arch)).toEqual({ root, archDir: arch });
   });
 
+  it('never answers for a path that does not exist with the project above it', async () => {
+    const root = await tempDir();
+    await mkdir(join(root, '.arch'), { recursive: true });
+    await writeFile(join(root, '.arch', 'strukt.json'), '{}', 'utf8');
+    expect(await findArchDir(join(root, 'mistyped'))).toBeNull();
+  });
+
   it('returns null without a workspace', async () => {
     expect(await findArchDir(await tempDir())).toBeNull();
   });
@@ -89,6 +96,7 @@ describe('openWorkspaceAt and writeWorkspace', () => {
     await writeFile(join(arch, 'strukt.json'), printManifest(manifest), 'utf8');
     await writeFile(join(arch, 'diagrams', 'a.strukt'), 'API > DB\n', 'utf8');
 
+    await mkdir(join(root, 'apps'), { recursive: true });
     const opened = (await openWorkspaceAt(join(root, 'apps')))!;
     expect(opened.root).toBe(root);
     expect(opened.warnings[0]).toContain('convertido para diagrams/a.strukt.json');

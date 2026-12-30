@@ -32,6 +32,7 @@ import { BootScreen } from './BootScreen';
 import { CodeDock } from './CodeDock';
 import { useSidebarYield } from './dockLayout';
 import { ExternalChangesBanner } from './ExternalChangesBanner';
+import { RepositorySyncGate } from './RepositorySyncGate';
 import { RightDock } from './RightDock';
 import { PageHeading } from './PageHeading';
 import { Sidebar, SidebarToggle } from './Sidebar';
@@ -238,6 +239,7 @@ export function AppShell() {
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
           {!presenting && <CloudRepositoryWatch />}
+          {!presenting && <RepositorySyncGate />}
         </div>
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}

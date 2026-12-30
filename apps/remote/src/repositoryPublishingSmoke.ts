@@ -34,7 +34,7 @@ try {
   const published = () => (JSON.parse(github.text(workBranch(), '.arch/strukt.json')!) as { name: string }).name;
   const rename = async (name: string) => { await storage.write('strukt.json', JSON.stringify({ ...await manifest(), name }, null, 2) + '\n'); remote.repositories.changed(workspace, 'strukt.json'); };
   /** A minute or more goes by and the worker looks again. */
-  const later = async () => { clock += 6 * 60_000; await remote.repositories.reconcile(); };
+  const later = async () => { clock += 6 * 60_000; await remote.repositories.checkAll(); };
 
   let state = await run();
   assert.equal(state.problem, undefined, state.error);
@@ -102,7 +102,7 @@ try {
 
   // Merged: it shows, and the next edit opens another pull request.
   github.finish(1, 'merge');
-  await remote.repositories.reconcile();
+  await remote.repositories.checkAll();
   assert.equal((await view()).pullRequest?.state, 'merged');
   state = await run();
   assert.equal(state.problem, undefined, state.error);

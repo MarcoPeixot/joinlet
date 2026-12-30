@@ -86,7 +86,7 @@ export interface Workspace {
    * Opens the workspace stored in `adapter`; an empty adapter is initialized with `init()`. Returns load
    * warnings, plus one when the previous workspace's pending writes could not be saved.
    */
-  open(adapter: StorageAdapter, init: () => WorkspaceData, options?: { requireSaved?: boolean }): Promise<string[]>;
+  open(adapter: StorageAdapter, init: () => WorkspaceData, options?: { requireSaved?: boolean; unless?: () => boolean }): Promise<string[]>;
   openDiagram(slug: string): Promise<void>;
   show(view: View): Promise<void>;
   /** Creates an item (optional initial content) and opens it. Returns its slug. */
@@ -173,7 +173,7 @@ export interface Workspace {
    * Re-reads the open workspace from disk, keeping the current view when its item still exists.
    * Pending writes are dropped first: they are stale and would overwrite what is on disk now.
    */
-  reload(): Promise<string[]>;
+  reload(options?: { keepEdits?: boolean }): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -517,6 +517,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         // during `beforeSwitch`, must not let the workspace pretend it switched — the old mirror,
         // saver and every store field stay exactly as they were.
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+        // Never shown: the only caller that asks for this tries again later.
+        if (openOptions.unless?.()) throw new Error('The workspace changed while it was being read.');
 
         const remembered = options.navigation?.read(adapter);
         const first = remembered?.diagram && own(opened.diagrams, remembered.diagram) ? remembered.diagram : opened.manifest.diagrams[0]?.slug ?? null;
@@ -1164,16 +1166,18 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       store.setState({ external: null });
     },
 
-    async reload() {
+    async reload({ keepEdits = false } = {}) {
       const current = session;
       if (!current) return [];
       if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
       const { view, diagram: slug } = store.getState();
-      // The disk has a newer version: a queued write would clobber it.
-      saver?.cancel();
+      // The disk has a newer version: a queued write would clobber it. `keepEdits` (the server rewrote the
+      // workspace by itself) instead gives up when the person has, or makes while this reads, anything newer.
+      if (!keepEdits) saver?.cancel();
+      const before = current.data;
       const warnings = await api.open(current.adapter, () => {
         throw new Error(uiText("O workspace não existe mais no disco."));
-      });
+      }, keepEdits ? { unless: () => session !== current || current.data !== before || !!saver?.hasPending() || !!diagram.getState().pending } : {});
       const next = store.getState().data;
       if (next) {
         const keep = (candidate: View): View | null => {

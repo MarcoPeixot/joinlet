@@ -21,7 +21,7 @@ type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch
 /** The first architecture has been written; later syncs and AI refinement may still be pending. */
 const settled=(c:Connection)=>!!c.persistedRevision&&['ready','paused','review'].includes(c.phase);
 // "Paused" with a written architecture only means the optional AI pass has not run: the diagram exists.
-const phaseLabel=(c:Connection)=>c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
+const phaseLabel=(c:Connection)=>c.problem==='no_code'?'Sem código para ler: pasta vazia ou ignorada pelo Git':c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
 export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const [connections,setConnections]=useState<Connection[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[path,setPath]=useState(''),[pair,setPair]=useState<string|null>(null),[repos,setRepos]=useState<{name:string;branch:string}[]>([]),[repo,setRepo]=useState(''),[branch,setBranch]=useState(''),[branches,setBranches]=useState<string[]>([]);
   const [analyzing,setAnalyzing]=useState(false),[imported,setImported]=useState<number|null>(null);
@@ -76,7 +76,7 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
       {!available&&canPickFolder()&&<Button variant="secondary" onClick={()=>void openFolderPicker()}>{uiText('Abrir pasta no navegador (limitado)')}</Button>}
       {!available&&<p className="text-caption text-muted">{canPickFolder()?uiText('Acesso direto do navegador: salva .arch; Git e acompanhamento em segundo plano exigem o conector.'):uiText('Execute joinlet open no computador para habilitar pasta, Git e análise do projeto.')}</p>}
     </>}
-    {cloud&&(githubReturn()==='denied'||githubReturn()==='failed')&&!githubConnected&&<div role="alert" className="flex flex-col items-start gap-2 text-caption"><p>{uiText(githubReturn()==='denied'?'Você cancelou a autorização no GitHub. Nada mudou.':'O GitHub não concluiu a autorização. Nada mudou.')}</p><Button size="sm" disabled={busy} onClick={()=>void authorize()}>{uiText('Tentar de novo')}</Button></div>}
+    {cloud&&(githubReturn()==='denied'||githubReturn()==='failed')&&<div role="alert" className="flex flex-col items-start gap-2 text-caption"><p>{uiText(githubReturn()==='denied'?'Você cancelou a autorização no GitHub. Nada mudou.':'O GitHub não concluiu a autorização. Nada mudou.')}</p><Button size="sm" disabled={busy} onClick={()=>void authorize()}>{uiText('Tentar de novo')}</Button></div>}
     {cloud&&available&&connections.length===0&&<>
       {canPickFolder()&&<>
         <Button variant="primary" disabled={busy} icon={<FolderOpen size={14}/>} onClick={()=>void analyzeFolder()}>{uiText('Escolher pasta do projeto')}</Button>

@@ -41,8 +41,10 @@ export interface RepositoryStatus {
   git?: { available: boolean; version: string; repository: boolean; branch: string | null; upstream: string | null; ahead: number | null; behind: number | null; remoteFresh: boolean; dirty: boolean };
   error?: string; initialized?: boolean; root?: string;
   knowledge?: {documents:number;connections:number};
-  /** Cloud GitHub connections: why the last publication failed, and a marker that changes when the workspace was rewritten. */
-  problem?: string; updatedWorkspace?: string;
+  /** Why nothing is being synchronized, drawn (`folder_missing`, `no_code`) or published, for the person to act on. */
+  problem?: string | null;
+  /** Cloud GitHub connections: changes when the workspace was rewritten. */
+  updatedWorkspace?: string;
 }
 export interface RepositoryJob extends RepositoryStatus { created: number; updated: number }
 export const REPOSITORY_CONFIG = 'repository.json';
