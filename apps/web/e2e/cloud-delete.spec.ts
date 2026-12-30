@@ -504,3 +504,30 @@ for (const [kind, ms, pause] of [['documento', 200, 2000], ['documento', 1200, 2
   await expect(broken(other)).toHaveCount(0);
   await edit(other, 'outra ');
 });
+
+// Creating needs the host; what the screen shows afterwards must not be lost by reloading.
+test('a document asked for without network survives F5 the moment the network is back', async ({ page, context }) => {
+  await signUp(page);
+  const create = async (title: string) => {
+    await nav(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+    await nav(page).getByRole('textbox', { name: 'Nome do documento' }).fill(title);
+    await page.keyboard.press('Enter');
+  };
+  await create('Ancora');
+  const { manifest } = await host(page);
+  await expect.poll(async () => (await manifest()).docs.map(item => item.title)).toContain('Ancora');
+  await context.setOffline(true);
+  await create('Criado offline');
+  await page.waitForTimeout(5000);
+  const shown = await row(page, 'Criado offline').count();
+  await context.setOffline(false);
+  page.on('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await expect(row(page, 'Ancora')).toBeVisible();
+  // What the screen showed stays; a creation the screen refused is said, not silently dropped.
+  if (shown) {
+    await expect(row(page, 'Criado offline')).toBeVisible();
+    expect((await manifest()).docs.map(item => item.title)).toContain('Criado offline');
+  }
+  expect(shown).toBe(1);
+});
