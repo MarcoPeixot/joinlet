@@ -169,7 +169,7 @@ export function CommentLayer() {
           <span aria-hidden className="flex items-center justify-center rounded-full rounded-bl-[3px] border-2 border-dashed border-accent bg-panel text-accent" style={{ width: PIN, height: PIN, marginLeft: -PIN / 2, marginTop: -PIN }}><Plus size={14} /></span>
           <Popover label={uiText("Novo comentário sobre {0}", [anchorLabel(draft.anchor, model).text])} onClose={() => comments.cancelDraft()} place={placementOf(flow, draftAt, panelOpen)}>
             <p className="text-caption font-medium">{uiText("Novo comentário sobre")} {anchorLabel(draft.anchor, model).text}</p>
-            <Composer label={uiText("Novo comentário")} placeholder={uiText("Escreva o comentário…")} submitLabel={uiText("Comentar")} autoFocus onCancel={() => comments.cancelDraft()} onSubmit={(text) => comments.createThread(draft.anchor, text)} />
+            <Composer label={uiText("Novo comentário")} placeholder={uiText("Escreva o comentário…")} submitLabel={uiText("Comentar")} autoFocus onCancel={() => comments.cancelDraft()} onSubmit={(text, box) => comments.createThread(draft.anchor, text, box)} />
           </Popover>
         </Spot>
       )}
