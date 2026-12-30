@@ -191,3 +191,47 @@ test('what a closed tab left unwritten is written on the next open, and the ques
   await it.close();
   await again.stop();
 });
+
+test('a sketch changed outside with the same versions is redrawn, and an echo leaves the stroke being drawn alone', async ({ page }) => {
+  test.setTimeout(90_000);
+  const dir = await project('sketch', { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
+  const server = await open(dir);
+  await visit(page, server.url);
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Novo sketch' }).click();
+  await page.getByRole('textbox', { name: /sketch/i }).fill('Fora');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.excalidraw .App-menu_top')).toBeVisible({ timeout: 20_000 });
+  const file = join(dir, '.arch/sketches/fora.excalidraw');
+  const scene = async () => JSON.parse(await readFile(file, 'utf8').catch(() => '{"elements":[]}')) as { elements: { x: number; version: number }[] };
+  const count = async () => (await scene()).elements.length;
+  const start = async (x: number) => {
+    await page.keyboard.press('r');
+    await page.mouse.move(x, 300);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, 360, { steps: 5 });
+  };
+  await start(500);
+  await page.mouse.up();
+  await expect.poll(count, { timeout: 20_000 }).toBe(1);
+  await page.waitForTimeout(8000);
+  const moved = await scene();
+  moved.elements[0]!.x += 111;
+  const x = moved.elements[0]!.x;
+  await writeFile(file, JSON.stringify(moved));
+  await page.waitForTimeout(8000);
+  await start(650);
+  await page.mouse.up();
+  await expect.poll(count, { timeout: 20_000 }).toBe(2);
+  expect((await scene()).elements[0]!.x).toBe(x);
+  await page.waitForTimeout(8000);
+  await start(800);
+  // The same sketch, other field order and layout.
+  await writeFile(file, JSON.stringify(await scene(), (_, value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).reverse()) : value)));
+  await page.waitForTimeout(8000);
+  await page.mouse.move(900, 420, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(count, { timeout: 20_000 }).toBe(3);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(count, { timeout: 20_000 }).toBe(2);
+  await server.stop();
+});

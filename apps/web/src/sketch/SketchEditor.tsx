@@ -32,6 +32,12 @@ function signature(elements: readonly { version: number; versionNonce: number }[
   return `${getSceneVersion(elements as never)}|${Object.keys(files).length}|${String(background ?? '#ffffff')}`;
 }
 
+/** What a sketch holds, however its JSON is laid out: what arrives from outside can change without the versions moving. */
+function content(scene: ExcalidrawInitialDataState | null): string {
+  return JSON.stringify([scene?.elements ?? [], scene?.appState?.viewBackgroundColor ?? '#ffffff', scene?.files ?? {}], (_, value: unknown) => (
+    value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
+}
+
 /**
  * Excalidraw (MIT) for a sketch item, loaded on demand. onChange fires on every pointer move, so the
  * scene is serialized to `.excalidraw` only 300 ms after the last real change, and when leaving.
@@ -45,6 +51,8 @@ export default function SketchEditor({ slug, theme, active = true }: { slug: str
   }, [slug]);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const saved = useRef(signature((initial?.elements ?? []) as never, initial?.files ?? {}, initial?.appState?.viewBackgroundColor));
+  /** The content this editor last wrote or showed: an echo of it redraws nothing. */
+  const shown = useRef(content(initial));
   const pending = useRef<Change | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -52,7 +60,10 @@ export default function SketchEditor({ slug, theme, active = true }: { slug: str
   const flush = () => {
     const change = pending.current;
     pending.current = null;
-    if (change) workspace.setSketch(slug, serializeAsJSON(change[0], change[1], change[2], 'local'));
+    if (!change) return;
+    const text = serializeAsJSON(change[0], change[1], change[2], 'local');
+    shown.current = content(initialScene(text));
+    workspace.setSketch(slug, text);
   };
 
   useEffect(() => {
@@ -73,12 +84,15 @@ export default function SketchEditor({ slug, theme, active = true }: { slug: str
       if (!next || next === previous.data?.sketches[slug]) return;
       const scene = initialScene(next);
       if (!scene || !api.current) return;
-      const sig = signature((scene.elements ?? []) as never, scene.files ?? {}, scene.appState?.viewBackgroundColor);
-      if (sig === saved.current) return;
+      const incoming = content(scene);
+      if (incoming === shown.current) return;
       clearTimeout(timer.current);
       pending.current = null;
-      saved.current = sig;
-      api.current.updateScene({ elements: scene.elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      shown.current = incoming;
+      const background = scene.appState?.viewBackgroundColor ?? '#ffffff';
+      saved.current = signature((scene.elements ?? []) as never, scene.files ?? {}, background);
+      api.current.addFiles(Object.values(scene.files ?? {}));
+      api.current.updateScene({ elements: scene.elements, appState: { viewBackgroundColor: background }, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     });
     return () => {
       off();
