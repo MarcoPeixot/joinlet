@@ -397,7 +397,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
 - ./styles/app.css — `apps/web/src/main.tsx:7`
 - ./styles/diagram.css — `apps/web/src/main.tsx:8`
-- ./inspector.css — `apps/web/src/panels/Inspector.tsx:5`
+- ./inspector.css — `apps/web/src/panels/Inspector.tsx:6`
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
 - ./build/sourceStamp.mjs — `apps/web/vite.config.ts:4`
