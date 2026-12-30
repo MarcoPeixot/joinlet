@@ -9,7 +9,8 @@ async function createDoc(page: Page, name: string, text: string) {
   await sidebar(page).getByRole('button', { name: 'Novo documento', exact:true }).click();
   await page.getByRole('textbox', { name: 'Nome do documento',exact:true }).fill(name);
   await page.keyboard.press('Enter');
-  const input = focused(page).locator('.cm-content:visible');
+  // By name: the previous document stays on screen while this one is being created.
+  const input = focused(page).getByRole('region', { name: `Documento: ${name}`, exact: true }).locator('.cm-content');
   await expect(input).toBeVisible(); await input.fill(text);
 }
 test('tabs retain documents, support nested groups, close/reopen and restore after reload', async ({ page }, info) => {
