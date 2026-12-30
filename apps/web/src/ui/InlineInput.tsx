@@ -22,6 +22,7 @@ export function InlineInput({ initial, placeholder, label, onCommit, onCancel, c
   return (
     <input
       autoFocus
+      data-naming
       aria-label={label}
       className={`h-7 w-full rounded-control border border-accent bg-panel px-2 text-body text-ink shadow-[0_0_0_3px_var(--sk-accent-soft)] outline-none placeholder:text-faint ${className}`}
       value={value}
