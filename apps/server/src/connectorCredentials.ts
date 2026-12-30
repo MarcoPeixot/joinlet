@@ -51,6 +51,18 @@ export async function connectorOrigins(root:string):Promise<string[]> {
   }
   return [...found].sort();
 }
+/** What the connector last sent and where the folder's Git was, so that a later run can tell what was deleted while it was off. */
+export interface SentMemory { root:string;head:string|null;moves:number;paths:string[] }
+const sentPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.sent`);};
+export async function saveSentMemory(origin:string,id:string,memory:SentMemory) {
+  await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});
+  const path=sentPath(origin,id),pending=path+'.'+randomUUID()+'.tmp';
+  try {await writeFile(pending,JSON.stringify(memory),{mode:0o600});await rename(pending,path);}
+  finally {await rm(pending,{force:true});}
+}
+export async function loadSentMemory(origin:string,id:string):Promise<SentMemory|null> {
+  try{const value=JSON.parse(await readFile(sentPath(origin,id),'utf8'));return typeof value.root==='string'&&Array.isArray(value.paths)&&value.paths.every((path:unknown)=>typeof path==='string')?value:null;}catch{return null;}
+}
 const statusPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.status`);};
 export async function saveConnectorStatus(origin:string,id:string,status:ConnectorStatus) {
   await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});

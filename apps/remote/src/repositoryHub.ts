@@ -53,6 +53,17 @@ function keepListed(next:string,before:string,stays:(main:string)=>boolean):stri
   }
   return kept?printManifest(out):next;
 }
+/** The manifest without the items whose main file `gone` picks. */
+function unlist(manifest:string,gone:(main:string)=>boolean):string {
+  let listed:Manifest;
+  try{listed=JSON.parse(manifest);}catch{return manifest;}
+  let next=manifest;
+  for(const [list,kind] of LISTS){
+    const rest=(listed[list]??[]).filter(entry=>!gone(itemPaths(kind,entry.slug)[0]!));
+    if(rest.length<(listed[list]??[]).length){listed={...listed,[list]:rest};next=printManifest(listed);}
+  }
+  return next;
+}
 /** Every file of the items a manifest lists, among the ones that exist. */
 function listedFiles(manifest:string,existing:string[]):string[] {
   let listed:Manifest;
@@ -161,12 +172,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const relist=async(c:RepositoryConnection,path:string,text:string|null)=>{
     const storage=hosted.store.adapter(c.workspace),manifest=await storage.read(MANIFEST_PATH),before=listedBefore(c.id);
     if(!manifest||!before)return;
-    const listed=JSON.parse(manifest) as Manifest;
-    let next=text===null?manifest:keepListed(manifest,before,main=>main===path);
-    if(text===null)for(const [list,kind] of LISTS){
-      const rest=(listed[list]??[]).filter(entry=>itemPaths(kind,entry.slug)[0]!==path);
-      if(rest.length<(listed[list]??[]).length)next=printManifest({...listed,[list]:rest});
-    }
+    const next=text===null?unlist(manifest,main=>main===path):keepListed(manifest,before,main=>main===path);
     if(next===manifest)return;
     await writeBatch(storage,[{path:MANIFEST_PATH,text:next,expected:manifest}]);
     if(c.kind==='local'){const waiting=applies(c.id,MANIFEST_PATH).at(-1);deliver(c.id,MANIFEST_PATH,next,waiting?waiting.expected:manifest);}
@@ -206,10 +212,14 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     // An item leaves the list only when the computer reports its file deleted: an older checkout is not a removal.
     const before=previous[MANIFEST_PATH],at=changes.findIndex(change=>change.path===MANIFEST_PATH);
     const next=at<0?before:changes[at]!.text;
-    const listed=before!=null&&next!=null?keepListed(next,before,path=>Object.hasOwn(previous,path)&&files[path]!==null):next;
+    const kept=before!=null&&next!=null?keepListed(next,before,path=>Object.hasOwn(previous,path)&&files[path]!==null):next;
+    // Deleted on the computer and nowhere else either: it must not stay listed with no file.
+    const listed=before!=null&&kept!=null?unlist(kept,path=>files[path]===null&&(!Object.hasOwn(previous,path)||changes.some(change=>change.path===path&&change.text===null))):kept;
     if(listed!==next){
-      changes.splice(at,1);if(listed!==before)changes.push({path:MANIFEST_PATH,text:listed!,expected:before!});
-      later.push(()=>deliver(c.id,MANIFEST_PATH,listed!,files[MANIFEST_PATH]!));
+      if(at>=0)changes.splice(at,1);
+      if(listed!==before)changes.push({path:MANIFEST_PATH,text:listed!,expected:before!});
+      const held=files[MANIFEST_PATH]??baseline[MANIFEST_PATH]??before!;
+      later.push(()=>deliver(c.id,MANIFEST_PATH,listed!,held));
     }
     // A connector that just started sends everything it has, unchanged files included: what is missing goes back.
     if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(()=>restore(c.id,listed,previous,files));
