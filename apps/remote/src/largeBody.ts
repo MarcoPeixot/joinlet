@@ -1,4 +1,3 @@
-import type { IncomingMessage } from 'node:http';
 import type { Request, RequestHandler } from 'express';
 
 /** Bodies up to this go through the ordinary parser, for everyone. */
@@ -49,7 +48,7 @@ const BUSY = 'O servidor está ocupado com outros envios grandes. Nada foi alter
  * JSON bodies above 1 MB, only for a caller `account` recognizes (anyone else falls to the ordinary parser and its
  * limit). What is held is counted as it arrives, so someone sending slowly reserves nothing they have not sent.
  */
-export function largeBodies({ budget = 160 * 1024 * 1024, perAccount = 2, timeoutMs = 180_000 }: LargeBodyOptions = {}) {
+export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeoutMs = 180_000 }: LargeBodyOptions = {}) {
   let held = 0;
   const active = new Map<string, number>();
   return (limit: number, account: (req: Request) => string | null): RequestHandler => (req, res, next) => {
@@ -60,8 +59,9 @@ export function largeBodies({ budget = 160 * 1024 * 1024, perAccount = 2, timeou
     const refuse = (status: number, error: string) => {
       if (res.headersSent) return;
       if (status === 429 || status === 503) res.set('Retry-After', '60');
-      res.set('Connection', 'close').status(status).json({ error });
-      (req as IncomingMessage).resume();
+      res.status(status).json({ error });
+      // The rest of the upload is read and thrown away: closing now would cut the answer off.
+      req.resume();
     };
     const encoding = req.headers['content-encoding'] ?? 'identity';
     if (encoding !== 'identity' || !/^[^;]+(;\s*charset="?utf-8"?)?\s*$/i.test(req.headers['content-type']!)) return refuse(415, 'Send this request as uncompressed UTF-8 JSON.');
@@ -73,6 +73,8 @@ export function largeBodies({ budget = 160 * 1024 * 1024, perAccount = 2, timeou
       if (released) return;
       released = true;
       clearTimeout(timer);
+      // What a big one left behind is collected now, not whenever the engine gets to it.
+      if (size > 8 * 1024 * 1024) (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true);
       held -= size;
       chunks = [];
       const left = active.get(key)! - 1;
