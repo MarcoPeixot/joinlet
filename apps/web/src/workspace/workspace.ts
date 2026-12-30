@@ -1265,8 +1265,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
     async trash() {
       if (!session) return [];
-      // A folder has nothing running to expire its trash: it happens when the list is shown.
-      await emptyTrash(session.adapter, 'expired').catch(() => {});
+      // A folder opened in the browser has nothing else running to expire its trash. Elsewhere the host does, by its
+      // own clock: this device's may be wrong.
+      if (session.adapter.expiresTrash) await emptyTrash(session.adapter, 'expired').catch(() => {});
       return listTrash(session.adapter);
     },
 

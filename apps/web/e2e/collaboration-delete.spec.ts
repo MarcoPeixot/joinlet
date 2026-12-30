@@ -1,4 +1,4 @@
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -81,3 +81,21 @@ for (const [name, transport] of Object.entries(transports)) {
     await context.close();
   });
 }
+
+test('a guest whose clock is a month ahead deletes nothing from the trash', async ({ browser }) => {
+  const entry = join(stack.root, '.arch/.joinlet-trash/abc');
+  await mkdir(join(entry, 'docs'), { recursive: true });
+  await writeFile(join(entry, 'docs/ata.md'), '# Ata\n');
+  await writeFile(join(entry, 'item.json'), JSON.stringify({ kind: 'doc', slug: 'ata', title: 'Ata', deletedAt: new Date().toISOString() }));
+  await stack.api('/api/share/start', { dir: stack.root });
+  const { body } = await stack.api<StackStatus>('/api/share/invites', { name: 'Ana', role: 'edit', ttl: '1h' });
+  const context = await portugueseContext(browser);
+  const page = await context.newPage();
+  await page.clock.setFixedTime(Date.now() + 31 * 86_400_000);
+  await page.goto(body.invites.find((invite) => invite.name === 'Ana')!.url);
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(await trashed('ata')).toBe('# Ata\n');
+  expect(await readdir(entry)).toContain('item.json');
+  await context.close();
+});
