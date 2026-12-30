@@ -1,4 +1,6 @@
 import { LanguagePicker } from '../i18n/LanguagePicker';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { uiText } from '../i18n';
 import { Check, CheckCircle2, Circle, CircleAlert, FolderGit2, LoaderCircle, Search, XCircle } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
@@ -133,7 +135,7 @@ function LocalGithubSection() {
     try {
       await connectRepository(path);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : uiText("Não foi possível conectar o repositório.");
+      const message = errorText(cause);
       setCheck({ state: 'error', error: message, unavailable: message.includes('bun run dev') });
       return;
     }
@@ -169,7 +171,7 @@ function LocalGithubSection() {
         {check.state === 'error' && (
           <m.p key="error" className="flex items-start gap-2 rounded-[12px] border border-line bg-panel-2/40 p-4 text-body" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
             <CircleAlert size={16} className={`mt-0.5 flex-none ${check.unavailable ? 'text-muted' : 'text-danger'}`} />
-            <span className={check.unavailable ? 'text-muted' : 'text-danger'}>{check.unavailable ? uiText("Integração GitHub indisponível neste servidor.") : check.error}</span>
+            <span className={check.unavailable ? 'text-muted' : 'text-danger'}>{check.unavailable ? uiText("Integração GitHub indisponível neste servidor.") : <ErrorText text={check.error} />}</span>
           </m.p>
         )}
       </AnimatePresence>

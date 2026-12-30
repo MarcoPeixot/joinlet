@@ -1,4 +1,6 @@
 import { GuestCloudPrompt } from '../auth/GuestCloudPrompt';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useAccessPlan } from '../settings/accessPlan';
 import { isBrowserGuest, isBrowserPreview } from '../settings/publicAccess';
 import { getLocale, systemMessage, uiText as baseUiText } from '../i18n';
@@ -89,7 +91,7 @@ export function CreateWorkspaceDialog() {
       setListing(data.listing);
       setBrowsing(true);
     } catch (cause) {
-      setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+      setError(errorText(cause));
     } finally {
       setPicking(false);
     }
@@ -161,7 +163,7 @@ export function CreateWorkspaceDialog() {
             setError(null);
             void openLocalProject(dirPath.trim(), { name: name.trim() || undefined }).then(
               () => { setName(''); setDirPath(''); setBrowsing(false); setListing(null); setError(null); },
-              (cause) => setError(systemMessage(cause instanceof Error ? cause.message : String(cause))),
+              (cause) => setError(errorText(cause)),
             );
           }}>
             <p className="text-body leading-relaxed text-muted">
@@ -237,7 +239,7 @@ export function CreateWorkspaceDialog() {
               />
             </div>
 
-            {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+            {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
             <div className="flex justify-end gap-2">
               <Button onClick={close} disabled={busy}>{uiText("Cancelar")}</Button>
               <Button type="submit" variant="primary" disabled={busy || full || !dirPath.trim()} icon={busy ? <LoaderCircle size={15} className="animate-spin" /> : <FolderOpen size={15} />}>
@@ -249,7 +251,7 @@ export function CreateWorkspaceDialog() {
           <form className="flex flex-col gap-5" onSubmit={(event) => {
             event.preventDefault();
             setError(null);
-            void createBrowserWorkspace(name).then(() => { setName(''); setError(null); }, (cause) => setError(systemMessage(cause instanceof Error ? cause.message : String(cause))));
+            void createBrowserWorkspace(name).then(() => { setName(''); setError(null); }, (cause) => setError(errorText(cause)));
           }}>
             <p className="text-body leading-relaxed text-muted">{uiText("Um workspace reúne a arquitetura de um projeto. Diagramas, documentos e versões ficam juntos.")}</p>
             <div className="flex flex-col gap-2">
@@ -257,7 +259,7 @@ export function CreateWorkspaceDialog() {
               <label htmlFor="workspace-name" className="text-body font-medium">{uiText("Nome do workspace")}</label>
               <input id="workspace-name" autoFocus className={`${inputClass} h-10`} placeholder={uiText("Ex.: NORA")} value={name} disabled={busy}
                 onChange={(event) => setName(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? 'workspace-create-error' : undefined} />
-              {error && <p id="workspace-create-error" role="alert" className="text-caption text-danger">{error}</p>}
+              {error && <p id="workspace-create-error" role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
             </div>
             <div className="flex items-start gap-2 rounded-control border border-line bg-panel-2/40 p-3 text-caption text-muted">
               {cloud ? <Cloud size={15} className="mt-0.5 shrink-0" /> : <HardDrive size={15} className="mt-0.5 shrink-0" />}
@@ -289,7 +291,7 @@ export function ProjectsView() {
   const entries = [...(catalog?.entries ?? [])].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
   const filtered = entries.filter((entry) => entry.name.toLocaleLowerCase(getLocale()).includes(query.toLocaleLowerCase(getLocale())));
   const current = workspace.store.getState().data?.manifest.name;
-  const report = (cause: unknown) => catalogStore.setState({ error: systemMessage(cause instanceof Error ? cause.message : String(cause)) });
+  const report = (cause: unknown) => catalogStore.setState({ error: errorText(cause) });
 
   const openFolderSmart = async () => {
     if (isBrowserPreview()) {
@@ -341,7 +343,7 @@ export function ProjectsView() {
           <Button disabled={busy} icon={<GitPullRequest size={15} />} onClick={() => {if(cloud){catalogStore.setState({open:false});openGithub();}else setRepoOpen(true);}}>{uiText("Conectar repositório")}</Button>
         </div>
         <GithubModeNotice />
-        {error && <p role="alert" className="rounded-control border border-line bg-panel-2 p-4 text-body text-danger">{error}</p>}
+        {error && <p role="alert" className="rounded-control border border-line bg-panel-2 p-4 text-body text-danger"><ErrorText text={error} /></p>}
         <section aria-label={uiText("Projetos")} className="min-w-0">
           <div className="mb-2 flex justify-between px-3 text-caption text-faint">
             <span>{entries.length} {entries.length === 1 ? 'workspace' : 'workspaces'}</span>
@@ -379,7 +381,7 @@ export function ProjectsView() {
         <form className="flex flex-col gap-4 p-5" onSubmit={(event) => { event.preventDefault(); void connectRepository(repoPath.trim()).then(() => { setRepoOpen(false); catalogStore.setState({ open: false }); showToast(uiText("Workspace conectado ao repositório.")); }, report); }}>
           <label htmlFor="project-repo" className="text-body font-medium">{uiText("Pasta do repositório")}</label>
           <input id="project-repo" className={`${inputClass} h-10`} value={repoPath} onChange={(event) => setRepoPath(event.target.value)} placeholder={uiText('/caminho/do/repositório')} disabled={busy} />
-          <p className="text-caption text-muted">{uiText("Informe a pasta no computador onde o servidor local do Joinlet está rodando.")}</p>{error && <p role="alert" className="text-body text-danger">{error}</p>}<Button type="submit" variant="primary" disabled={busy || !repoPath.trim()}>{uiText("Conectar")}</Button>
+          <p className="text-caption text-muted">{uiText("Informe a pasta no computador onde o servidor local do Joinlet está rodando.")}</p>{error && <p role="alert" className="text-body text-danger"><ErrorText text={error} /></p>}<Button type="submit" variant="primary" disabled={busy || !repoPath.trim()}>{uiText("Conectar")}</Button>
         </form>
       </Modal>
       <Toast />
@@ -396,7 +398,7 @@ function GithubModeNotice() {
     setBusy(true);
     void prepareToLeave().then(() => returnToCloud(current.csrf, current.repo)).then(() => location.assign(appUrl()), (error: unknown) => {
       setBusy(false);
-      showToast(error instanceof Error ? error.message : String(error));
+      showToast(errorText(error));
     });
   };
   return (

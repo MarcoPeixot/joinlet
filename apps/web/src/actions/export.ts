@@ -1,4 +1,5 @@
 import { trackAnalytics } from '../analytics/client';
+import { errorText } from '../i18n/errors';
 import { uiText } from '../i18n';
 import { downloadBlob, svgToPngBlob } from '../export/png';
 import { diagramStore } from '../state/appStore';
@@ -32,7 +33,7 @@ export async function exportDiagram(format: 'svg' | 'png'): Promise<void> {
     trackAnalytics('export_generated', false, { format });
   } catch (err) {
     trackAnalytics('export_failed', false, { format });
-    showToast(err instanceof Error ? err.message : uiText("Falha ao exportar."));
+    showToast(errorText(err));
   }
 }
 
