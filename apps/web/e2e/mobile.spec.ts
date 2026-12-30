@@ -28,7 +28,7 @@ test('the inspector is a bottom sheet that leaves the canvas visible and interac
   const panel = page.getByRole('complementary', { name: 'Propriedades' });
   await expect(panel).toBeVisible();
   const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThanOrEqual(844 * 0.53);
+  expect(box.height).toBeLessThanOrEqual(844 * 0.53 + 1); // layout is sub-pixel
   expect(box.y + box.height).toBeGreaterThan(844 - 80);
   // The canvas pans the node above the sheet (animated).
   await expect.poll(async () => {
