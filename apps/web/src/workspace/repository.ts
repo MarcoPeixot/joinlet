@@ -40,6 +40,7 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       for (const change of mutations) baseline.set(change.path, change.text);
     },
     async list() { return (await response(endpoint)).files as string[]; },
+    async trashFiles() { return (await response(`${endpoint}&trash=1`)).files as string[]; },
     async stamps() { return (await response(endpoint)).stamps as Record<string, number>; },
   }, `repository:${root}`);
 }

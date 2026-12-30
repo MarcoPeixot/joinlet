@@ -1,4 +1,5 @@
-import { reconcileBoard } from './board';
+import { itemCardId, reconcileBoard } from './board';
+import type { Board } from './board';
 import { flowsPath } from './flows';
 import { ITEM_LIST, MANIFEST_PATH, itemPaths } from './manifest';
 import type { ItemKind } from './manifest';
@@ -28,6 +29,8 @@ export interface TrashEntry {
   id: string; kind: ItemKind; slug: string; title: string; folder?: string; deletedAt: string;
   /** The item's entries in the workspace-wide files, which deleting a diagram drops. */
   extra?: { evidence?: unknown; concerns?: unknown[]; views?: unknown; viewRelations?: unknown };
+  /** The item's card on the Overview and its connections there, which deleting it drops too. */
+  overview?: { card?: Board['cards'][number]; connections: Board['connections'] };
 }
 
 async function entriesOf(adapter: Reader): Promise<TrashEntry[]> {
@@ -75,9 +78,36 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
     evidence: data.evidence?.[entry.slug], concerns: data.concerns?.filter((concern) => concern.diagram === entry.slug),
     views: data.shared?.views[entry.slug], viewRelations: data.shared?.viewRelations?.[entry.slug],
   };
-  const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}) };
+  const cardId = itemCardId(entry.kind, entry.slug);
+  const overview = { card: data.board.cards.find((card) => card.id === cardId), connections: data.board.connections.filter((line) => line.from === cardId || line.to === cardId) };
+  const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}), overview };
   await adapter.write(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
   await emptyTrash(adapter, 'expired');
+}
+
+/** Puts the card where it was, with its lines to whatever is still on the Overview. */
+function restoreCard(board: Board, entry: TrashEntry, slug: string): { board: Board; waiting: Board['connections'] } {
+  if (!entry.overview) return { board, waiting: [] };
+  const before = itemCardId(entry.kind, entry.slug), id = itemCardId(entry.kind, slug);
+  const { card, connections } = entry.overview;
+  const cards = board.cards.map((each) => each.id === id && card ? { ...card, id, slug } : each);
+  const ids = new Set(cards.map((each) => each.id));
+  const lines = connections.map((line) => ({ ...line, from: line.from === before ? id : line.from, to: line.to === before ? id : line.to }))
+    .filter((line) => !board.connections.some((each) => each.id === line.id));
+  const whole = (line: Board['connections'][number]) => ids.has(line.from) && ids.has(line.to);
+  return { board: { ...board, cards, connections: [...board.connections, ...lines.filter(whole)] }, waiting: lines.filter((line) => !whole(line)) };
+}
+
+/** A line to an item that is still in the trash goes into its entry, and comes back with it. */
+async function passOn(adapter: StorageAdapter, lines: Board['connections']): Promise<void> {
+  for (const { id, ...meta } of lines.length ? await listTrash(adapter) : []) {
+    const card = itemCardId(meta.kind, meta.slug);
+    const theirs = lines.filter((line) => line.from === card || line.to === card);
+    if (!theirs.length) continue;
+    const path = `${TRASH_DIR}/${id}/item.json`;
+    await adapter.read(path); // a shared host only writes over what was read
+    await adapter.write(path, `${JSON.stringify({ ...meta, overview: { ...meta.overview, connections: [...(meta.overview?.connections ?? []), ...theirs] } }, null, 2)}\n`);
+  }
 }
 
 /** Brings an item back; a name taken in the meantime gets another one. Returns the slug, or `null` when it is gone. */
@@ -96,7 +126,8 @@ export async function restoreTrash(adapter: StorageAdapter, id: string): Promise
   }
   const manifest = { ...data.manifest, [key]: [...data.manifest[key], { slug, title: entry.title, ...(entry.folder ? { folder: entry.folder } : {}) }] };
   const extra = entry.extra ?? {};
-  const next: WorkspaceData = { ...data, manifest, board: reconcileBoard(data.board, manifest) };
+  const { board, waiting } = restoreCard(reconcileBoard(data.board, manifest), entry, slug);
+  const next: WorkspaceData = { ...data, manifest, board };
   if (extra.evidence) next.evidence = { ...data.evidence, [slug]: extra.evidence as NonNullable<WorkspaceData['evidence']>[string] };
   if (extra.concerns?.length) next.concerns = [...(data.concerns ?? []), ...(extra.concerns as NonNullable<WorkspaceData['concerns']>).map((concern) => ({ ...concern, diagram: slug }))];
   if (data.shared && (extra.views || extra.viewRelations)) next.shared = {
@@ -118,5 +149,6 @@ export async function restoreTrash(adapter: StorageAdapter, id: string): Promise
   }
   await writeBatch(adapter, changes);
   await removeEntry(adapter, id);
+  await passOn(adapter, waiting);
   return { kind: entry.kind, slug };
 }
