@@ -3,6 +3,7 @@ import { own } from '@strukt/core';
 import type { DiagramModel } from '@strukt/core';
 import { normalizeName } from '@strukt/workspace';
 import type { CommentAnchor } from '@strukt/workspace';
+import './translations';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;

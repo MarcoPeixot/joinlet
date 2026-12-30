@@ -266,7 +266,8 @@ export function showToast(message: string, action?: ToastAction): void {
   }
   if (action && current && !replaced) enqueueToast(current, true);
   toastPaused = false;
-  const ms = action ? TOAST_ACTION_MS : TOAST_MS;
+  // Longer text gets longer to be read (about 18 characters a second), never less than before.
+  const ms = Math.max(action ? TOAST_ACTION_MS : TOAST_MS, message.length * 55);
   uiStore.setState((s) => ({ toast: message, toastAction: action ?? null, toastMs: ms, toastPaused: false, toastId: s.toastId + 1 }));
   if (!action && staysOpen(message)) clearTimeout(toastTimer);
   else armToast(ms);

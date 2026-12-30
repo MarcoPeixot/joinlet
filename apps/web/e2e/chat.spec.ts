@@ -48,7 +48,7 @@ test.describe('chat com a IA', () => {
   });
 
   test('without the AI server it says so and offers no retry', async ({ page }) => {
-    await page.route('**/api/ai/chat', (route) => route.fulfill({ status: 503, json: { error: 'IA indisponível: configure um provider.' } }));
+    await page.route('**/api/ai/chat', (route) => route.fulfill({ status: 503, json: { error: 'IA indisponível: configure um provider em Configurações › IA (ou defina ANTHROPIC_API_KEY / OPENROUTER_API_KEY / OPENCODE_API_KEY no servidor).' } }));
     await page.getByRole('button', { name: 'Chat com a IA' }).click();
     const panel = page.getByRole('complementary', { name: 'Chat com a IA' });
     await panel.getByRole('button', { name: 'Resuma este diagrama' }).click();

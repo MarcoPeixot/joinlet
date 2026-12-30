@@ -175,7 +175,7 @@ test.describe('compartilhar: convites, papéis, acesso público e atividade', ()
     await expect(dialog.getByRole('textbox')).toHaveCount(0);
     await expect(dialog.getByText('Quem abrir o link entra no workspace e pode editar com você, sem cadastro ou aprovação.')).toBeVisible();
     await expect(dialog.getByRole('combobox', { name: 'Alcance do link' })).toHaveValue('internet');
-    server.state.refuse = 'Não foi possível iniciar o compartilhamento.';
+    server.state.refuse = 'Não foi possível iniciar o compartilhamento. Tente de novo.';
     await dialog.getByRole('button', { name: 'Liberar link de colaboração' }).click();
     await expect(dialog.getByRole('alert')).toHaveText(server.state.refuse);
     await expect(dialog.getByRole('button', { name: 'Liberar link de colaboração' })).toBeEnabled();

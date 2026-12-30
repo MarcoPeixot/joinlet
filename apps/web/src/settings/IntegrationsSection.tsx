@@ -46,7 +46,7 @@ function Result({ result }: { result: Test | null }) {
   return (
     <p role="status" className={`flex items-start gap-1.5 text-caption ${running ? 'text-muted' : result.ok ? 'text-(--sk-diff-added)' : 'text-danger'}`}>
       {running ? <LoaderCircle size={13} className="mt-0.5 animate-spin" /> : result.ok ? <Check size={13} className="mt-0.5 flex-none" /> : <X size={13} className="mt-0.5 flex-none" />}
-      <span>{running ? uiText("Testando…") : result.detail}</span>
+      <span>{running ? uiText("Testando…") : <ErrorText text={result.detail} />}</span>
     </p>
   );
 }
@@ -147,7 +147,7 @@ function WebhookCard({ kind, view, save }: CardProps & { kind: WebhookKind }) {
         </>
       )}
       <Result result={test.result} />
-      {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
     </Card>
   );
 }
@@ -178,7 +178,7 @@ function NotionCard({ view, save }: CardProps) {
         </div>
       </form>
       <Result result={test.result} />
-      {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
     </Card>
   );
 }
@@ -229,7 +229,7 @@ function AtlassianCard({ view, save }: CardProps) {
         </div>
       </form>
       <Result result={test.result} />
-      {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
     </Card>
   );
 }
@@ -296,7 +296,7 @@ function PublishGroup({ view }: { view: IntegrationsView }) {
           <div role="status" className={`flex flex-col gap-1 text-caption ${outcome.ok ? 'text-(--sk-diff-added)' : 'text-danger'}`}>
             <span className="flex items-start gap-1.5">{outcome.ok ? <Check size={13} className="mt-0.5 flex-none" /> : <X size={13} className="mt-0.5 flex-none" />}<span><ErrorText text={outcome.message} /></span></span>
             {link && <a className="inline-flex items-center gap-1 text-accent hover:underline" href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} />{uiText("Abrir a página")}</a>}
-            {outcome.warnings?.map((warning) => <span key={warning} className="text-muted">{uiText("Aviso:")} {warning}</span>)}
+            {outcome.warnings?.map((warning) => <span key={warning} className="text-muted">{uiText("Aviso:")} <ErrorText text={warning} /></span>)}
           </div>
         )}
       </div>
@@ -327,7 +327,7 @@ export function IntegrationsSection() {
     return (
       <div role="alert" className="flex items-start gap-3 rounded-[12px] border border-line bg-panel-2/40 p-4 text-body text-muted">
         <ServerOff size={18} className="mt-0.5 flex-none" />
-        <p>{error}</p>
+        <p><ErrorText text={error} /></p>
       </div>
     );
   }

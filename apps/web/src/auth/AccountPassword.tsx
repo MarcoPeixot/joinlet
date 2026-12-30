@@ -5,6 +5,8 @@ import { authText as uiText } from './messages';
 import { Button } from '../ui/Button';
 import { appUrl } from '../ui/urls';
 import { authFieldClass, authRequest } from './client';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 export function AccountPassword({ csrf }: { csrf: string }) {
   const [available, setAvailable] = useState(false);
@@ -26,7 +28,7 @@ export function AccountPassword({ csrf }: { csrf: string }) {
       setCurrent(''); setPassword(''); setConfirmation('');
       sessionStorage.removeItem('joinlet:place:session'); // signed out on purpose; inline: importing place.ts here splits a boot chunk
       location.assign(appUrl());
-    } catch (error) { setError((error as Error).message); setBusy(false); }
+    } catch (error) { setError(errorText(error)); setBusy(false); }
   };
   if (!available) return null;
   return <div className="mt-4 border-t border-line pt-3">
@@ -38,7 +40,7 @@ export function AccountPassword({ csrf }: { csrf: string }) {
       <p id="new-password-help" className="text-caption text-muted">{uiText('Use uma senha de 6 a 128 caracteres, com pelo menos um caractere especial.')}</p>
       <p className="text-caption text-muted">{uiText('Trocar a senha encerra suas sessões. Você precisará entrar novamente.')}</p>
       <Button type="submit" variant="primary" disabled={busy}>{uiText('Salvar nova senha')}</Button>
-      {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
     </form>}
   </div>;
 }

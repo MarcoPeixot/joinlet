@@ -5,6 +5,7 @@ import { createStore } from 'zustand/vanilla';
 import type { ChatReply, ChatTurn } from '../ai/client';
 import { chatTitle, loadChats, migrateChats, saveChats } from './history';
 import type { AssistantRun, Chat, ChatStorage, StoredMessage } from './history';
+import { errorText } from '../i18n/errors';
 
 export type ChatMessage = StoredMessage;
 export interface ChatSummary { id: string; title: string; updatedAt: number }
@@ -153,7 +154,7 @@ export function createChatStore(deps: ChatDeps) {
         if (mine !== ticket) return; // stopped or replaced while the context was being built
         reply = await deps.request(recent(messages), context, controller.signal, onText, get().activeId ?? undefined, get().modelChoice ?? undefined, activity => { if (mine === ticket) set({ searchActivity: activity }); }, activity => { if (mine === ticket) set({ activity }); });
       } catch (err) {
-        reply = { kind: 'error', message: err instanceof Error ? err.message : String(err) };
+        reply = { kind: 'error', message: errorText(err) };
       }
       if (mine !== ticket) return; // cancelled, or another conversation is open now
       if (streamTimer) clearTimeout(streamTimer);
@@ -222,7 +223,7 @@ export function createChatStore(deps: ChatDeps) {
           set({ error: null });
           set((s) => ({ messages: s.messages.map((m) => m.id === id ? { ...m, undo: undefined, changeSummary: uiText("Alteração desfeita.") } : m) }));
           persist();
-        } catch (err) { set({ error: err instanceof Error ? err.message : String(err) }); }
+        } catch (err) { set({ error: errorText(err) }); }
       },
       async retry() {
         if (get().status === 'loading') return;

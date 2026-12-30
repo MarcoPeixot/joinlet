@@ -1,4 +1,4 @@
-import { registerTranslations,uiText } from '../i18n';
+import { registerTranslations,uiText, systemMessage } from '../i18n';
 
 registerTranslations({
   "Sincronizar": "Sync",
@@ -202,5 +202,5 @@ export function repositoryMessage(message: string): string {
   if(message.startsWith('AI input requires a narrower file: '))return uiText('Divida ou exclua este arquivo para análise de IA: {0}',[message.split(': ').slice(1).join(': ')]);
   if(message.startsWith('Repository architecture document was edited manually'))return uiText('O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.');
   if(message.startsWith('An existing repository diagram has no managed baseline'))return uiText('O diagrama existente não tem base de análise. Revise a primeira mesclagem.');
-  return message;
+  return systemMessage(message);
 }

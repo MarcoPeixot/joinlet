@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { digest } from '@strukt/workspace/repository-reader';
 import type { Sent } from './connectorScan';
+import { say } from './terminal';
 
 export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string;workspaceName?:string }
 /** What `joinlet status` reads: written by the running connector, holds no secrets. */
@@ -31,16 +32,16 @@ export async function saveConnectorCredentials(origin:string,value:ConnectorCred
 }
 export async function loadConnectorCredentials(origin:string,root?:string|null):Promise<ConnectorCredentials> {
   const p=paths(origin),current=await read(p.current,origin);
-  if(!root){if(current)return current;throw Error('Pair this computer with a code from Joinlet first.');}
+  if(!root){if(current)return current;throw Error(say('Pareie este computador antes, com um código gerado no Joinlet.','Pair this computer with a code from Joinlet first.'));}
   const saved=await readdir(p.directory).catch(()=>[]),matches=new Map<string,ConnectorCredentials>();
   for(const path of saved.filter(path=>path.startsWith(p.prefix)&&path.endsWith('.json'))) {
     const value=await read(join(p.directory,path),origin);
     if(value?.root&&resolve(value.root)===resolve(root))matches.set(value.id,value);
   }
   if(matches.size===1)return [...matches.values()][0]!;
-  if(matches.size>1)throw Error('This folder is paired with several workspaces. Use a new pairing code from the workspace you want to open.');
+  if(matches.size>1)throw Error(say('Esta pasta está pareada com vários workspaces. Gere um código novo no workspace que você quer abrir.','This folder is paired with several workspaces. Use a new pairing code from the workspace you want to open.'));
   if(current&&!current.root)return current;
-  throw Error('This folder is not paired with Joinlet. Use the pairing command from its workspace.');
+  throw Error(say('Esta pasta não está pareada com o Joinlet. Use o comando de pareamento do workspace dela.','This folder is not paired with Joinlet. Use the pairing command from its workspace.'));
 }
 
 /** Origins this folder was already connected to. */

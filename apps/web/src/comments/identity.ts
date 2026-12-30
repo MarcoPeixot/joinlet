@@ -1,6 +1,7 @@
 import { uiText } from '../i18n';
 import { COMMENT_LIMITS } from '@strukt/workspace';
 import type { RemoteSession } from '../workspace/remote';
+import './translations';
 
 /** Who is writing comments: the name and color the others see in the presence list, and what they may do. */
 export interface Who {

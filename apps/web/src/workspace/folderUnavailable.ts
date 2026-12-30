@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 
 /** Where "Abrir pasta…" runs: the operator's browser preview, a hosted app (signed in or as a guest) or a local install. */
 export interface FolderAccess {
@@ -32,5 +33,5 @@ export function folderError(error: unknown): string {
   if (name === 'NotAllowedError' || name === 'SecurityError') return folderPermissionMessage();
   if (['NotReadableError', 'NoModificationAllowedError', 'InvalidModificationError'].includes(name)) return uiText('O computador não deixa ler ou gravar nesta pasta. Confira as permissões dela no sistema e tente de novo.');
   if (name === 'NotFoundError') return uiText('A pasta não foi encontrada. Ela pode ter sido movida ou apagada: escolha a pasta de novo.');
-  return error instanceof Error ? error.message : String(error);
+  return errorText(error);
 }

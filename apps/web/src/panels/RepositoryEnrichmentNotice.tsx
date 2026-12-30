@@ -6,7 +6,7 @@ import {Sparkles,X} from 'lucide-react';
 import type {RepositoryStatus} from '@strukt/workspace/repository-contracts';
 import {canDeepenRepository,repositoryAnalysisInstruction} from '@strukt/workspace/repository-guidance';
 import type {RepositorySourceContext} from '@strukt/workspace/repository-guidance';
-import {getLocale,uiText} from '../i18n';
+import { fromServer, getLocale,uiText } from '../i18n';
 import {useWorkspace,workspace} from '../workspace/appWorkspace';
 import {useCatalog} from '../workspace/catalog';
 import {requestAuthHeaders} from '../workspace/requestAuth';
@@ -27,7 +27,7 @@ export function RepositoryEnrichmentNotice(){
  },[source?.label,cloud,workspaceId]);
  if(!connection||!canDeepenRepository(connection)||hidden)return null;
  const analyze=async()=>{if(!configured){openSettings('ai');return;}const captured=source;if(!captured)return;setBusy(true);setError(null);
-  try{const response=await fetch(`/api/repositories/${connection.id}/context`,{headers:requestAuthHeaders(),signal:AbortSignal.timeout(15000)}),snapshot=await response.json() as RepositorySourceContext&{error?:string};if(!response.ok)throw Error(snapshot.error??uiText('Não foi possível preparar as fontes do repositório.'));if(workspace.store.getState().source!==captured)return;
+  try{const response=await fetch(`/api/repositories/${connection.id}/context`,{headers:requestAuthHeaders(),signal:AbortSignal.timeout(15000)}),snapshot=await response.json() as RepositorySourceContext&{error?:string};if(!response.ok)throw Error(snapshot.error ? await fromServer(snapshot.error) : uiText('Não foi possível preparar as fontes do repositório.'));if(workspace.store.getState().source!==captured)return;
    const {chatStore}=await import('../chat/session');if(workspace.store.getState().source!==captured)return;chatStore.getState().newChat();setRepositoryAnalysisContext(captured,connection.id,snapshot);if(uiStore.getState().rightPanel!=='chat')toggleRightPanel('chat');
    const instruction=repositoryAnalysisInstruction(getLocale(),snapshot.revision)+'\n\n'+uiText('Fontes fornecidas: {0} de {1} arquivos; {2} ainda não foram lidos.',[snapshot.files.length,snapshot.total,snapshot.omitted])+'\n\n'+uiText('Leia as fontes anexadas. Comece refinando a organização ou criando um lote de até oito vistas/documentos ausentes. Informe o que falta ler e os próximos lotes.');
    void chatStore.getState().send(instruction);setExpanded(false);

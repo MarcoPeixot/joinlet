@@ -1,7 +1,7 @@
 import { identifyNavigation } from './navigation';
 import { authorOf, keepText } from './unsent';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
-import { systemMessage, uiText, getLocale } from '../i18n';
+import { fromServer, uiText, getLocale } from '../i18n';
 import { BOARD_PATH, MANIFEST_PATH, StorageConflict, StorageRefused, isTrashPath } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded, checkSession } from './accessEnded';
@@ -38,14 +38,14 @@ export async function remoteSession(): Promise<RemoteConnection> {
   if (!response) return null;
   if (response.status === 401) {
     const body = await response.json().catch(() => ({})) as { mcpUrl?: string; code?: string; error?: string };
-    if (body.code === 'invite_ended') return { kind: 'ended', message: typeof body.error === 'string' ? body.error : ACCESS_ENDED };
+    if (body.code === 'invite_ended') return { kind: 'ended', message: typeof body.error === 'string' ? await fromServer(body.error) : ACCESS_ENDED };
     return typeof body.mcpUrl === 'string' ? { kind: 'login', mcpUrl: body.mcpUrl } : null;
   }
   if (response.status === 403) {
     // A link to a workspace this account is not in: the boot screen offers another account or the way back.
     if (requested) return { kind: 'denied' };
     const body = await response.json();
-    throw new Error(systemMessage(body.error ?? 'Workspace unavailable.'));
+    throw new Error(await fromServer(body.error ?? 'Workspace unavailable.'));
   }
   if (!response.ok) return null;
   const body = await response.json() as Partial<RemoteSession>;
@@ -106,7 +106,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     // The deadline is for silence, not for the whole exchange: a slow download renews it, a big upload gets more (10 KB/s).
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const arm = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => abort.abort(new DOMException('No answer from the server.', 'TimeoutError')), ms); };
+    const arm = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => abort.abort(new DOMException(uiText("O servidor demorou a responder. Nada foi perdido: o Joinlet tenta de novo."), 'TimeoutError')), ms); };
     arm(init?.method === 'POST' ? 90_000 + String(init.body).length / 10 : url.endsWith('&all=1') ? 90_000 : 30_000);
     const offline = () => { throw new Error(uiText("Sem conexão com o servidor. Tente de novo quando a internet voltar.")); };
     let response: Response, data: Record<string, unknown>;
@@ -119,7 +119,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
       else if (response.status === 401 || response.status === 403) void checkSession(session);
-      const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
+      const message = typeof data.error === 'string' ? await fromServer(data.error) : uiText("Falha ao acessar o GitHub.");
       // A `code` names something that can change (an ended session, a full workspace, a plan limit).
       const refused = [400, 403, 422].includes(response.status) && !data.code;
       throw response.status === 409 ? new StorageConflict(message) : refused ? new StorageRefused(message) : new Error(message);
@@ -562,7 +562,7 @@ export async function initializeRemote(session: RemoteSession): Promise<string[]
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(body.error ?? uiText("Não foi possível iniciar o workspace no GitHub."));
+    throw new Error(body.error ? await fromServer(body.error) : uiText("Não foi possível iniciar o workspace no GitHub."));
   }
   const body = await response.json() as { setup?: { conflicts?: string[] } };
   return body.setup?.conflicts ?? [];

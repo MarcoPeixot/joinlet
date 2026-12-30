@@ -6,7 +6,7 @@ import { createMemoryAdapter, listTrash, newWorkspace, parseBoard, parseManifest
 import type { Manifest, StorageAdapter } from '@strukt/workspace';
 import { readCollaborativeDiagram, seedCollaborativeDiagram } from '@strukt/workspace/collaboration';
 import type { Saver } from '@strukt/workspace';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest';
 import * as Y from 'yjs';
 import { createCodeSync } from '../code/sync';
 import { toFlow } from '../diagram/toFlow';
@@ -17,7 +17,10 @@ import { createRemoteAdapter } from './remote';
 import { createRepositoryAdapter } from './repository';
 import { keptStore } from './unsent';
 import { createWorkspace, flushAndDispose } from './workspace';
+import { loadServerMessages } from '../i18n';
 
+// A server's error words are fetched on first use; fake timers must not be what waits for that download.
+beforeAll(() => loadServerMessages());
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
