@@ -67,22 +67,30 @@ function changes(a: string[], b: string[]): Change[] {
 
 const holds = (whole: string[], part: string[]) => !part.length || whole.some((_, at) => part.every((word, index) => whole[at + index] === word));
 
+/** Lines and `;`-ended statements: what counts as already there when a room reopens. */
+const pieces = (list: string[]) => list.reduce<string[][]>((out, word) => {
+  const last = out[out.length - 1];
+  if (!last || /^[\n;]$/.test(last[last.length - 1]!)) out.push([word]);
+  else last.push(word);
+  return out;
+}, []);
+
 /**
- * Both sides rewrote the same stretch. Ours stays whole; of theirs, only the span that ours does not already have, so
- * that what a save without a record had merged before never comes a second time.
+ * `behind`: a save failed, so what is taken as the base may be older than what was written. `reopened`: that may be so
+ * too, and nobody saw the two texts meet.
  */
-function both(ours: string[], theirs: string[]): string[] {
+export type MergeCase = 'live' | 'behind' | 'reopened';
+
+/**
+ * Both sides put something in the same place: both stay, ours first, unless one already has the other. Behind, a whole
+ * piece of theirs that ours has does not come a second time.
+ */
+function both(ours: string[], theirs: string[], behind: boolean, warning: boolean): string[] {
   if (holds(theirs, ours)) return theirs;
-  let start = -1, end = -1, shift = 0;
-  for (const change of changes(ours, theirs)) {
-    const at = change.start + shift;
-    if (change.add.length) { if (start < 0) start = at; end = at + change.add.length; }
-    shift += change.add.length - (change.end - change.start);
-  }
-  // The punctuation right after the last word goes with it.
-  while (start >= 0 && isPunctuation(theirs[end])) end++;
-  const extra = theirs.slice(Math.max(start, 0), Math.max(end, 0));
-  return holds(ours, extra) ? ours : ours.concat(`\n\n${WARNING}\n\n`, extra);
+  if (holds(ours, theirs)) return ours;
+  const extra = behind ? pieces(theirs).filter((piece) => !piece.join('').trim() || !holds(ours, piece)).flat() : theirs;
+  if (!extra.join('').trim()) return ours;
+  return warning ? ours.concat(`\n\n${WARNING}\n\n`, extra) : ours.concat(extra);
 }
 
 /** The splices that turn `from` into `to`, last first, so that each position is still valid when it is applied. */
@@ -93,8 +101,11 @@ export function textSplices(from: string, to: string): { at: number; remove: num
   return changes(a, words(to)).map((change) => ({ at: offsets[change.start]!, remove: offsets[change.end]! - offsets[change.start]!, insert: change.add.join('') })).reverse();
 }
 
-/** Three-way merge of a text: what each side changed since `base`, nothing refused and nothing lost. */
-export function mergeTexts(base: string, ours: string, theirs: string): string {
+/**
+ * Three-way merge of a text: what each side changed since `base`, nothing refused and nothing lost. The text gets a
+ * warning only in a reopened room, where both sides rewrote the same stretch of `base`: live, both are on screen.
+ */
+export function mergeTexts(base: string, ours: string, theirs: string, how: MergeCase = 'live'): string {
   const from = words(base);
   const sides = [changes(from, words(ours)), changes(from, words(theirs))];
   const all = sides.flatMap((list, side) => list.map((change) => ({ ...change, side }))).sort((a, b) => a.start - b.start || a.end - b.end);
@@ -104,6 +115,9 @@ export function mergeTexts(base: string, ours: string, theirs: string): string {
     for (const change of list) { out = out.concat(from.slice(at, change.start), change.add); at = change.end; }
     return out.concat(from.slice(at, end));
   };
+  /** Takes words of the base away, not only adds around them. */
+  const rewrites = ({ start, end, add }: Change) => !add.join('').includes(from.slice(start, end).join(''));
+  const overlap = (a: Change, b: Change) => a.start < b.end && b.start < a.end;
   let out = '', done = 0;
   for (let index = 0; index < all.length;) {
     const { start } = all[index]!;
@@ -112,7 +126,8 @@ export function mergeTexts(base: string, ours: string, theirs: string): string {
     // Changes that only touch (one ends where the other starts) are applied one after the other, as live editing does.
     while (index < all.length && (all[index]!.start < end || all[index]!.start === start)) { end = Math.max(end, all[index]!.end); group.push(all[index++]!); }
     const [mine, file] = [0, 1].map((side) => group.filter((change) => change.side === side));
-    const merged = !file!.length ? region(mine!, start, end) : !mine!.length ? region(file!, start, end) : both(region(mine!, start, end), region(file!, start, end));
+    const merged = !file!.length ? region(mine!, start, end) : !mine!.length ? region(file!, start, end) : both(region(mine!, start, end), region(file!, start, end), how !== 'live',
+      how === 'reopened' && mine!.some((a) => rewrites(a) && file!.some((b) => rewrites(b) && overlap(a, b))));
     out += from.slice(done, start).join('') + merged.join('');
     done = end;
   }

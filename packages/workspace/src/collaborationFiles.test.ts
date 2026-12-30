@@ -26,7 +26,7 @@ describe('collaborative files', () => {
     expect(parsed.snapshot.layout.nodes.A).toEqual({ x: 20, y: 30 });
   });
 
-  it('keeps both versions of a text changed on both sides, with a warning, instead of refusing', () => {
+  it('keeps both versions of a text changed on both sides, instead of refusing', () => {
     const item = { kind: 'doc' as const, slug: 'notes' };
     const doc = new Y.Doc();
     seedCollaborationFiles(doc, item, { 'docs/notes.md': 'um dois tres' });
@@ -34,7 +34,7 @@ describe('collaborative files', () => {
     doc.getText('content').insert(3, 'aqui');
     importCollaborationFiles(doc, item, { 'docs/notes.md': 'um dois tres' }, { 'docs/notes.md': 'um fora tres' });
     const text = doc.getText('content').toString();
-    expect(text).toMatch(/^um aqui\n\n> Aviso do Joinlet: .*\n\nfora tres$/);
+    expect(text).toBe('um aquifora tres');
   });
 
   it('projects every element into .strukt.json after concurrent moves close a parent cycle, and never writes hostile ids', () => {
