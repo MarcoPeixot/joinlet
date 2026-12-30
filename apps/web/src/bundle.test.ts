@@ -35,6 +35,15 @@ describe.skipIf(html === undefined && env('STRUKT_REQUIRE_BUNDLE') !== '1')('dis
   });
 });
 
+describe.skipIf(html === undefined || (stale !== null && !allowStale))('first paint', () => {
+  it('has a placeholder that nothing in the head holds back', () => {
+    const [head, body] = html!.split('</head>');
+    expect(head).not.toContain('rel="stylesheet"');
+    expect(body!.indexOf('id="boot"')).toBeGreaterThan(-1);
+    expect(body!.indexOf('rel="stylesheet"')).toBeGreaterThan(body!.indexOf('id="boot"'));
+  });
+});
+
 describe.skipIf(html === undefined || (stale !== null && !allowStale))('initial chunks', () => {
   const files = [...new Set([...(html ?? '').matchAll(/assets\/([\w.-]+\.js)/g)].map((m) => m[1]!))];
   const load = (file: string) => assets[`../dist/assets/${file}`]!();
