@@ -48,7 +48,13 @@ async function host(page: Page) {
     const response = await post({ changes: [{ path: 'strukt.json', text: JSON.stringify(next, null, 2) + '\n', expected: before }, ...(text === null ? [] : [{ path: `docs/${slug}.md`, text, expected: null }])] });
     expect(response.status()).toBe(200);
   };
-  return { read, post, manifest, add };
+  /** What an agent does: a new item, its file and its manifest entry, in one write. */
+  const create = async (kind: 'diagrams' | 'docs' | 'sketches', path: string, slug: string, title: string, text: string) => {
+    const before = (await read('strukt.json'))!, next = JSON.parse(before);
+    next[kind].push({ slug, title });
+    expect((await post({ changes: [{ path: 'strukt.json', text: JSON.stringify(next, null, 2) + '\n', expected: before }, { path, text, expected: null }] })).status()).toBe(200);
+  };
+  return { read, post, manifest, add, create };
 }
 
 let created = 0;
@@ -117,7 +123,7 @@ test('a workspace with a listed item and no file says which one, and saves again
 test('a revision conflict answers 409, and the tab merges the other change instead of stopping', async ({ page }) => {
   await signUp(page);
   const cloud = await host(page);
-  expect((await cloud.post({ changes: [{ path: 'board.json', text: '{}', expected: 'stale' }] })).status()).toBe(409);
+  expect((await cloud.post({ merges: true, changes: [{ path: 'board.json', text: '{}', expected: 'stale' }] })).status()).toBe(409);
   // Removing what is already gone is not a conflict: tabs loaded before this fix send exactly this.
   expect((await cloud.post({ changes: [{ path: 'docs/nada.md', text: null, expected: 'old text' }] })).status()).toBe(200);
 
@@ -135,4 +141,88 @@ test('a revision conflict answers 409, and the tab merges the other change inste
   await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(2);
   await expect.poll(() => cloud.read('board.json')).toContain((await cloud.manifest()).docs[1]!.slug);
   expect(await cloud.read('board.json')).toContain('from someone else');
+});
+
+async function createNamed(page: Page, kind: string, title: string) {
+  await nav(page).getByRole('button', { name: `Novo ${kind}` }).click();
+  await page.getByRole('textbox', { name: `Nome do ${kind}` }).fill(title);
+  await page.keyboard.press('Enter');
+}
+const diagram = (node: string) => JSON.stringify({ $schema: './strukt.schema.json', version: 1, nodes: [{ id: node }] }, null, 2) + '\n';
+const sketch = (id: string) => JSON.stringify({ type: 'excalidraw', version: 2, source: 'joinlet', elements: [{ id, type: 'rectangle', x: 0, y: 0, width: 10, height: 10 }], appState: {}, files: {} });
+const cases = [
+  { kind: 'diagram', title: 'diagrama', folder: 'diagrams', path: (slug: string) => `diagrams/${slug}.strukt.json`, body: diagram('DoAgente') },
+  { kind: 'doc', title: 'documento', folder: 'docs', path: (slug: string) => `docs/${slug}.md`, body: '# DoAgente\n' },
+  { kind: 'sketch', title: 'sketch', folder: 'sketches', path: (slug: string) => `sketches/${slug}.excalidraw`, body: sketch('DoAgente') },
+] as const;
+
+for (const item of cases) test(`creating a ${item.kind} never touches one of the same name the tab has not seen yet`, async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  // Another writer creates it; the tab's manifest poll is held, so it cannot know.
+  await page.route(url => url.pathname === '/api/remote/revision', route => route.abort());
+  await cloud.create(item.folder, item.path('mesmo'), 'mesmo', 'Mesmo', item.body);
+  await createNamed(page, item.title, 'Mesmo');
+  await expect.poll(async () => (await cloud.manifest())[item.folder].map(entry => entry.slug).sort()).toEqual(['mesmo', 'mesmo-2']);
+  expect(await cloud.read(item.path('mesmo'))).toContain('DoAgente');
+  expect(await cloud.read(item.path('mesmo-2'))).not.toContain('DoAgente');
+});
+
+test('two tabs creating documents of one name keep both and both go on saving', async ({ page, context }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const other = await context.newPage();
+  await other.goto(`${origin}/app/?lang=pt-BR`);
+  await expect(nav(other)).toBeVisible();
+  await createNamed(page, 'documento', 'Ata');
+  await createNamed(other, 'documento', 'Ata');
+  await expect.poll(async () => (await cloud.manifest()).docs.map(d => d.slug).sort()).toEqual(['ata', 'ata-2']);
+  await createNamed(other, 'documento', 'Depois');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(3);
+});
+
+for (const item of cases) test(`undo of a deleted ${item.kind} gives back what someone else wrote after this tab loaded`, async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const old = item.body.replace('DoAgente', 'Antigo'), newer = item.body.replace('DoAgente', 'MaisNovo');
+  await cloud.create(item.folder, item.path('item'), 'item', 'Item', old);
+  await cloud.add('outro', 'Outro', '# Outro\n');
+  await reload(page);
+  // The tab shows another document: the item is loaded, and no room of it is open.
+  await row(page, 'Outro').click();
+  await expect(page.locator('.cm-content').first()).toContainText('Outro');
+  expect((await cloud.post({ path: item.path('item'), text: newer, expected: old })).status()).toBe(200);
+  await itemAction(page, 'Item', 'Excluir');
+  await expect(page.getByText(/Tinha mudanças de outra pessoa/)).toBeVisible();
+  await expect.poll(async () => cloud.read(item.path('item'))).toBeNull();
+  await page.getByRole('button', { name: /^Desfazer/ }).click();
+  await expect.poll(() => cloud.read(item.path('item'))).toContain('MaisNovo');
+});
+
+test('undo never writes over a file that exists again', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('nota', 'Nota', '# antiga\n');
+  await reload(page);
+  await itemAction(page, 'Nota', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  expect((await cloud.post({ path: 'docs/nota.md', text: '# recriada\n', expected: null })).status()).toBe(200);
+  await page.getByRole('button', { name: /^Desfazer/ }).click();
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(1);
+  await expect(row(page, 'Nota')).toBeVisible();
+  expect(await cloud.read('docs/nota.md')).toBe('# recriada\n');
+});
+
+test('a tab loaded before this change works with this server: it can delete, and is never told to retry over another change', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('velho', 'Velho', '# Velho\n');
+  // Its deletion: the file is removed, then the batch repeats the removal with the old text as expected.
+  expect((await cloud.post({ path: 'docs/velho.md', remove: true, expected: '# Velho\n' })).status()).toBe(200);
+  const before = (await cloud.read('strukt.json'))!, next = JSON.parse(before);
+  next.docs = [];
+  expect((await cloud.post({ changes: [{ path: 'docs/velho.md', text: null, expected: '# Velho\n' }, { path: 'strukt.json', text: JSON.stringify(next, null, 2) + '\n', expected: before }] })).status()).toBe(200);
+  expect((await cloud.manifest()).docs).toEqual([]);
+  // A stale write from it is refused the way it was before (500), so it does not merge the manifest and write again.
+  expect((await cloud.post({ changes: [{ path: 'board.json', text: '{}', expected: 'stale' }] })).status()).toBe(500);
 });

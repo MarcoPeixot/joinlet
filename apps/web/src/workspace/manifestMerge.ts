@@ -66,25 +66,34 @@ type Json = unknown;
 const isRecord = (value: Json): value is Record<string, Json> => !!value && typeof value === 'object' && !Array.isArray(value);
 const withIds = (value: Json): value is { id: string }[] => Array.isArray(value) && value.every((item) => isRecord(item) && typeof item.id === 'string');
 
-/** Three ways over any JSON: objects by key, lists of `{id}` by id, anything else from whoever changed it (mine when both). */
+const equal = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
+/** Text, and lists without ids, have no safe winner: throwing keeps both versions (theirs stored, mine on screen). */
+const conflict = (): never => { throw new Error('conflict'); };
+
+/**
+ * Three ways over any JSON: objects by key, lists of `{id}` by id, anything else from whoever changed it. When both
+ * did, numbers and flags take mine; text and other lists are a conflict, as is removing what the other side changed.
+ */
 function mergeJson(base: Json, mine: Json, theirs: Json): Json {
-  if (JSON.stringify(mine) === JSON.stringify(base)) return theirs;
+  if (equal(mine, base)) return theirs;
+  if (equal(theirs, base) || equal(mine, theirs)) return mine;
   if (withIds(mine) && withIds(theirs)) {
     const byId = (list: Json) => Object.fromEntries((withIds(list) ? list : []).map((item) => [item.id, item]));
     return Object.values(mergeJson(byId(base), byId(mine), byId(theirs)) as Record<string, Json>);
   }
-  if (!isRecord(mine) || !isRecord(theirs)) return mine;
+  if (!isRecord(mine) || !isRecord(theirs)) return typeof mine === 'number' || typeof mine === 'boolean' ? mine : conflict();
   const before = isRecord(base) ? base : {};
   const merged = [...new Set([...Object.keys(theirs), ...Object.keys(mine)])].flatMap((key): [string, Json][] => {
     const [b, m, t] = [before, mine, theirs].map((side) => Object.hasOwn(side, key) ? side[key] : undefined);
-    // Absent on one side: removed there if it existed before, added by the other if not.
-    const value = m === undefined ? (b === undefined ? t : undefined) : t === undefined ? (b === undefined ? m : undefined) : mergeJson(b, m, t);
+    // Absent on one side: removed there if it existed before (and the other left it alone), added by the other if not.
+    const kept = m ?? t;
+    const value = m !== undefined && t !== undefined ? mergeJson(b, m, t) : b === undefined ? kept : kept === undefined || equal(kept, b) ? undefined : conflict();
     return value === undefined ? [] : [[key, value]];
   });
   return Object.fromEntries(merged);
 }
 
-/** `mergeJson` over file texts; `null` when they are not JSON and both sides changed (nothing safe to write). */
+/** `mergeJson` over file texts; `null` when there is nothing safe to write. */
 export function mergeJsonTexts(base: string | null, mine: string, theirs: string): string | null {
   if (mine === base || mine === theirs) return theirs;
   try {

@@ -5,6 +5,7 @@ import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
 import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
+import { showToast } from '../ui/uiStore';
 
 export interface RemoteSession {
   owner?: boolean; apiBase?: string;
@@ -59,6 +60,9 @@ export interface RemoteAdapter extends StorageAdapter {
 }
 
 const MANIFEST_RETRIES = 3;
+
+/** Files that are one item: two tabs creating the same one are two different items, never something to merge. */
+const ITEM_FILE = /^(diagrams|docs|sketches)\//;
 
 export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const api = session.apiBase ?? '/api';
@@ -123,9 +127,13 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     manifestWrites++;
     if (merged) for (const listener of [...mergedListeners]) listener({ base: merged.base, theirs: mine });
   };
+  /** Files whose stored text is a merge this tab's data does not have: what the tab has, and what is stored. */
+  const diverged = new Map<string, { app: string; server: string }>();
+  const warned = new Set<string>();
   /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
   const remember = (path: string, text: string | null) => {
     baseline.set(path, text);
+    diverged.delete(path);
     if (path === MANIFEST_PATH) seenManifest = text;
     return text;
   };
@@ -156,47 +164,66 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (!writable.length) return;
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
       let mergedBase: string | null | undefined;
+      /** Both sides changed the same thing: that file is left as stored and the rest of the batch goes on. */
+      const conflicted: string[] = [];
       // `baseline` holding `null` means "known to be gone": only a path never seen falls back to the saver's text.
-      const sent = writable.map(change => ({ ...change, expected: baseline.has(change.path) ? baseline.get(change.path)! : change.expected }));
+      let sent = writable.flatMap(change => {
+        const expected = baseline.has(change.path) ? baseline.get(change.path)! : change.expected;
+        const own = diverged.get(change.path);
+        if (!own || change.text === null || own.server !== expected) return [{ ...change, expected }];
+        const text = mergeJsonTexts(own.app, change.text, own.server);
+        if (text === null) { conflicted.push(change.path); return []; }
+        return [{ ...change, text, expected }];
+      });
       if(manifest)manifestWrites++;
       try {
-        for(let attempt=0;;attempt++) {
+        for(let attempt=0;sent.length;attempt++) {
           try {
-            await post('/api/remote/workspace', {changes:sent});
+            await post('/api/remote/workspace', {changes:sent, merges:true});
             break;
           } catch(error) {
             if(!(error instanceof StorageConflict)||attempt>=MANIFEST_RETRIES)throw error;
-            // Someone else wrote: merge what they did into what we send. `baseline` of the other files stays ours, so the
-            // next save conflicts and merges again instead of writing this tab's older copy over theirs.
+            // Someone else wrote: merge what they did into what we send.
             let moved=false;
+            const next: typeof sent=[];
             for(const change of sent) {
               const theirs=(await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string|null;
-              if(theirs===change.expected)continue;
+              if(theirs===change.expected){next.push(change);continue;}
               moved=true;
-              if(change.text!==null&&theirs!==null) {
-                if(change.path===MANIFEST_PATH) {
-                  mergedBase??=change.expected;
-                  change.text=mergeManifestTexts(change.expected,change.text,theirs);
-                  manifest!.text=change.text;
-                } else {
-                  const merged=mergeJsonTexts(change.expected,change.text,theirs);
-                  if(merged===null)throw error;
-                  change.text=merged;
-                }
+              let text=change.text;
+              if(change.path===MANIFEST_PATH) {
+                mergedBase??=change.expected;
+                if(theirs!==null)text=mergeManifestTexts(change.expected,text!,theirs);
+              } else if(theirs!==null) {
+                const merged=text===null||(change.expected===null&&ITEM_FILE.test(change.path))?null:mergeJsonTexts(change.expected,text,theirs);
+                if(merged===null){conflicted.push(change.path);continue;}
+                text=merged;
               }
-              change.expected=theirs;
+              next.push({...change,text,expected:theirs});
             }
             if(!moved)throw error;
+            sent=next;
           }
         }
-        for(const change of writable) {
+        for(const change of sent) {
+          const mine=writable.find(item=>item.path===change.path)!.text;
           baseline.set(change.path,change.text);
+          // The manifest merge is handed to the app (`onManifestMerged`); for the other files this tab keeps its own
+          // copy, so the next save merges from it instead of conflicting, or of writing it over what was merged.
+          if(change.path!==MANIFEST_PATH&&mine!==null&&change.text!==null&&mine!==change.text)diverged.set(change.path,{app:mine,server:change.text});
+          else diverged.delete(change.path);
           if(change.text===null)knownFiles=knownFiles.filter(path=>path!==change.path);
           else if(!knownFiles.includes(change.path))knownFiles.push(change.path);
+          if(change.path===MANIFEST_PATH){manifest!.text=change.text;seenManifest=change.text;}
         }
-        if(manifest)seenManifest=manifest.text;
       } finally {if(manifest)manifestWrites++;}
       if(mergedBase!==undefined && manifest?.text)for(const listener of [...mergedListeners])listener({base:mergedBase,theirs:manifest.text});
+      if(conflicted.length) {
+        const message=uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.",[conflicted.join(', ')]);
+        if(conflicted.some(path=>!warned.has(path)))showToast(message);
+        for(const path of conflicted)warned.add(path);
+        throw new StorageConflict(message);
+      }
     } } : {}),
     async remove(path) {
       if (blocked(path)) return;

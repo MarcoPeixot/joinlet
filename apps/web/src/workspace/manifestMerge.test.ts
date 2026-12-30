@@ -83,6 +83,14 @@ describe('mergeJsonTexts', () => {
     const theirs = { cards: [{ id: 'a', x: 3, y: 4 }, { id: 'b', x: 1 }, { id: 'c', x: 1 }], note: 'theirs' };
     expect(merge(base, mine, theirs)).toEqual({ cards: [{ id: 'a', x: 2, y: 4 }, { id: 'c', x: 1 }], note: 'theirs' });
   });
+  it('refuses to pick between two edits of one text or list, and between an edit and a removal', () => {
+    for (const [base, mine, theirs] of [
+      [{ cards: [{ id: 'a', text: 't' }] }, { cards: [{ id: 'a', text: 'mine' }] }, { cards: [{ id: 'a', text: 'theirs' }] }],
+      [{ steps: ['1'] }, { steps: ['1', 'mine'] }, { steps: ['1', 'theirs'] }],
+      [{ cards: [{ id: 'a', x: 1 }] }, { cards: [] }, { cards: [{ id: 'a', x: 2 }] }],
+      [{ cards: [{ id: 'a', x: 1 }] }, { cards: [{ id: 'a', x: 2 }] }, { cards: [] }],
+    ]) expect(mergeJsonTexts(text(base), text(mine), text(theirs))).toBeNull();
+  });
   it('refuses to guess between two texts that are not JSON', () => {
     expect(mergeJsonTexts('a', 'b', 'c')).toBeNull();
     expect(mergeJsonTexts('a', 'a', 'c')).toBe('c');

@@ -150,7 +150,8 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     }
     if (disposed) return;
     if (failed) {
-      failures++;
+      // A conflict waits for the person, but what they do next must still be saved.
+      failures = conflict ? 0 : failures + 1;
       if (!conflict && failures <= retries) {
         setStatus('pending');
         arm(retryDelay * failures);
