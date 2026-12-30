@@ -10,8 +10,13 @@ import { syncAgentInstructions } from '@strukt/workspace/repository-agents';
 import type { CliArgs } from '../args';
 import type { CliIo } from '../io';
 import { AI_NOTICE } from './sync';
+import { folderProblem, NO_CODE } from '../../../server/src/terminal';
 
 export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
+  if (args.dirExplicit) {
+    const problem = await folderProblem(resolve(args.dir));
+    if (problem) { io.err(problem); return 2; }
+  }
   if (args.command === 'open') {
     const { openEditor } = await import('../../../server/src/connector');
     await openEditor({ dir: args.dirExplicit ? resolve(args.dir) : await projectRoot(args.dir) ?? undefined, io });
@@ -42,6 +47,7 @@ export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
     if (args.json) io.out(JSON.stringify({ ...result.status, changed: result.changed }));
     else {
       io.out(`Joinlet: ${result.status.phase}; ${result.status.metrics.files} files; ${result.status.metrics.reads} read; ${result.changed.length} architecture files changed.`);
+      if (result.status.problem === 'no_code') io.out(NO_CODE());
       for (const pending of result.status.pending) io.out(pending);
       if (result.status.proposals.length) io.out(`${result.status.proposals.length} proposta(s) para revisar: abra "joinlet open" (painel de repositório).`);
     }

@@ -88,6 +88,8 @@ export class RepositoryEngine {
     const entries = await this.reader.list(), revision = await this.reader.revision();
     const selected = entries.filter(e => sourcePath(e.path) && config.include.some(p => matchGlob(p, e.path)) && !config.exclude.some(p => matchGlob(p, e.path)) && (CODE.test(e.path) || DOC.test(e.path) || INPUT.test(e.path)));
     status.total = selected.length; status.metrics.files = entries.length;
+    // The agent instruction files are written by Joinlet itself: alone they are not a project.
+    status.problem = selected.some(e => !/^(AGENTS|CLAUDE)\.md$/.test(e.path)) ? null : 'no_code';
     const texts = new Map<string, string>();
     let bytes = 0;
     for (const entry of selected) {

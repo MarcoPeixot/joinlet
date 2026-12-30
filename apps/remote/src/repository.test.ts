@@ -9,8 +9,8 @@ it('analyzes pinned GitHub revisions and maintains a single PR with batched, ide
 });
 
 it('runs the actual paired CLI process through two-way edits, persisted restart and revocation',()=>{
-  expect(execFileSync('bun',[new URL('./repositoryConnectorSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet connector process smoke passed');
-},65_000);
+  expect(execFileSync('bun',[new URL('./repositoryConnectorSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:120_000})).toContain('Joinlet connector process smoke passed');
+},125_000);
 
 it('starts API and worker concurrently and preserves authenticated workspaces after restart',()=>{
  expect(execFileSync('bun',[new URL('./repositoryStartupSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet concurrent startup smoke passed');

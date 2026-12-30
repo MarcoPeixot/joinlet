@@ -9,6 +9,8 @@ import { createMemoryAdapter, loadWorkspace, validEvidencePath, workspaceFiles }
 import { RepositoryEngine,readRepositoryConfig } from '@strukt/workspace/repository';
 import { digest } from '@strukt/workspace/repository-reader';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
+import type { FileMutation } from '@strukt/workspace/repository-transaction';
+import { mergeFile } from '@strukt/workspace/repository-merge';
 import { repositoryQueue } from './repositoryQueue';
 import type { RepositoryConnection } from './repositoryQueue';
 import { privateValues } from './secrets';
@@ -37,10 +39,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const router=express.Router(), db=auth.database, queue=repositoryQueue(db), values=privateValues(options.encryptionKey), fetcher=options.fetch ?? fetch;
   const now=options.now ?? Date.now;
   const githubConfigured=!!options.githubClientId&&!!options.githubClientSecret;
-  const view=(c:RepositoryConnection)=>({...publicConnection(c),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)});
+  const conflicts=(id:string)=>(db.query('SELECT path FROM repository_conflicts WHERE connection=? ORDER BY path').all(id) as {path:string}[]).map(row=>row.path);
+  const view=(c:RepositoryConnection)=>({...publicConnection(c),conflicts:conflicts(c.id),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)});
   db.exec(`CREATE TABLE IF NOT EXISTS repository_credentials(owner INTEGER PRIMARY KEY,value TEXT NOT NULL,version INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_oauth(state TEXT PRIMARY KEY,owner INTEGER NOT NULL,session TEXT NOT NULL,expires INTEGER NOT NULL,workspace TEXT);
     CREATE TABLE IF NOT EXISTS repository_baseline(connection TEXT NOT NULL,path TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(connection,path));
+    CREATE TABLE IF NOT EXISTS repository_conflicts(connection TEXT NOT NULL,path TEXT NOT NULL,folder TEXT,PRIMARY KEY(connection,path));
     CREATE TABLE IF NOT EXISTS repository_archives(workspace TEXT PRIMARY KEY,files TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_replies(id TEXT PRIMARY KEY,connection TEXT NOT NULL,value TEXT NOT NULL,created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_analysis_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,created INTEGER NOT NULL);
@@ -105,6 +109,47 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   };
   const snapshot=async(workspace:string) => {const storage=hosted.store.adapter(workspace);return Object.fromEntries(await Promise.all((await storage.list()).map(async path=>[path,await storage.read(path)] as const))) as Record<string,string>;};
   const archive=async(workspace:string) => {if(!db.query('SELECT 1 FROM repository_archives WHERE workspace=?').get(workspace)) db.query('INSERT INTO repository_archives(workspace,files) VALUES (?,?)').run(workspace,JSON.stringify(await snapshot(workspace)));};
+  const baselineOf=(id:string)=>Object.fromEntries((db.query('SELECT path,text FROM repository_baseline WHERE connection=?').all(id) as {path:string;text:string}[]).map(r=>[r.path,r.text])) as Record<string,string>;
+  const setBaseline=(id:string,path:string,text:string|null)=>{if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(id,path,text);};
+  /** Writes waiting for the computer. Each command carries one file. */
+  const applies=(id:string,path:string)=>queue.commands(id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as FileMutation[]).filter(change=>change.path===path).map(change=>({...change,command:command.id})):[];});
+  const dropApplies=(id:string,path:string)=>{for(const change of applies(id,path))queue.ack(id,change.command);};
+  const deliver=(id:string,path:string,text:string|null,expected:string|null)=>{dropApplies(id,path);queue.command(id,{type:'apply',changes:[{path,text,expected}]});};
+  /** Files only the computer writes: nothing in them is worth a question. */
+  const generated=(path:string)=>path.startsWith('context/')||path==='repository-state.json'||path==='strukt.schema.json';
+  /**
+   * What a snapshot of the folder means for the Joinlet: a change on one side is carried to the other, changes
+   * on both are merged, and a change to the same place keeps both as they are until the person chooses.
+   */
+  const reconcile=async(c:RepositoryConnection,files:Record<string,string|null>,initialized:boolean)=>{
+    const storage=hosted.store.adapter(c.workspace),previous=await snapshot(c.workspace),baseline=baselineOf(c.id);
+    // First exchange with a workspace already drawn from a folder (in the browser, or by an earlier connection).
+    const merging=!Object.keys(baseline).length&&Object.hasOwn(previous,'repository-state.json');
+    const changes:FileMutation[]=[],settled:[string,string|null][]=[],later:(()=>void)[]=[];
+    for(const [path,text] of Object.entries(files)){
+      if(!validEvidencePath(path)||(text!==null&&typeof text!=='string'))throw Error('Invalid workspace file.');
+      const cloud=Object.hasOwn(previous,path)?previous[path]!:null,base=Object.hasOwn(baseline,path)?baseline[path]!:null;
+      const clear=()=>db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
+      const take=()=>{settled.push([path,text]);later.push(()=>{dropApplies(c.id,path);clear();});if(cloud!==text)changes.push({path,text,expected:cloud});};
+      if(cloud===text||generated(path)){take();continue;}
+      if(!merging){
+        // The folder did not change: what the Joinlet has is newer and still has to reach it.
+        if(base!==null&&text===base){later.push(()=>{clear();if(applies(c.id,path).at(-1)?.text!==cloud)deliver(c.id,path,cloud,text);});continue;}
+        if(cloud===base||!Object.keys(baseline).length){take();continue;}
+        // The computer just wrote what the Joinlet sent; a newer edit may be waiting behind it.
+        if(applies(c.id,path).some(change=>change.text===text)){settled.push([path,text]);continue;}
+      }else if(cloud===null){take();continue;}
+      // A folder that had no .arch holds only what was just generated: the Joinlet's version wins without asking.
+      const merged=mergeFile(path,base,cloud,text,'cloud');
+      if(merged.conflict&&!(merging&&initialized)){later.push(()=>{dropApplies(c.id,path);db.query('INSERT OR REPLACE INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run(c.id,path,text);});continue;}
+      settled.push([path,text]);if(merged.text!==cloud)changes.push({path,text:merged.text,expected:cloud});
+      later.push(()=>{clear();if(merged.text===text)dropApplies(c.id,path);else deliver(c.id,path,merged.text,text);});
+    }
+    if(merging)for(const [path,text] of Object.entries(previous))if(!Object.hasOwn(files,path)&&!path.startsWith('context/'))later.push(()=>deliver(c.id,path,text,null));
+    await writeBatch(storage,changes);
+    db.transaction(()=>{for(const [path,text] of settled)setBaseline(c.id,path,text);for(const step of later)step();})();
+    return changes.map(change=>change.path);
+  };
   const protect=(handler:express.RequestHandler):express.RequestHandler => (req,res,next)=>Promise.resolve().then(()=>handler(req,res,next)).catch(error=>{
     if(res.headersSent)return;
     const code=error instanceof GithubHttpError&&error.status===401?'github_authorization_expired':error?.code;
@@ -181,27 +226,14 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   }));
   router.post('/api/repository-connector/update',protect(async(req,res)=>{
     const c=connector(req),{status,files,ack}=req.body;
-    const acknowledged=typeof ack==='string'?queue.commands(c.id).find(command=>command.id===ack):undefined;
-    const acknowledgedChanges=acknowledged?JSON.parse(acknowledged.data).changes as {path:string;text:string|null}[]|undefined:undefined;
     if(!status || typeof status.phase!=='string')throw Error('Invalid connector status.');
+    let written:string[]=[];
     if(files){
       if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>20_000_000)throw Error('Invalid workspace snapshot.');
-      const storage=hosted.store.adapter(c.workspace),previous=await snapshot(c.workspace);
-      const baseline=Object.fromEntries((db.query('SELECT path,text FROM repository_baseline WHERE connection=?').all(c.id) as {path:string;text:string}[]).map(r=>[r.path,r.text]));
-      const changes=[];
-      for(const [path,text] of Object.entries(files)){
-        if(!validEvidencePath(path)||(text!==null&&typeof text!=='string'))throw Error('Invalid workspace file.');
-        // Cloud edits after the last acknowledged filesystem snapshot must not be overwritten.
-        if(!path.startsWith('context/')&&Object.hasOwn(baseline,path)&&previous[path]!==baseline[path]&&previous[path]!==text){
-          if(acknowledgedChanges?.some(change=>change.path===path&&change.text===text))continue;
-          throw Error('Cloud and folder edits conflict.');
-        }
-        changes.push({path,text:text as string|null,expected:previous[path]??null});
-      }
-      await writeBatch(storage,changes);
-      const save=db.transaction(()=>{for(const [path,text]of Object.entries(files)){if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(c.id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(c.id,path,text as string);}});save();
+      // A connector still analyzing sends no files yet.
+      if(Object.keys(files).length)written=await reconcile(c,files,status.initialized===true);
     }
-    queue.update(c.id,{...status,id:c.id,root:undefined});if(typeof ack==='string')queue.ack(c.id,ack);notify(c.workspace,Object.keys(files??{}));res.json({ok:true});
+    queue.update(c.id,{...status,id:c.id,root:undefined});if(typeof ack==='string')queue.ack(c.id,ack);notify(c.workspace,[...new Set([...Object.keys(files??{}),...written])]);res.json({ok:true});
   }));
   router.post('/api/repository-connector/reply',protect((req,res)=>{
     const c=connector(req),id=req.body?.id;
@@ -257,7 +289,24 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     }else if(req.body.action==='dismiss'){if(c.kind==='local')queue.command(c.id,{type:'review',proposal:proposal.id,action:'dismiss'});else {await discardRepositoryProposal(hosted.store.adapter(c.workspace),proposal.id);queue.enqueue(c.id);}}else throw Error('Invalid review action.');
     queue.update(c.id,{proposals:status.proposals.filter(p=>p.id!==proposal.id)});res.json(view(queue.get(c.id)!));
   }));
-  router.post('/api/repositories/:id/disconnect',protect((req,res)=>{const {c}=owned(req);queue.remove(c.id);db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);db.query('DELETE FROM repository_replies WHERE connection=?').run(c.id);res.json({ok:true});}));
+  router.get('/api/repositories/:id/conflicts',protect(async(req,res)=>{
+    const {c}=owned(req),path=String(req.query.path);
+    const row=db.query('SELECT folder FROM repository_conflicts WHERE connection=? AND path=?').get(c.id,path) as {folder:string|null}|null;
+    if(!row)throw Object.assign(Error('Conflict not found.'),{status:404});
+    res.json({path,cloud:await hosted.store.adapter(c.workspace).read(path),folder:row.folder});
+  }));
+  router.post('/api/repositories/:id/conflicts',protect(async(req,res)=>{
+    const {c}=owned(req),{path,choice}=req.body??{};
+    if(typeof path!=='string'||(choice!=='cloud'&&choice!=='folder'))throw Error('Invalid conflict choice.');
+    const row=db.query('SELECT folder FROM repository_conflicts WHERE connection=? AND path=?').get(c.id,path) as {folder:string|null}|null;
+    if(!row)throw Object.assign(Error('Conflict not found.'),{status:404});
+    const storage=hosted.store.adapter(c.workspace),cloud=await storage.read(path);
+    const merged=mergeFile(path,baselineOf(c.id)[path]??null,cloud,row.folder,choice);
+    await writeBatch(storage,[{path,text:merged.text,expected:cloud}]);
+    db.transaction(()=>{if(merged.text!==row.folder)deliver(c.id,path,merged.text,row.folder);else dropApplies(c.id,path);setBaseline(c.id,path,row.folder);db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);})();
+    notify(c.workspace,[path]);res.json(view(queue.get(c.id)!));
+  }));
+  router.post('/api/repositories/:id/disconnect',protect((req,res)=>{const {c}=owned(req);queue.remove(c.id);db.query('DELETE FROM repository_conflicts WHERE connection=?').run(c.id);db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);db.query('DELETE FROM repository_replies WHERE connection=?').run(c.id);res.json({ok:true});}));
   router.get('/api/repositories/:id/archive',protect((req,res)=>{const {c}=owned(req),row=db.query('SELECT files FROM repository_archives WHERE workspace=?').get(c.workspace) as {files:string}|null;res.json({files:row?JSON.parse(row.files):{}});}));
   router.post('/api/repositories/webhook',protect((req,res)=>{
     if(!options.repositoryWebhookSecret || !Buffer.isBuffer(req.body))throw Error('Webhook is unavailable.');
@@ -312,5 +361,5 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   let lastReconcile=0;
   const tick=async()=>{if(now()-lastReconcile>60_000){lastReconcile=now();for(const c of queue.list())if(c.kind==='github'&&JSON.parse(c.status).phase!=='conflict'&&(JSON.parse(c.data).failures??0)<3){ try {const data=JSON.parse(c.data),token=await tokenFor(c.owner),ref=await githubApi(token,fetcher)<{object:{sha:string}}>(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);if(ref.object.sha!==JSON.parse(c.status).analyzedRevision)queue.enqueue(c.id);} catch {queue.update(c.id,{phase:'paused',error:'Repository authorization or network is unavailable.'});} }}await runNext();};
   const timer=options.repositoryWorker?setInterval(()=>void tick().catch(()=>{}),1000):undefined;timer?.unref();
-  return {router,queue,runNext,issuePairing,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  return {router,queue,runNext,issuePairing,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else if(!conflicts(c.id).includes(path))void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }

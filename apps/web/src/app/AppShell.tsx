@@ -46,6 +46,7 @@ const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
+const RepositorySyncNotice = lazyWithRetry(() => import('./RepositorySyncNotice').then((m) => ({ default: m.RepositorySyncNotice })));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
@@ -230,6 +231,7 @@ export function AppShell() {
           {!presenting && <ChatDock />}
           {!presenting && <RepositoryDock />}
           {!presenting && <ExternalChangesBanner />}
+          {!presenting && <ChunkBoundary><Suspense fallback={null}><RepositorySyncNotice /></Suspense></ChunkBoundary>}
         </div>
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
