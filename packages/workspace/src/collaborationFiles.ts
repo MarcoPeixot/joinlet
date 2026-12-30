@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
-import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
+import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, lfText, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
 import { deserializeDiagram, printLayout } from './diagram';
@@ -44,7 +44,7 @@ export async function readCollaborationFiles(adapter: StorageAdapter, item: Coll
 
 export function seedCollaborationFiles(doc: Y.Doc, item: CollaborationItem, files: Record<string, string | null>): void {
   if (item.kind === 'doc') {
-    seedCollaborativeText(doc, files[docPath(item.slug)] ?? '');
+    seedCollaborativeText(doc, lfText(files[docPath(item.slug)] ?? ''));
     return;
   }
   // A file with errors seeds what could be read, as a single-user load does (`brokenDiagramText` gets it backed up).
@@ -77,11 +77,19 @@ export function projectedCollaborationFiles(
   return { [diagramPath(item.slug)]: json, [layoutPath(item.slug)]: positions };
 }
 
+/** A file that differs only in line endings from what the room would write stays as it is on disk. */
+export function keepLineEndings(files: Record<string, string>, disk: Record<string, string | null>): Record<string, string> {
+  return Object.fromEntries(Object.entries(files).map(([path, text]) => {
+    const found = disk[path];
+    return [path, found?.includes('\r') && lfText(found) === text ? found : text];
+  }));
+}
+
 /** Import a file edit made by CLI/MCP; a competing text edit is reported as a conflict. */
 export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>): void {
   if (item.kind === 'doc') {
-    const old = before[docPath(item.slug)] ?? '';
-    const next = after[docPath(item.slug)] ?? '';
+    const old = lfText(before[docPath(item.slug)] ?? '');
+    const next = lfText(after[docPath(item.slug)] ?? '');
     if (old === next) return;
     const text = doc.getText('content');
     if (text.toString() !== old) throw new CollaborationRefusal('Documento alterado simultaneamente fora da sessão. Resolva o conflito antes de publicar.');
