@@ -614,6 +614,7 @@ test('naming a new diagram and dragging a node while the cloud reads the workspa
   await expect(row(page, 'Colega um')).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+  await expect(page.locator('.strukt-label-input')).toBeFocused(); // the field mounts a moment after the click
   await page.keyboard.type('Arrastado');
   await page.keyboard.press('Enter');
   const node = page.locator('.react-flow__node').filter({ hasText: 'Arrastado' });
