@@ -256,16 +256,18 @@ test('full workspace: what an agent deletes keeps the text that never fit, and c
   const removed = await call('delete_item', { kind: 'doc', slug: 'cheia' });
   expect(removed.error, removed.text).toBe(false);
   const copy = (await cloud.trash()).find((path) => path.endsWith('docs/cheia.md'))!;
-  expect(await cloud.read(copy)).toContain('FIM');
+  const count = async (path: string) => (await cloud.read(path) ?? '').split('FIM').length - 1;
+  expect(await count(copy)).toBe(1);
   const restore = nav(page).getByRole('button', { name: 'Restaurar Cheia', exact: true });
   await restore.click();
   await expect(page.getByText('Não foi possível restaurar. Tente de novo.')).toBeVisible();
   expect(await cloud.read(copy)).toContain('FIM');
   await free();
   await restore.click();
-  await expect.poll(() => cloud.read('docs/cheia.md')).toContain('FIM');
+  await expect.poll(() => count('docs/cheia.md')).toBe(1);
   await row(page, 'Cheia').click();
   await expect(editor).toContainText('FIM');
+  expect((await editor.innerText()).split('FIM')).toHaveLength(2);
 });
 
 test('full workspace: deleting on screen and undoing keeps the text that never fit', async ({ page }) => {
