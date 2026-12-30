@@ -207,7 +207,7 @@
 
 - `Agents`: `apps/mcp/src/server.ts#L51` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
-- `AI`: `apps/remote/src/hostedAi.ts#L150` — trecho esperado: `export function createHostedAi`
+- `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
@@ -223,16 +223,16 @@
 - `Local`: `apps/server/src/projectInit.ts` — trecho esperado: `export async function initLocalProject`
 - `Local`: `apps/server/src/repoDiscovery.ts` — trecho esperado: `export async function buildDefaultArchitecture`
 - `Local`: `apps/server/src/agentRunner.ts` — trecho esperado: `export async function runLocalAgentMap`
-- `Remote`: `apps/remote/src/app.ts#L34` — trecho esperado: `export function createRemoteApp`
+- `Remote`: `apps/remote/src/app.ts#L35` — trecho esperado: `export function createRemoteApp`
 - `Remote`: `apps/remote/src/config.ts#L40` — trecho esperado: `JOINLET_DEPLOYMENT_MODE`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L8` — trecho esperado: `export function createPasswordAuth`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L9` — trecho esperado: `export function createPasswordAuth`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L144` — trecho esperado: `Joinlet password smoke passed:`
 - `Remote`: `apps/remote/src/accountDirectory.ts#L7` — trecho esperado: `export function accountDirectory`
 - `Remote`: `apps/remote/src/profileSmoke.ts#L57` — trecho esperado: `Joinlet profile smoke passed:`
 - `Remote`: `apps/remote/src/hostedWorkspacesSmoke.ts#L90` — trecho esperado: `Joinlet multiple workspaces smoke passed`
 - `Remote`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
 - `Remote`: `packages/workspace/src/passwordPolicy.ts#L11` — trecho esperado: `export function isNewPassword`
-- `Remote`: `apps/remote/src/passwordAuth.ts#L95` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
+- `Remote`: `apps/remote/src/passwordAuth.ts#L96` — trecho esperado: `if (req.path === '/api/auth/register') validatePassword`
 - `Remote`: `apps/remote/src/passwordSmoke.ts#L121` — trecho esperado: `const legacyPassword = 'ExistingPasswordWithoutPunctuation'`
 - `Remote`: `apps/web/src/auth/AuthForm.tsx#L25` — trecho esperado: `if (mode === 'register' && !isNewPassword(password))`
 - `Remote`: `apps/web/src/auth/AccountPassword.tsx#L20` — trecho esperado: `if (!isNewPassword(password))`

@@ -15,6 +15,7 @@ import { createHostedAi } from "./hostedAi";
 
 import { heldCookie } from './cookies';
 import { repositoryRoutes } from './repositoryRoutes';
+import { noteError } from './requestLog';
 export function createHostedBackend(
   options: RemoteAuthOptions,
   auth: RemoteAuth,
@@ -363,6 +364,7 @@ export function createHostedBackend(
       if (error instanceof BetaLimitError)
         return res.status(403).json(error.toJSON());
       if (error instanceof HostedError) {
+        noteError(res, error);
         if (error.code === "invite_ended" && req.path.startsWith("/api/"))
           res.clearCookie("joinlet_guest", { path: "/" });
         return res.status(error.status).json({
@@ -371,6 +373,7 @@ export function createHostedBackend(
         });
       }
       // Do not expose provider bodies, credential rows, SQLite errors or private content.
+      noteError(res, error);
       if (!res.headersSent)
         return res.status(500).json({
           error: "Joinlet could not complete this request. Please try again.",
