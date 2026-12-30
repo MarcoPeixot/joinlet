@@ -390,6 +390,29 @@ describe('unconfirmed edits', () => {
     client.destroy();
   });
 
+  it('waits twice as long after each probe or join that ran out, up to two minutes, until the room answers', async () => {
+    const { client } = make();
+    let socket = await connectedSocket();
+    join(socket);
+    /** How long the current socket is left waiting before it is replaced. */
+    const lasts = async () => {
+      const waiting = socket;
+      let ms = 0;
+      while (waiting.readyState === 1) { await vi.advanceTimersByTimeAsync(1000); ms += 1000; }
+      while (FakeSocket.all.at(-1) === waiting) await vi.advanceTimersByTimeAsync(1000);
+      socket = FakeSocket.all.at(-1)!;
+      socket.open();
+      return ms;
+    };
+    expect(await lasts()).toBe(50_000); // the 20 s beat, then the probe
+    // A large state that does not arrive in time: 30, 60, 120, and no longer.
+    expect([await lasts(), await lasts(), await lasts(), await lasts()]).toEqual([30_000, 60_000, 120_000, 120_000]);
+    join(socket);
+    // Back to the start: the next beat, up to 20 s away, then 30 s.
+    expect(await lasts()).toBeLessThanOrEqual(50_000);
+    client.destroy();
+  });
+
   it('keeps a quiet connection that answers when asked, and replaces one that does not', async () => {
     const { client } = make();
     const socket = await connectedSocket();
@@ -400,7 +423,7 @@ describe('unconfirmed edits', () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(FakeSocket.all).toHaveLength(1);
     socket.send = () => {};
-    await vi.advanceTimersByTimeAsync(40_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(socket.readyState).toBe(3);
     expect(FakeSocket.all.length).toBeGreaterThan(1);
     client.destroy();
