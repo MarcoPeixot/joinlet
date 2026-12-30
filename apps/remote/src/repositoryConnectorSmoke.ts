@@ -90,6 +90,15 @@ try{
  assert.equal((await request(`/api/repositories/${connectionId}/conflicts/undo`,{path:note})).status,200);
  await wait(async()=>(await disk(note)).includes('# Browser title again')&&(await connections())[0]!.pendingWrites===0);
  assert.match(await cloud(note),/# Browser title again/);
+ // Going back keeps the version that was in use: it can be chosen again.
+ assert.equal((await request(`/api/repositories/${connectionId}/conflicts/undo`,{path:note})).status,200);
+ await wait(async()=>(await disk(note)).includes('# Disk title')&&(await cloud(note)).includes('# Disk title')&&(await connections())[0]!.pendingWrites===0);
+ assert.equal((await request(`/api/repositories/${connectionId}/conflicts/undo`,{path:note})).status,200);
+ await wait(async()=>(await disk(note)).includes('# Browser title again')&&(await connections())[0]!.pendingWrites===0);
+ // A second screen that still shows the resolved conflict is told how it ended.
+ const late=await request(`/api/repositories/${connectionId}/conflicts`,{path:note,choice:'cloud',version:stale});
+ assert.equal(late.status,410);assert.match(((await late.json()) as {text:string}).text,/Browser title again/);
+ assert.equal((await request(`/api/repositories/${connectionId}/conflicts?path=${encodeURIComponent(note)}`)).status,410);
  await save(note,(await cloud(note)).replace('# Browser title again','# Disk title'));
  await wait(async()=>(await disk(note)).includes('# Disk title'));
  await wait(async()=>(await cloud(note)).includes('# Disk title')&&(await connections())[0]!.conflicts.length===0&&(await connections())[0]!.pendingWrites===0);
