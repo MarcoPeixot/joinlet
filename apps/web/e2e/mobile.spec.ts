@@ -28,13 +28,14 @@ test('the inspector is a bottom sheet that leaves the canvas visible and interac
   const panel = page.getByRole('complementary', { name: 'Propriedades' });
   await expect(panel).toBeVisible();
   const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThanOrEqual(844 * 0.53 + 1); // layout is sub-pixel
+  expect(box.height).toBeLessThanOrEqual(844 * 0.53);
   expect(box.y + box.height).toBeGreaterThan(844 - 80);
   // The canvas pans the node above the sheet (animated).
+  // Both are read each time: the sheet slides up, and only where it ends counts.
   await expect.poll(async () => {
     const nodeBox = (await node(page, 'Kafka').boundingBox())!;
-    return nodeBox.y + nodeBox.height;
-  }).toBeLessThan(box.y);
+    return (await panel.boundingBox())!.y - (nodeBox.y + nodeBox.height);
+  }).toBeGreaterThan(16);
   // The canvas still takes clicks: selecting another node swaps the selection.
   await node(page, 'Kafka').click();
   await expect(panel).toBeVisible();
