@@ -160,19 +160,22 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
 
   test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR')));
 
-  test('every diagram tool can be tapped, under the first-visit note', async ({ page }) => {
+  // 420 px of height is a phone with the keyboard or the browser bars up.
+  for (const height of [780, 420]) test(`the first-visit note covers no button, ${height}px tall`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await page.goto(origin + '/app/');
-    const tools = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' }).getByRole('button');
     await expect(page.getByRole('status', { name: 'Primeiro acesso' })).toBeVisible();
-    const count = await tools.count();
-    expect(count).toBeGreaterThan(5);
-    for (let i = 0; i < count; i++) {
-      const tool = tools.nth(i), box = (await tool.boundingBox())!;
-      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 780).toBe(true);
-      // A real click: fails if anything covers it. A disabled one still has to be on top.
-      expect(await tool.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await tool.getAttribute('aria-label') ?? '').toBe(true);
-      if (await tool.isEnabled()) { await tool.tap(); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }
-    }
+    const tools = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' }).getByRole('button');
+    expect(await tools.count()).toBeGreaterThan(5);
+    // All of them before any tap: the first one dismisses the note.
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], select, input:not([type="file"])')]
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        if (r.width <= 1 || getComputedStyle(e).visibility === 'hidden') return false;
+        // Centre and corners, inset past rounded borders: a note over an edge of a button counts too.
+        return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([x, y]) => !e.contains(document.elementFromPoint(r.x + r.width * x!, r.y + r.height * y!)));
+      })
+      .map((e) => e.getAttribute('aria-label') || e.textContent?.trim()))).toEqual([]);
   });
 
   test('in the account, the sidebar button covers no tab and the offer covers no control', async ({ page }) => {
