@@ -109,7 +109,8 @@ test.describe('compartilhar: convites, papéis, acesso público e atividade', ()
     const links = await dialog.getByRole('textbox', { name: /^(Link|Ana)/ }).evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
     expect(new Set(links).size).toBe(3);
     await dialog.getByRole('button', { name: 'Copiar ana souza' }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(links[2]);
+    // A copied invite also opens the item on screen (the field shows the bare link).
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${links[2]}#open=diagram/exemplo`);
   });
 
   test('the comment role says what it does today, and the server\'s refusal reaches the person', async ({ page }) => {
@@ -209,6 +210,8 @@ test.describe('compartilhar: convites, papéis, acesso público e atividade', ()
     await expect(dialog.getByRole('button', { name: 'Liberar link de colaboração' })).toBeVisible();
     await expect(dialog.getByRole('combobox', { name: 'Alcance do link' })).toBeVisible();
     expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    // Measured mid fade-in, every colour reads as low contrast.
+    await expect(dialog).toHaveCSS('opacity', '1');
     expect(await axeFindings(page)).toEqual([]);
     await page.screenshot({ path: '/tmp/joinlet-share-mobile.png' });
   });

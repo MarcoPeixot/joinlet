@@ -102,11 +102,12 @@ test.describe('phone first load', () => {
     await expect(kafka(page)).toBeVisible();
   });
 
-  test('the bar keeps seven controls and the Painéis menu carries Código and Apresentar', async ({ page }) => {
+  test('the bar keeps seven controls, Código is in the canvas palette and Apresentar in the Painéis menu', async ({ page }) => {
     expect(await page.locator('header button:visible').count()).toBeLessThanOrEqual(7);
     await panelsTrigger(page).click();
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Código' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: /Apresentar/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('toolbar', { name: 'Ferramentas do diagrama' }).getByRole('button', { name: 'Mostrar/ocultar código' })).toBeVisible();
   });
 
   test('the canvas has no bottom trigger and leaves the zoom controls uncovered and the first-run note fits one line', async ({ page }) => {

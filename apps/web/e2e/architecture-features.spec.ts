@@ -8,6 +8,10 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.react-flow__node[data-id="Kafka"]')).toBeVisible();
 });
 
+/** The inspector keeps its less common fields in sections that start closed. */
+const openSection = (page: import('@playwright/test').Page, title: string) =>
+  page.getByRole('complementary', { name: 'Propriedades' }).locator('summary', { hasText: title }).click();
+
 test('a guided flow records a selected connection and survives reload', async ({ page }) => {
   await togglePanel(page, 'Fluxos');
   page.once('dialog', (dialog) => void dialog.accept('Checkout'));
@@ -43,6 +47,7 @@ test('drill-down and shared entities connect two diagrams', async ({ page }) => 
   await page.keyboard.press('Enter');
   await page.locator('.react-flow__node[data-id="Interna"]').click();
   await page.getByRole('tab', { name: 'Editar' }).click();
+  await openSection(page, 'Modelo e compartilhamento');
   await page.getByRole('button', { name: 'Compartilhar', exact: true }).click();
   await expect.poll(() => readFile(page, 'model.json')).not.toBeNull();
   const shared = JSON.parse((await readFile(page, 'model.json'))!);
@@ -50,17 +55,23 @@ test('drill-down and shared entities connect two diagrams', async ({ page }) => 
   await sidebar.getByRole('button', { name: 'Exemplo', exact: true }).click();
   await page.locator('.react-flow__node[data-id="Pedidos"]').click();
   await page.getByRole('tab', { name: 'Editar' }).click();
+  await openSection(page, 'Modelo e compartilhamento');
   await page.getByRole('combobox', { name: 'Entidade compartilhada' }).selectOption(entityId);
+  await openSection(page, 'Vínculos e documentação');
   await page.getByRole('combobox', { name: 'Detalhar em' }).selectOption('detalhes');
   await expect.poll(async () => JSON.parse((await readFile(page, 'model.json'))!).views?.exemplo?.Pedidos).toBe(entityId);
   await page.locator('.react-flow__node[data-id="Pedidos"]').getByRole('button', { name: 'Abrir diagrama detalhado' }).click();
   await expect(page.locator('.react-flow__node[data-id="Interna"]')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Caminho dos diagramas' })).toContainText('Exemplo');
+  // The diagram it came from stays one click away, in its tab.
+  await expect(page.getByRole('tab', { name: 'Detalhes' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Exemplo' }).click();
+  await expect(page.locator('.react-flow__node[data-id="Pedidos"]')).toBeVisible();
 });
 
 test('an element keeps its repository evidence in the workspace', async ({ page }) => {
   await page.locator('.react-flow__node[data-id="Pedidos"]').click();
   await page.getByRole('tab', { name: 'Editar' }).click();
+  await openSection(page, 'Vínculos e documentação');
   const evidence = page.getByRole('textbox', { name: 'Evidência no código' });
   await evidence.fill('src/pedidos.ts#L12');
   await evidence.press('Tab');
@@ -90,6 +101,7 @@ test('the MCP App view handshakes and lets a user inspect a node', async ({ page
 test('model explorer finds dependencies and tag lenses focus a shared component', async ({ page }) => {
   await page.locator('.react-flow__node[data-id="Pedidos"]').click();
   await page.getByRole('tab', { name: 'Editar' }).click();
+  await openSection(page, 'Modelo e compartilhamento');
   await page.getByRole('button', { name: 'Compartilhar', exact: true }).click();
   const tags = page.getByRole('textbox', { name: 'Tags da entidade' });
   await tags.fill('risco:alto');
@@ -127,6 +139,7 @@ test('guided flow plays a process and two parallel connections', async ({ page }
 test('accuracy inbox records and resolves a concern', async ({ page }) => {
   await page.locator('.react-flow__node[data-id="Pedidos"]').click();
   await page.getByRole('tab', { name: 'Editar' }).click();
+  await openSection(page, 'Precisão');
   await page.getByRole('textbox', { name: 'Apontar imprecisão' }).fill('Falta o cache de pedidos.');
   await page.getByRole('button', { name: 'Registrar pendência' }).click();
   await togglePanel(page, 'Precisão');
