@@ -566,10 +566,13 @@ export async function importFolderArchitecture(handle: DirHandleLike): Promise<n
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
   const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
+  const gitConfig = await handle.getDirectoryHandle('.git').then((git) => git.getFileHandle('config')).then(async (file) => (await file.getFile()).text(), () => '');
+  const { originUrl, remoteIdentity } = await import('@strukt/workspace/repository-remote');
+  const remote = await remoteIdentity(originUrl(gitConfig) ?? '');
   const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
     worker.onmessage = (event: MessageEvent<AnalyzeReply>) => resolve(event.data);
     worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
-    worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale() } satisfies AnalyzeRequest);
+    worker.postMessage({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale(), remote } satisfies AnalyzeRequest);
   }).finally(() => worker.terminate());
   if ('error' in reply) throw new Error(reply.error);
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));

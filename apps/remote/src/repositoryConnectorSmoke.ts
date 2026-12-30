@@ -8,6 +8,7 @@ import { mkdtemp,mkdir,writeFile,readFile,rm,rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { RepositoryEngine } from '@strukt/workspace/repository';
 import { localReader } from '@strukt/workspace/repository-reader';
+import { remoteIdentity } from '@strukt/workspace/repository-remote';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRemoteApp } from './app';
@@ -77,7 +78,20 @@ try{
  for(const side of [cloud,disk])await wait(async()=>{const text=await side(diagram);return text.includes('from-the-browser')&&text.includes('from-the-disk');});
  await wait(async()=>(await connections())[0]!.conflicts.includes(note));
  assert.match(await cloud(note),/# Browser title/);assert.match(await disk(note),/# Disk title/);
- assert.equal((await request(`/api/repositories/${connectionId}/conflicts`,{path:note,choice:'folder'})).status,200);
+ const seen=async()=>(await(await request(`/api/repositories/${connectionId}/conflicts?path=${encodeURIComponent(note)}`)).json()) as {version:string};
+ const stale=(await seen()).version;
+ // The Joinlet's side changes after it was looked at: the choice is refused and the new version shown.
+ await save(note,(await cloud(note)).replace('# Browser title','# Browser title again'));
+ const refused=await request(`/api/repositories/${connectionId}/conflicts`,{path:note,choice:'folder',version:stale});
+ assert.equal(refused.status,409);assert.match(((await refused.json()) as {cloud:string}).cloud,/Browser title again/);
+ assert.equal((await request(`/api/repositories/${connectionId}/conflicts`,{path:note,choice:'folder',version:(await seen()).version})).status,200);
+ await wait(async()=>(await cloud(note)).includes('# Disk title')&&(await connections())[0]!.pendingWrites===0);
+ // The version set aside can be put back, and put aside again.
+ assert.equal((await request(`/api/repositories/${connectionId}/conflicts/undo`,{path:note})).status,200);
+ await wait(async()=>(await disk(note)).includes('# Browser title again')&&(await connections())[0]!.pendingWrites===0);
+ assert.match(await cloud(note),/# Browser title again/);
+ await save(note,(await cloud(note)).replace('# Browser title again','# Disk title'));
+ await wait(async()=>(await disk(note)).includes('# Disk title'));
  await wait(async()=>(await cloud(note)).includes('# Disk title')&&(await connections())[0]!.conflicts.length===0&&(await connections())[0]!.pendingWrites===0);
  assert.match(await disk(note),/# Disk title/);
  await save(note,'# Cloud edit\nCollaboration edit\n');
@@ -110,13 +124,23 @@ try{
   await rm(join(folder,'AGENTS.md'),{force:true});
   await kept.write('repository.json',JSON.stringify({...JSON.parse((await kept.read('repository.json'))!),folder:basename(folder)}));
   const model=JSON.parse((await kept.read(diagram))!);model.nodes.push({id:'drawn-by-hand'});await kept.write(diagram,JSON.stringify(model,null,2)+'\n');
-  const page=await(await fetch(`${origin}/connect?port=4000&state=${'s'.repeat(32)}&challenge=${'a'.repeat(64)}&locale=pt-BR&name=${encodeURIComponent(basename(folder))}`,{headers:{cookie:`joinlet_session=${session.token}`}})).text();
-  assert.match(page,new RegExp(`value="${drawn}" selected`));
+  const connectPage=async(remoteUrl?:string)=>(await fetch(`${origin}/connect?port=4000&state=${'s'.repeat(32)}&challenge=${'a'.repeat(64)}&locale=pt-BR&name=${encodeURIComponent(basename(folder))}${remoteUrl?`&remote=${await remoteIdentity(remoteUrl)}`:''}`,{headers:{cookie:`joinlet_session=${session.token}`}})).text();
+  await kept.write('repository.json',JSON.stringify({...JSON.parse((await kept.read('repository.json'))!),remote:await remoteIdentity('git@github.com:client-a/api.git')}));
+  // Same folder name, no proof or another repository: the new workspace stays selected.
+  for(const other of [await connectPage(),await connectPage('git@github.com:client-b/api.git')]){assert.doesNotMatch(other,/ selected/);assert.match(other,/substituem os de mesmo nome/);}
+  assert.match(await connectPage('https://github.com/client-a/api'),new RegExp(`value="${drawn}" selected`));
   const code=remote.repositories.issuePairing(owner.id,drawn,'pt-BR',null).code;
   child=spawn('bun',['apps/cli/src/main.ts','connect','--dir',folder,'--cloud-url',origin,'--pair',code],{cwd:new URL('../../../',import.meta.url).pathname,env:{...process.env,NODE_ENV:'test',STRUKT_CONFIG_DIR:config},stdio:'ignore'});
   await wait(async()=>(await readFile(join(folder,'.arch',diagram),'utf8').catch(()=>'')).includes('drawn-by-hand'));
   assert.match((await kept.read(diagram))!,/drawn-by-hand/);
   assert.deepEqual((await(await fetch(origin+'/api/repositories',{headers:{cookie:`joinlet_session=${session.token}`,'x-joinlet-workspace':drawn}})).json() as {connections:{conflicts:string[]}[]}).connections[0]!.conflicts,[]);
  }finally{await stop();await rm(folder,{recursive:true,force:true});}
+ // A previous server knows nothing about conflicts, yet removing a connection (disconnect, account deletion) leaves none.
+ const db=remote.auth.database;
+ db.query('INSERT INTO repository_connections(id,owner,workspace,kind,data,status,updated,version) VALUES (?,?,?,?,?,?,?,?)').run('old-server',owner.id,'w','local','{}','{}',1,1);
+ db.query('INSERT INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run('old-server','docs/a.md','text');
+ db.query('INSERT INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run('old-server','docs/b.md','k','lost',1);
+ db.query('DELETE FROM repository_connections WHERE id=?').run('old-server');
+ for(const table of ['repository_conflicts','repository_discarded'])assert.deepEqual(db.query(`SELECT * FROM ${table} WHERE connection='old-server'`).all(),[]);
  console.log('Joinlet connector process smoke passed: code to Cloud, Cloud to filesystem, restart without a new pairing and revocation.');
 }finally{await stop();socket?.terminate();remote.drain();await collaboration.shutdown();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(root,{recursive:true,force:true});await rm(config,{recursive:true,force:true});}

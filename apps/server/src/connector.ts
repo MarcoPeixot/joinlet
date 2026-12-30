@@ -14,6 +14,8 @@ import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/rep
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
 import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, readConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
+import { command } from '@strukt/workspace/repository-reader';
+import { remoteIdentity } from '@strukt/workspace/repository-remote';
 
 interface Io { out(text: string): void; err(text: string): void }
 /** The port each folder's editor used last: the same address keeps the open tab and the configured agent working. */
@@ -91,7 +93,9 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       const page=await fetch(`${origin.origin}/connect`,{redirect:'manual',signal:AbortSignal.timeout(15_000)});
       if(page.status!==400)throw Error(`${origin.origin} ainda não autoriza pelo navegador. Gere um código no painel do workspace e use --cloud-url ${origin.origin} --pair <código>.`);
       const locale=repositoryLocale(Intl.DateTimeFormat().resolvedOptions().locale);
-      credentials=await claim(await authorizeInBrowser(origin.origin,{name:basename(directory),locale},io));
+      // Lets the page preselect the workspace drawn from this same repository, and never one that only shares a name.
+      const remote=await remoteIdentity((await command('git',['config','--get','remote.origin.url'],directory)).stdout);
+      credentials=await claim(await authorizeInBrowser(origin.origin,{name:basename(directory),locale,remote},io));
     }
   }
   const other=await readConnectorStatus(origin.origin,credentials.id);
@@ -112,7 +116,8 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const report=(patch:Partial<ConnectorStatus>)=>{reporting=reporting.then(()=>{state={...state,...patch};return saveConnectorStatus(origin.origin,credentials.id,state);}).catch(()=>{});return reporting;};
   const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
   let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
-  const upload=(ack?:string)=>{
+  /** `recheck`: files whose real state the Joinlet must learn now, missing ones included, to redo a write that failed. */
+  const upload=(ack?:string,recheck:string[]=[])=>{
     uploading=uploading.catch(()=>{}).then(async()=>{
       // A folder that was moved lists no files: that must never read as "everything was deleted".
       if(!current||!lastStatus||!existsSync(current))return;
@@ -121,6 +126,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       const paths=stable?await storage.list():[];
       for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
       if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
+      for(const path of recheck)files[path]=await storage.read(path);
       await post('/api/repository-connector/update',{status:{problem:null,...lastStatus},files,ack});
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
@@ -160,7 +166,10 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           // Commands wait in the queue: writing now would recreate the old folder.
           result.commands=result.commands.filter(command=>command.type==='pick');
         }else if(missing){missing=false;await post('/api/repository-connector/update',{status:{...((lastStatus as RepositoryStatus|null)??{phase:'folder'}),problem:null}});const job=service.list()[0];if(current)await select(current);else if(job)service.sync(job.id);}
+        const failed:string[]=[];let failure:unknown;
         for(const command of result.commands){
+          // One command that fails must not hold back the ones behind it; it stays queued and is tried again.
+          try{
           if(['source_context','source_revision','source_list','source_page'].includes(command.type)){
             const job=service.list()[0];let result:unknown;
             try{if(!job)throw Error('Choose a folder first.');result=command.type==='source_context'?await service.sourceContext(job.id):command.type==='source_revision'?await service.sourceRevision(job.id):command.type==='source_list'?await service.sourceList(job.id,command.options??{}):await service.sourcePage(job.id,command.path??'',command.start,command.count,command.revision);}catch(error){result={error:String(error)};}
@@ -174,7 +183,11 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           else if(command.type==='apply'&&current&&command.changes){const storage=createFsAdapter(join(current,'.arch'));const changes=[];for(const change of command.changes)if(await storage.read(change.path)!==change.text)changes.push(change);await writeBatch(storage,changes);}
           if(current&&lastStatus)await upload(command.id);
           else await post('/api/repository-connector/update',{status:lastStatus??{phase:'folder'},ack:command.id});
+          }catch(error){if(stopped)throw error;failure=error;if(command.type==='apply')failed.push(...(command.changes??[]).map(change=>change.path));}
         }
+        // The folder is not what the Joinlet expected (another branch, an edit, a removal): say what is there.
+        if(failed.length&&current&&lastStatus)await upload(undefined,failed);
+        else if(failure)throw failure;
       }catch(error){
         const message=error instanceof TypeError?say(`Sem conexão com ${origin.origin}; tentando de novo.`,`No connection to ${origin.origin}; trying again.`):error instanceof Error?error.message:String(error);
         if(message!==shown){shown=message;io.err(message);}
