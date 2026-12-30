@@ -406,10 +406,6 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Limitações sintáticas
 
 - apps/web/e2e/chat-experience.spec.ts: Dynamic or unresolved reference at line 65, column 33.
-- apps/web/e2e/sync-conflict.spec.ts: Invalid syntax at line 8.
-- apps/web/e2e/sync-conflict.spec.ts: Invalid syntax at line 11.
-- apps/web/e2e/sync-conflict.spec.ts: Invalid syntax at line 20.
-- apps/web/e2e/sync-conflict.spec.ts: Invalid syntax at line 40.
 - apps/web/src/ai/draft.test.ts: Invalid syntax at line 109.
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 17.

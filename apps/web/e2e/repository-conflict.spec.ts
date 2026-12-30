@@ -1,4 +1,8 @@
-/** A document deleted on one side and edited on the other: both versions, the choice and the way back. */
+/**
+ * A document deleted on one side and edited on the other: both versions, the choice and the way back.
+ * Not in CI yet: on cloud GitHub the document still drops off the list. Add it to the e2e step once every
+ * document whose file exists is listed there too.
+ */
 import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
