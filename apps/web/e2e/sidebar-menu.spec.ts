@@ -43,7 +43,10 @@ test('the "…" sits at the right end of the row and its menu grows past the sid
   expect(await more.evaluate(radius)).toBe(await item.locator('xpath=..').evaluate(radius));
 
   await more.click();
-  const menu = (await page.getByRole('menu', { name: 'Ações de Exemplo' }).boundingBox())!;
+  const opened = page.getByRole('menu', { name: 'Ações de Exemplo' });
+  // Its box is measured after it has finished opening: it grows into place.
+  await opened.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  const menu = (await opened.boundingBox())!;
   const sidebar = (await nav(page).boundingBox())!;
   // Opens from the button's left edge, below it, and is not clipped to the sidebar.
   expect(Math.abs(menu.x - button.x)).toBeLessThanOrEqual(2);
