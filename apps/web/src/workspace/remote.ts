@@ -143,10 +143,11 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
     read,
     checkpoint() {
-      const kept = new Map(baseline), manifest = seenManifest;
+      const kept = new Map(baseline), merged = new Map(diverged), manifest = seenManifest;
       return () => {
         baseline.clear();
         for (const [path, text] of kept) baseline.set(path, text);
+        for (const [path, value] of merged) diverged.set(path, value);
         seenManifest = manifest;
       };
     },

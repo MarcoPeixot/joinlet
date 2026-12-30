@@ -514,6 +514,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
     store.setState({ view });
   };
 
+  /** `create`, `remove` and `restore` begun, and still running. */
+  let started = 0, running = 0;
   const api: Workspace = {
     store,
 
@@ -1270,10 +1272,10 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // The disk has a newer version: a queued write would clobber it. `keepEdits` (the server rewrote the
       // workspace by itself) instead gives up when the person has, or makes while this reads, anything newer.
       if (!keepEdits) saver?.cancel();
-      const before = current.data;
+      const before = current.data, startedBefore = started;
       const warnings = await api.open(current.adapter, () => {
         throw new Error(uiText("O workspace não existe mais no disco."));
-      }, keepEdits ? { unless: () => session !== current || current.data !== before || !!saver?.hasPending() || !!diagram.getState().pending } : {});
+      }, keepEdits ? { unless: () => session !== current || current.data !== before || !!saver?.hasPending() || !!diagram.getState().pending || running > 0 || started !== startedBefore } : {});
       const next = store.getState().data;
       if (next) {
         const keep = (candidate: View): View | null => {
@@ -1294,6 +1296,15 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
     close,
   };
+  // In a shared workspace these ask the host before anything shows: a background reload must not swap under them.
+  const tracked = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    started++;
+    running++;
+    try { return await change(...args); } finally { running--; }
+  };
+  api.create = tracked(api.create);
+  api.remove = tracked(api.remove);
+  api.restore = tracked(api.restore);
   return api;
 }
 
