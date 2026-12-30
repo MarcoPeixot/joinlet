@@ -89,7 +89,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 ### @strukt/git — `packages/git`
 
 - **TypeScript** (ícone): `packages/git/src/diff.ts:1`, `packages/git/src/diffSvg.ts:1`, `packages/git/src/index.ts:1`, `packages/git/src/publish.ts:1`, `packages/git/src/run.ts:1`
-- **Node.js**: `packages/git/src/run.ts:1`
+- **Node.js**: `packages/git/src/publish.ts:1`, `packages/git/src/publish.ts:2`, `packages/git/src/run.ts:1`, `packages/git/src/testing.ts:1`, `packages/git/src/testing.ts:2`
 
 ### @strukt/json — `packages/json`
 
@@ -145,7 +145,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/cli/src/commands/diffStage.test.ts:1`
 - @strukt/dsl — `packages/dsl` — `apps/cli/src/cloudDrift.test.ts:3`
 - @strukt/git — `packages/git` — `apps/cli/src/cloudAllowlist.test.ts:3`
-- @strukt/git — `packages/git` — `apps/cli/src/slugParity.test.ts:2`
+- @strukt/git — `packages/git` — `apps/cli/src/commands/publish.test.ts:2`
 - @strukt/json — `packages/json` — `apps/cli/src/commands/importCloud.test.ts:4`
 - @strukt/mcp — `apps/mcp` — `apps/cli/src/commands/verify.test.ts:8`
 - @strukt/workspace — `packages/workspace` — `apps/cli/src/commands/diffStage.test.ts:3`
@@ -181,6 +181,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @modelcontextprotocol/sdk — `apps/mcp/src/tools.test.ts:4`
 - @strukt/core — `packages/core` — `apps/mcp/src/tools.test.ts:7`
 - @strukt/core — `packages/core` — `apps/mcp/src/perspectives.test.ts:1`
+- @strukt/git — `packages/git` — `apps/mcp/src/github.test.ts:3`
 - @strukt/json — `packages/json` — `apps/mcp/src/perspectives.test.ts:2`
 - @strukt/layout — `packages/layout` — `apps/mcp/src/tools.test.ts:9`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.test.ts:2`
@@ -413,7 +414,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
 - apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 186.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 185.
 
 ### @strukt/core
 

@@ -58,13 +58,17 @@ function failure(status: number, data: Record<string, unknown>): { kind: 'error'
 const post = (path: string, body: unknown, fetchFn: Fetch, signal?: AbortSignal) =>
   call(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, fetchFn, signal);
 
-export async function requestGitStatus(dir: string, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<{ repo: GitRepo; changes: GitChange[] }>> {
+/** The open PR published from the current branch, as the server sees it. */
+export interface PublishedPr { url: string; conflict: boolean }
+export type GitStatusData = { repo: GitRepo; changes: GitChange[]; pr?: PublishedPr | null; publishing?: boolean; stranded?: string | null };
+
+export async function requestGitStatus(dir: string, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<GitStatusData>> {
   const res = await call(`/api/git/status?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, fetchFn, signal);
   if (res.kind === 'offline') return res;
   if (res.status >= 400) return failure(res.status, res.data);
-  const { repo, changes } = res.data as { repo?: GitRepo; changes?: GitChange[] };
+  const { repo, changes, pr, publishing, stranded } = res.data as Partial<GitStatusData>;
   if (!repo || !Array.isArray(changes)) return { kind: 'error', message: uiText("Resposta inválida do servidor.") };
-  return { kind: 'ok', repo, changes };
+  return { kind: 'ok', repo, changes, pr, publishing, stranded };
 }
 
 /** The badge poll: pending changes only (no gh calls, no repo info). */
@@ -104,13 +108,13 @@ export async function requestGitHealth(dir: string, fetchFn: Fetch = defaultFetc
   return { kind: 'ok', evidence: evidence as ArchitectureIssue[] };
 }
 
-export async function requestGitPublish(input: PublishInput, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<{ url: string; branch: string }>> {
+export async function requestGitPublish(input: PublishInput, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<{ url: string; branch: string; conflict?: boolean }>> {
   const res = await post('/api/git/publish', input, fetchFn, signal);
   if (res.kind === 'offline') return res;
   if (res.status >= 400) return failure(res.status, res.data);
-  const { url, branch } = res.data as { url?: string; branch?: string };
+  const { url, branch, conflict } = res.data as { url?: string; branch?: string; conflict?: boolean };
   if (typeof url !== 'string' || typeof branch !== 'string') return { kind: 'error', message: uiText("Resposta inválida do servidor.") };
-  return { kind: 'ok', url, branch };
+  return { kind: 'ok', url, branch, conflict };
 }
 
 export async function requestGitPr(dir: string, pr?: string, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<{ text: string }>> {

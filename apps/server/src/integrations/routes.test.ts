@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { fakeRunner } from '@strukt/git/testing';
 import { newWorkspace } from '@strukt/workspace';
 import { createFsAdapter, writeWorkspace } from '@strukt/workspace/fs';
+import { publishRepo } from '@strukt/git/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setupAgents } from '../agentSetup';
 import { createApp } from '../app';
@@ -141,29 +142,18 @@ describe('events raised by the server itself', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
   it('tells the webhooks when a PR is published', async () => {
-    const dir = await repo();
-    const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
-    const runner = fakeRunner({
-      files: { main: { 'strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n' } },
-      responses: [
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'rev-parse' && args.includes('--is-inside-work-tree'), result: ok('true\n') },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'rev-parse', result: { code: 128, stdout: '', stderr: 'no' } },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('main\n') },
-        { when: (cmd, args) => cmd === 'gh' && args[0] === 'pr', result: ok('https://github.com/x/y/pull/3\n') },
-        { when: () => true, result: ok() },
-      ],
-    });
-    const { app, net } = await setup(undefined, { runner });
+    const project = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n' });
+    project.write('.arch/docs/nota.md', '# Nota\n');
+    const { app, net } = await setup(undefined, { runner: project.runner });
     await post(app, '/api/integrations', { webhooks: { slack: { url: SLACK } } });
-    const res = await post(app, '/api/git/publish', { dir, title: 'Cache' });
+    const res = await post(app, '/api/git/publish', { dir: project.dir, title: 'Cache' });
     expect(res.status).toBe(200);
     await flush();
     const text = String((net.calls[0]!.json as { text: string }).text);
-    expect(text).toContain('https://github.com/x/y/pull/3');
+    expect(text).toContain('https://github.com/x/y/pull/1');
     expect(text).toContain('Cache');
-  });
+    await rm(project.home, { recursive: true, force: true });
+  }, 30_000);
 
   it('does not notify when the publish fails', async () => {
     const dir = await repo();
