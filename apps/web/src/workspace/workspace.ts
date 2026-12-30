@@ -517,6 +517,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
     store.setState({ view });
   };
 
+  let restoring: Promise<void> = Promise.resolve();
+
   const api: Workspace = {
     store,
 
@@ -1264,11 +1266,16 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       return session ? listTrash(session.adapter) : [];
     },
 
-    async restoreDeleted(id) {
-      if (!session) return;
-      await saver?.flush();
-      await restoreTrash(session.adapter, id);
-      await api.reload();
+    restoreDeleted(id) {
+      // One at a time: each rewrites the list, and two at once would drop the first item from it.
+      const run = restoring.then(async () => {
+        if (!session) return;
+        await saver?.flush();
+        await restoreTrash(session.adapter, id);
+        await api.reload();
+      });
+      restoring = run.catch(() => {});
+      return run;
     },
 
     async reload() {
