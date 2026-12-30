@@ -221,7 +221,9 @@ export function createCommentsStore(deps: CommentsDeps) {
           const said = error instanceof TypeError || error instanceof SyntaxError ? uiText("Não foi possível salvar o comentário.") : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
           const message = error instanceof CommentError ? error.message
             : refused || !job.slot ? said
-            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.")}`;
+            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.")}${
+              // A Cloud guest is someone else to the host once the access lapses: the copy is not theirs to send then.
+              deps.who().owner.startsWith('g:') ? ` ${uiText("Como convidado, isso vale só enquanto este acesso durar, no máximo 24 horas.")}` : ''}`;
           if (job.epoch === epoch) set({ error: message });
           deps.notify(message);
         }

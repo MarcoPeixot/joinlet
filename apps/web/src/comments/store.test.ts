@@ -535,6 +535,17 @@ describe('a reload before the comment was written', () => {
     expect(session.notes.at(-1)).toContain('a menos que você apague o texto da caixa ou envie outro no lugar');
   });
 
+  it.each([['a Cloud guest', 'g:abc', true], ['anyone else', 'u:1', false]])('tells %s how long the kept copy lasts', async (_, owner, limited) => {
+    const { adapter, down } = flaky(createMemoryAdapter());
+    const storage = memory();
+    const session = setup(adapter, { ...ANA, owner }, { outbox: createOutbox(() => adapter, () => storage) });
+    session.comments.attach(MAPA);
+    await settled();
+    down.error = new TypeError('Failed to fetch');
+    await session.comments.createThread(node(), 'A');
+    expect(session.notes.at(-1)!.includes('24 horas')).toBe(limited);
+  });
+
   it('keeps a reply to a conversation that has not been written yet', async () => {
     const files = createMemoryAdapter();
     const storage = memory();
