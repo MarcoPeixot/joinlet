@@ -62,6 +62,13 @@ describe('large bodies', () => {
     expect((await post(url, big, { 'x-who': 'd' })).status).toBe(200);
     trickle.cancel();
   });
+  it('takes the place of an upload that stalled when another one needs it', async () => {
+    const url = await serve({ budget: 3 * MB, stallMs: 200 });
+    const stalled = slow(url, 'a', 2 * MB);
+    await new Promise((done) => setTimeout(done, 400));
+    expect((await post(url, big, { 'x-who': 'b' })).status).toBe(200);
+    expect(await stalled.status).toBe(408);
+  });
   it('gives up on an upload that takes too long', async () => {
     const url = await serve({ timeoutMs: 100 });
     expect(await slow(url, 'a', 100).status).toBe(408);

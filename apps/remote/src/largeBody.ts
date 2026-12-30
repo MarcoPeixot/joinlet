@@ -27,6 +27,7 @@ export function tooManyNodes(body: Buffer, max = MAX_JSON_NODES): boolean {
   return false;
 }
 
+const SLOW = 'O envio demorou demais. Nada foi alterado: tente de novo numa conexão mais rápida. / The upload took too long. Nothing was changed: try again on a faster connection.';
 const TOO_MANY = 'O pedido tem itens demais para ser lido de uma vez. / The request holds too many items to be read at once.';
 
 /** The same bound for the ordinary parser (`verify` runs before it parses): 1 MB of "[[],[],…]" is 28 MB once built. */
@@ -40,6 +41,8 @@ export interface LargeBodyOptions {
   perAccount?: number;
   /** How long the whole body may take to arrive. */
   timeoutMs?: number;
+  /** An upload that brings less than 1 MB in this long loses its place when someone else needs the room. */
+  stallMs?: number;
 }
 
 const BUSY = 'O servidor está ocupado com outros envios grandes. Nada foi alterado: espere um minuto e tente de novo. / The server is busy with other large uploads. Nothing was changed: wait a minute and try again.';
@@ -48,9 +51,10 @@ const BUSY = 'O servidor está ocupado com outros envios grandes. Nada foi alter
  * JSON bodies above 1 MB, only for a caller `account` recognizes (anyone else falls to the ordinary parser and its
  * limit). What is held is counted as it arrives, so someone sending slowly reserves nothing they have not sent.
  */
-export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeoutMs = 180_000 }: LargeBodyOptions = {}) {
+export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeoutMs = 180_000, stallMs = 10_000 }: LargeBodyOptions = {}) {
   let held = 0;
   const active = new Map<string, number>();
+  const arriving = new Set<{ since: number; drop(): void }>();
   return (limit: number, account: (req: Request) => string | null): RequestHandler => (req, res, next) => {
     const declared = Number(req.headers['content-length']);
     if (req.method !== 'POST' || (declared >= 0 && declared <= SMALL_BODY) || !req.is('application/json')) return next();
@@ -72,6 +76,7 @@ export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeout
     const release = () => {
       if (released) return;
       released = true;
+      arriving.delete(upload);
       clearTimeout(timer);
       // What a big one left behind is collected now, not whenever the engine gets to it.
       if (size > 8 * 1024 * 1024) (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc(true);
@@ -80,15 +85,22 @@ export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeout
       const left = active.get(key)! - 1;
       if (left) active.set(key, left); else active.delete(key);
     };
+    // `since` moves only when another whole megabyte has arrived.
+    let mark = 0;
+    const upload = { since: Date.now(), drop: () => stop(408, SLOW) };
+    arriving.add(upload);
     const stop = (status: number, error: string) => { req.off('data', onData).off('end', onEnd); release(); refuse(status, error); };
     const onData = (chunk: Buffer) => {
       if (size + chunk.length > limit) return stop(413, 'Request body is too large.');
+      if (held + chunk.length > budget) for (const other of arriving) if (other !== upload && Date.now() - other.since >= stallMs) other.drop();
       if (held + chunk.length > budget) return stop(503, BUSY);
       size += chunk.length;
       held += chunk.length;
       chunks.push(chunk);
+      if (size - mark >= SMALL_BODY) { mark = size; upload.since = Date.now(); }
     };
     const onEnd = () => {
+      arriving.delete(upload);
       clearTimeout(timer);
       const body = Buffer.concat(chunks);
       chunks = [];
@@ -102,7 +114,7 @@ export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeout
       (req as Request & { _body?: boolean })._body = true;
       next();
     };
-    const timer = setTimeout(() => stop(408, 'The upload took too long. Nothing was changed: try again on a faster connection.'), timeoutMs);
+    const timer = setTimeout(() => stop(408, SLOW), timeoutMs);
     // Held until the answer is sent (or the connection is gone): the handler still has the body in memory until then.
     res.once('close', release);
     req.on('data', onData).on('end', onEnd);
