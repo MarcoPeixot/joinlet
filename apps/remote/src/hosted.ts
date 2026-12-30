@@ -86,6 +86,7 @@ export function createHostedBackend(
       throw new HostedError(
         403,
         "Invalid session or CSRF token. Refresh and try again.",
+        "csrf",
       );
     if (!req.is("application/json"))
       throw new HostedError(415, "Send JSON (Content-Type: application/json).");

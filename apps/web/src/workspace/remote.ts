@@ -1,7 +1,7 @@
 import { identifyNavigation } from './navigation';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
-import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
+import { MANIFEST_PATH, StorageConflict, StorageRefused } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
 import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
@@ -16,6 +16,8 @@ export interface RemoteSession {
   readOnly?: boolean;
   /** Who owns this guest's comments for the host's write rule (the invite's id): see `checkCommentWrite`. */
   member?: string;
+  /** A GitHub repository session's account: only says whose unsent text is whose (`authorOf`). */
+  account?: string;
   /** The plan as `/api/remote/plan` would answer it. */
   beta?: { plan?: unknown; accountPlan?: unknown };
 }
@@ -82,7 +84,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
       const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
-      throw response.status === 409 ? new StorageConflict(message) : new Error(message);
+      // A `code` names something that can change (an ended session, a full workspace, a plan limit).
+      const refused = [400, 403, 422].includes(response.status) && !data.code;
+      throw response.status === 409 ? new StorageConflict(message) : refused ? new StorageRefused(message) : new Error(message);
     }
     return data;
   }
