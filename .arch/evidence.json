@@ -37,13 +37,13 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 713,
+        "line": 783,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
       {
         "contains": "warns for the actual memory fallback",
-        "line": 437,
+        "line": 438,
         "path": "apps/web/src/workspace/boot.test.ts",
         "snippet": "50d58c2c"
       }
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 246,
+        "line": 254,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 256,
+        "line": 264,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -2299,25 +2299,25 @@
       },
       {
         "contains": "export function matchesRemoteSource",
-        "line": 25,
+        "line": 26,
         "path": "apps/web/src/workspace/remote.ts",
         "snippet": "e741e1e6"
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 37,
+        "line": 38,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 179,
+        "line": 180,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
       {
         "contains": "'Joinlet Cloud'])('loads",
-        "line": 905,
+        "line": 1047,
         "path": "apps/web/src/workspace/workspace.test.ts",
         "snippet": "d8e8366e"
       },
@@ -2492,10 +2492,10 @@
     ],
     "Importers": [
       {
-        "contains": "export async function synchronizeDiscoveredSources(texts: Map<string,string>, data: WorkspaceData, before: Map<string,string|null>) {",
+        "contains": "export async function synchronizeDiscoveredSources(",
         "line": 36,
         "path": "packages/workspace/src/repository/importers.ts",
-        "snippet": "a689e277"
+        "snippet": "4e5f8058"
       },
       {
         "contains": "it('imports long, underscored",
@@ -2721,7 +2721,7 @@
     "edge:Engine→AI": [
       {
         "contains": "analyzer!.analyze",
-        "line": 145,
+        "line": 147,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "e4973c8c"
       },
@@ -2741,7 +2741,7 @@
     "edge:Engine→Architecture": [
       {
         "contains": "await writeBatch(this.adapter",
-        "line": 264,
+        "line": 270,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "61b1817f"
       }
@@ -2749,15 +2749,15 @@
     "edge:Engine→Importers": [
       {
         "contains": "await synchronizeDiscoveredSources",
-        "line": 245,
+        "line": 249,
         "path": "packages/workspace/src/repository/engine.ts",
-        "snippet": "31f45899"
+        "snippet": "e5eff242"
       }
     ],
     "edge:Engine→Knowledge": [
       {
         "contains": "const projected=projectRepositoryDocuments",
-        "line": 189,
+        "line": 191,
         "path": "packages/workspace/src/repository/engine.ts",
         "snippet": "f2df2296"
       }
