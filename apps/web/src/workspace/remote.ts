@@ -4,7 +4,7 @@ import { systemMessage, uiText } from '../i18n';
 import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
-import { mergeManifestTexts } from './manifestMerge';
+import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
 
 export interface RemoteSession {
   owner?: boolean; apiBase?: string;
@@ -156,19 +156,37 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (!writable.length) return;
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
       let mergedBase: string | null | undefined;
+      // `baseline` holding `null` means "known to be gone": only a path never seen falls back to the saver's text.
+      const sent = writable.map(change => ({ ...change, expected: baseline.has(change.path) ? baseline.get(change.path)! : change.expected }));
       if(manifest)manifestWrites++;
       try {
         for(let attempt=0;;attempt++) {
           try {
-            await post('/api/remote/workspace', {changes:writable.map(change=>({...change,expected:baseline.get(change.path)??change.expected}))});
+            await post('/api/remote/workspace', {changes:sent});
             break;
           } catch(error) {
-            if(!(error instanceof StorageConflict)||!manifest?.text||attempt>=MANIFEST_RETRIES)throw error;
-            const base=baseline.get(MANIFEST_PATH)??null;
-            const theirs=(await request(`${endpoint}&path=${encodeURIComponent(MANIFEST_PATH)}`)).text as string|null;
-            if(theirs===base)throw error;
-            mergedBase??=base;baseline.set(MANIFEST_PATH,theirs);
-            if(theirs!==null)manifest.text=mergeManifestTexts(base,manifest.text,theirs);
+            if(!(error instanceof StorageConflict)||attempt>=MANIFEST_RETRIES)throw error;
+            // Someone else wrote: merge what they did into what we send. `baseline` of the other files stays ours, so the
+            // next save conflicts and merges again instead of writing this tab's older copy over theirs.
+            let moved=false;
+            for(const change of sent) {
+              const theirs=(await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string|null;
+              if(theirs===change.expected)continue;
+              moved=true;
+              if(change.text!==null&&theirs!==null) {
+                if(change.path===MANIFEST_PATH) {
+                  mergedBase??=change.expected;
+                  change.text=mergeManifestTexts(change.expected,change.text,theirs);
+                  manifest!.text=change.text;
+                } else {
+                  const merged=mergeJsonTexts(change.expected,change.text,theirs);
+                  if(merged===null)throw error;
+                  change.text=merged;
+                }
+              }
+              change.expected=theirs;
+            }
+            if(!moved)throw error;
           }
         }
         for(const change of writable) {

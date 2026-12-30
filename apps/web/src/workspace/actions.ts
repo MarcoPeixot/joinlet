@@ -1,6 +1,6 @@
 import { uiText } from '../i18n';
 import { own } from '@strukt/core';
-import { diagramSlugOf, docSlugOf, removeComments, removeVersions, snapshotItem } from '@strukt/workspace';
+import { diagramSlugOf, docSlugOf, removeComments, removeVersions } from '@strukt/workspace';
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
 import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
@@ -141,17 +141,17 @@ function undoDelete(): void {
  * When the delete came from the keyboard, focus moves to "Desfazer" so it is reachable (WCAG 2.2.1/2.1.1).
  */
 export async function deleteItem(kind: ItemKind, slug: string): Promise<void> {
-  const data = workspace.store.getState().data;
-  const snapshot = data ? snapshotItem(data, kind, slug) : null;
-  if (!snapshot) return;
+  if (!workspace.store.getState().data) return;
   const storage = workspace.storage();
   const fromKeyboard = lastInputWasKeyboard;
+  let snapshot: ItemSnapshot | null;
   try {
-    await workspace.remove(kind, slug);
+    snapshot = await workspace.remove(kind, slug);
   } catch (err) {
     showToast(reason(err));
     return;
   }
+  if (!snapshot) return;
   pending.push({ kind, slug, snapshot, storage });
   offerUndo();
   if (fromKeyboard) focusToastAction();
