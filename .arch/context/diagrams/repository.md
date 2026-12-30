@@ -376,7 +376,7 @@
 - `edge:repo_4c5a34d0f0b789→repo_71391bfad4e6b4`: `apps/mcp/src/github.ts#L2` — trecho esperado: `'@strukt/git'`
 - `edge:repo_4c5a34d0f0b789→repo_d4ff4b28356bed`: `apps/mcp/src/comments.test.ts#L2` — trecho esperado: `'@strukt/workspace'`
 - `edge:repo_4c5a34d0f0b789→repo_d5a16586640c40`: `apps/mcp/src/tools.ts#L9` — trecho esperado: `'@strukt/ops'`
-- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/tools.test.ts#L8` — trecho esperado: `'@strukt/core'`
+- `edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db`: `apps/mcp/src/reads.ts#L3` — trecho esperado: `'@strukt/core'`
 - `edge:repo_4c5a34d0f0b789→repo_e86a0d465b5caa`: `apps/mcp/src/perspectives.test.ts#L2` — trecho esperado: `'@strukt/json'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e27f3faa9152db`: `packages/dsl/src/diagramTree.test.ts#L2` — trecho esperado: `'@strukt/core'`
 - `edge:repo_5c1ab4b7e80ad1→repo_e86a0d465b5caa`: `packages/dsl/src/import/cloud/graph.test.ts#L2` — trecho esperado: `'@strukt/json'`
@@ -488,6 +488,7 @@
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/main.ts#L3` — trecho esperado: `'@modelcontextprotocol/sdk/server/stdio.js'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/perspectives.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/prompts.ts#L1` — trecho esperado: `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';`
+- `repo_4c5a34d0f0b789`: `apps/mcp/src/reads.ts#L1` — trecho esperado: `import { createHash } from 'node:crypto';`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/repositoryKnowledge.ts#L1` — trecho esperado: `import {z} from 'zod';`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/repositoryKnowledge.ts#L2` — trecho esperado: `'node:path'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/resources.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
@@ -496,7 +497,6 @@
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/sync.ts#L4` — trecho esperado: `'node:path'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/testing.ts#L1` — trecho esperado: `import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/testing.ts#L2` — trecho esperado: `'node:os'`
-- `repo_4c5a34d0f0b789`: `apps/mcp/src/testing.ts#L3` — trecho esperado: `'node:path'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/timelineTool.ts#L1` — trecho esperado: `import { own } from '@strukt/core';`
 - `repo_5c1ab4b7e80ad1`: `packages/dsl/package.json#L2` — trecho esperado: `"name": "@strukt/dsl",`
 - `repo_5c1ab4b7e80ad1`: `packages/dsl/src/detect.ts#L1` — trecho esperado: ``// Format sniffing, kept apart from the importers so the app can offer a conversion without loading them (or `yaml`).``
@@ -588,13 +588,13 @@
 - `repo_d4ff4b28356bed`: `packages/workspace/src/beta.ts#L1` — trecho esperado: `import { parseManifest } from './manifest';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/board.ts#L1` — trecho esperado: `import { RESERVED_NAME, own } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaboration.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationBudget.ts#L1` — trecho esperado: `import { CollaborationRefusal } from './collaborationSanitize';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationEntry.ts#L1` — trecho esperado: `export * from './collaboration';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationFiles.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationMerge.ts#L1` — trecho esperado: ``/** Past this many differences the changed region is not aligned (see `changes`). */``
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationPresence.ts#L1` — trecho esperado: `/**`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationRoom.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSanitize.ts#L1` — trecho esperado: `import { CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DEFAULT_STYLE, DIRECTIONS, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, own, validParents } from '@strukt/core';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSqlite.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationStore.ts#L1` — trecho esperado: `import { writeBatch } from './repository/transaction';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L3` — trecho esperado: `'node:fs'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L4` — trecho esperado: `'node:fs/promises'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L5` — trecho esperado: `'node:path'`
