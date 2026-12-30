@@ -9,6 +9,7 @@ import { collaborationRoomName, createCollaborationStore } from './collaboration
 import type { PersistedCollaborationRoom } from './collaborationStore';
 import { serializeDiagram } from './diagram';
 import { createMemoryAdapter } from './storage';
+import { newWorkspace } from './workspace';
 
 afterEach(() => vi.useRealTimers());
 
@@ -59,7 +60,7 @@ const host = (sizes: Record<string, number>) => {
     applyCollaborativeDiagramDelta(copy, before, after);
     await rooms.receive(name, guest.peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(copy, vector)));
   };
-  return { rooms, join, describeNode };
+  return { rooms, join, describeNode, adapters };
 };
 
 describe('what the open rooms may weigh', () => {
@@ -77,6 +78,20 @@ describe('what the open rooms may weigh', () => {
     // Nobody left in it: it gives up its place at once, without the minute it would otherwise stay.
     await h.rooms.leave(dois.name, dois.peer);
     await expect(h.join('a1/tres')).resolves.toBeDefined();
+    await h.rooms.shutdown();
+  });
+
+  it('gives the place back even when the generated context cannot be written', async () => {
+    const h = host({ 'a1/um': 200, 'a2/dois': 200 });
+    const adapter = h.adapters.get('a1')!, write = adapter.write;
+    adapter.write = async (path, text) => {
+      if (path.startsWith('context/')) throw new Error('too large');
+      await write(path, text);
+    };
+    await adapter.write('strukt.json', JSON.stringify({ ...newWorkspace('W').manifest, diagrams: [{ slug: 'um', title: 'um' }] }));
+    const um = await h.join('a1/um');
+    await h.rooms.leave(um.name, um.peer);
+    await expect(h.join('a2/dois')).resolves.toBeDefined();
     await h.rooms.shutdown();
   });
 
