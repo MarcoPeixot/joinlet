@@ -129,7 +129,12 @@ registerTranslations({
   "O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.": "The document was edited manually. Review the generated update before replacing it.",
   "O diagrama existente não tem base de análise. Revise a primeira mesclagem.": "The existing diagram has no analysis baseline. Review its first merge.",
   "Pasta sem Git; a sincronização local continua disponível.": "This folder has no Git repository; local synchronization remains available.",
-  "Git não está instalado; a sincronização da pasta continua disponível.": "Git is not installed; folder synchronization remains available."
+  "Git não está instalado; a sincronização da pasta continua disponível.": "Git is not installed; folder synchronization remains available.",
+  "Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.": "Left out, no permission to read it: {0}. Allow reading it in the .arch folder.",
+  "Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.": "Left out, larger than 1 MB: {0}. Split the file or move it out of .arch.",
+  "Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, \"-\" e \"_\".": "Left out, Joinlet does not use this name: {0}. Use unaccented letters, numbers, \"-\" and \"_\".",
+  "Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.": "Left out because it is a symbolic link: {0}. Replace the link with a copy of the file.",
+  "Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.": "More files were left out and are not shown here: {0}. The terminal lists all of them."
 });
 
 const PROBLEM: Record<string, string> = {
@@ -141,6 +146,13 @@ const PROBLEM: Record<string, string> = {
   branch_missing: 'A branch conectada não existe mais no GitHub. Recrie a branch, ou desconecte e conecte outra.',
   protected: 'Uma regra de proteção de branch recusou o envio. Nas configurações do repositório no GitHub, libere as branches strukt/* nas regras e na proteção de branch, depois use Sincronizar no painel do GitHub.',
   unavailable: 'O GitHub não está respondendo. Você não precisa fazer nada.',
+};
+const LEFT_OUT: Record<string, string> = {
+  'no permission to read it': 'Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.',
+  'larger than 1 MB': 'Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.',
+  'Joinlet does not use this name': 'Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, "-" e "_".',
+  'it is a symbolic link': 'Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.',
+  'more files not listed here': 'Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.',
 };
 /** Why publication stopped and what to do about it. */
 export function problemMessage(connection: { problem?: string | null; error?: string }): string {
@@ -179,6 +191,8 @@ export function repositoryMessage(message: string): string {
   if(message.startsWith('Repository changed during analysis'))return uiText('O código mudou durante a análise. Sincronize novamente para usar a revisão atual.');
   if(message.startsWith('Inventory limit')||message.startsWith('AI analysis budget'))return uiText('O limite da análise foi atingido. Ajuste as regras de inclusão e exclusão.');
   if(message.startsWith('Unreadable, binary or oversized file: '))return uiText('Arquivo ilegível, binário ou grande demais: {0}',[message.split(': ').slice(1).join(': ')]);
+  const out=/^Left out, (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|more files not listed here): ([\s\S]*)$/.exec(message);
+  if(out)return uiText(LEFT_OUT[out[1]!]!,[out[2]!]);
   if(message.startsWith('AI input requires a narrower file: '))return uiText('Divida ou exclua este arquivo para análise de IA: {0}',[message.split(': ').slice(1).join(': ')]);
   if(message.startsWith('Repository architecture document was edited manually'))return uiText('O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.');
   if(message.startsWith('An existing repository diagram has no managed baseline'))return uiText('O diagrama existente não tem base de análise. Revise a primeira mesclagem.');

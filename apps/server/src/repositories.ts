@@ -21,7 +21,7 @@ export async function chooseRepositoryFolder(): Promise<string | null> {
   return result.stdout.trim() || null;
 }
 interface Connection { root: string; locale?: RepositoryLocale; engine: RepositoryEngine; job: RepositoryJob; timer?: ReturnType<typeof setTimeout>; stop?: () => void; listeners: Set<(job: RepositoryJob) => void>; running: boolean; again: boolean; abort?: AbortController; gitAt?: number; architecture?:Record<string,string>; retry?: ReturnType<typeof setTimeout>; conflicted?: number }
-export function createRepositoryService(analyzer: () => RepositoryAnalyzer | undefined = () => undefined) {
+export function createRepositoryService(analyzer: () => RepositoryAnalyzer | undefined = () => undefined, adapterOptions?: { skipUnreadable: boolean }) {
   const connections = new Map<string, Connection>();
   const notify = (c: Connection, status: Partial<RepositoryStatus>) => { c.job = { ...c.job, ...status, initialized: c.job.initialized || status.initialized, updated: Date.now() }; for (const listener of c.listeners) listener(c.job); };
   const current = (c: Connection): RepositoryJob => existsSync(c.root) ? c.job : { ...c.job, phase: 'error', problem: 'folder_missing' };
@@ -53,7 +53,7 @@ export function createRepositoryService(analyzer: () => RepositoryAnalyzer | und
       const existingArch = await lstat(join(reader.root, '.arch')).catch(() => null);
       if(existingArch?.isSymbolicLink()) throw Error('The .arch directory must not be a symbolic link.');
       await mkdir(join(reader.root, '.arch'), { recursive: true });
-      const storage=createFsAdapter(join(reader.root,'.arch'));await storage.recover();
+      const storage=createFsAdapter(join(reader.root,'.arch'),adapterOptions);await storage.recover();
       const id = crypto.randomUUID(), now = Date.now();
       const job: RepositoryJob = { id, root: reader.root, phase: 'queued', completed: 0, total: 0, analyzedRevision: null, persistedRevision: null, coverage: 'none', pending: [], proposals: [], metrics: { files: 0, reads: 0, aiCalls: 0, written: 0 }, created: now, updated: now };
       const c: Connection = { root: reader.root, locale, engine: new RepositoryEngine(reader, storage, analyzer()), job, listeners: new Set(), running: false, again: false };

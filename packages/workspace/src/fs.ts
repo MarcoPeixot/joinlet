@@ -1,6 +1,7 @@
 import { journaledBatch, recoverJournal } from './repository/journal';
 import { assertBetaManifest } from './beta';
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StorageAdapter } from './storage';
 import { loadWorkspace, workspaceFiles } from './workspace';
@@ -31,7 +32,8 @@ const isFile = async (path: string): Promise<boolean> => {
  * refused and the nearest existing ancestor must resolve (through symlinks) to a directory inside the
  * workspace. `list()` skips symlinks, so a link to outside can never be read back.
  */
-export function createFsAdapter(archDir: string): StorageAdapter & { recover():Promise<void> } {
+/** `skipUnreadable`: `list()` leaves out what has no read permission instead of failing (the connector reports it). */
+export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}): StorageAdapter & { recover():Promise<void> } {
   const root = resolve(archDir);
   const under = (path: string) => path === root || path.startsWith(root + sep);
   const full = (path: string) => join(root, checkPath(path));
@@ -104,12 +106,15 @@ export function createFsAdapter(archDir: string): StorageAdapter & { recover():P
     async list() {
       const out: string[] = [];
       const walk = async (dir: string): Promise<void> => {
-        const entries = await readdir(dir, { withFileTypes: true });
+        const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
+          if (skipUnreadable && dir !== root && ['EACCES', 'EPERM'].includes(ERRNO(err) ?? '')) return [];
+          throw err;
+        });
         for (const entry of entries) {
           const abs = join(dir, entry.name);
           if (entry.isSymbolicLink() || entry.name.startsWith('.joinlet-')) continue;
           if (entry.isDirectory()) await walk(abs);
-          else if (entry.isFile()) out.push(relative(root, abs).split(sep).join('/'));
+          else if (entry.isFile() && (!skipUnreadable || await access(abs, constants.R_OK).then(() => true, () => false))) out.push(relative(root, abs).split(sep).join('/'));
         }
       };
       try {
