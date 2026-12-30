@@ -28,6 +28,13 @@ export function tooManyNodes(body: Buffer, max = MAX_JSON_NODES): boolean {
   return false;
 }
 
+const TOO_MANY = 'O pedido tem itens demais para ser lido de uma vez. / The request holds too many items to be read at once.';
+
+/** The same bound for the ordinary parser (`verify` runs before it parses): 1 MB of "[[],[],…]" is 28 MB once built. */
+export function refuseTooManyNodes(_req: unknown, _res: unknown, body: Buffer): void {
+  if (tooManyNodes(body)) throw Object.assign(new Error(TOO_MANY), { status: 413 });
+}
+
 export interface LargeBodyOptions {
   /** Bytes of large bodies held at once, over every account. */
   budget?: number;
@@ -83,7 +90,7 @@ export function largeBodies({ budget = 160 * 1024 * 1024, perAccount = 2, timeou
       clearTimeout(timer);
       const body = Buffer.concat(chunks);
       chunks = [];
-      if (tooManyNodes(body)) return stop(413, 'O pedido tem itens demais para ser lido de uma vez. / The request holds too many items to be read at once.');
+      if (tooManyNodes(body)) return stop(413, TOO_MANY);
       try {
         req.body = JSON.parse(body.toString('utf8'));
       } catch {

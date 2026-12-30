@@ -2,7 +2,7 @@ import express from 'express';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { largeBodies, tooManyNodes } from './largeBody';
+import { largeBodies, refuseTooManyNodes, tooManyNodes } from './largeBody';
 
 const MB = 1024 * 1024;
 let close = () => {};
@@ -10,7 +10,7 @@ afterEach(() => close());
 async function serve(options: Parameters<typeof largeBodies>[0] = {}) {
   const app = express();
   app.use(largeBodies(options)(8 * MB, (req) => (req.header('x-who') ? req.header('x-who')! : null)));
-  app.use(express.json({ limit: '1mb', inflate: false }));
+  app.use(express.json({ limit: '1mb', inflate: false, verify: refuseTooManyNodes }));
   app.post('/', (req, res) => res.json({ length: req.body.x.length }));
   app.use((error: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => void res.status(error.status ?? 500).json({}));
   const server = app.listen(0, '127.0.0.1');
@@ -44,6 +44,7 @@ describe('large bodies', () => {
     expect((await post(url, big, { 'x-who': 'a', 'content-encoding': 'gzip' })).status).toBe(415);
     const many = `{"x":[${'[],'.repeat(400_000)}[]]}`;
     expect((await post(url, many, { 'x-who': 'a' })).status).toBe(413);
+    expect((await post(url, `{"x":[${'[],'.repeat(250_000)}[]]}`)).status).toBe(413);
   });
   it('holds only what has arrived, so a slow sender does not keep others out, and says so when full', async () => {
     const url = await serve({ budget: 3 * MB, perAccount: 1 });
