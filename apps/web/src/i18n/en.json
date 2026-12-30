@@ -1069,6 +1069,7 @@
   "Não foi possível salvar o comentário: {0}": "Could not save comment: {0}",
   "Não foi possível salvar o comentário.": "Couldn’t save the comment.",
   "A conversa recebeu uma resposta depois que você pediu para excluí-la: ela não foi excluída.": "The conversation got a reply after you asked to delete it, so it was not deleted.",
+  "Como convidado, isso vale só enquanto este acesso durar, no máximo 24 horas.": "As a guest, this only holds while this access lasts, 24 hours at most.",
   "Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.": "It stays in this browser and is sent when this item is opened again, unless you empty the box or send something else in its place.",
   "Não foi possível salvar o workspace atual. Tente salvar novamente antes de trocar de projeto.": "Could not save the current workspace. Try saving again before switching projects.",
   "Não foi possível salvar.": "Could not save.",

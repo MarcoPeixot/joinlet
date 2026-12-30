@@ -206,7 +206,7 @@ test('a removal that failed does not take away what its author answered since', 
   await pins(guest).click();
   await guest.getByRole('button', { name: 'Ações da conversa' }).click();
   await guest.getByRole('menuitem', { name: 'Excluir conversa' }).click();
-  await expect(guest.getByText(/a menos que você apague o texto da caixa/).first()).toBeVisible();
+  await expect(guest.getByText(/a menos que você apague o texto da caixa.*no máximo 24 horas/).first()).toBeVisible();
   await guest.unroute(WRITE);
   const reply = guest.getByRole('combobox', { name: 'Responder à conversa' });
   await reply.fill('mudei de ideia');
