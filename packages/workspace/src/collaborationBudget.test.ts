@@ -2,7 +2,7 @@ import { emptyModel } from '@strukt/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { applyCollaborativeDiagramDelta, readCollaborativeDiagram } from './collaboration';
-import { CollaborationBusy } from './collaborationBudget';
+import { CollaborationBusy, createRoomBudget, ROOM_LIMITS } from './collaborationBudget';
 import { COLLAB_ACK, COLLAB_CLOSE_BUSY, COLLAB_UPDATE, collaborationPacket, createCollaborationRooms } from './collaborationRoom';
 import type { CollaborationPeer } from './collaborationRoom';
 import { collaborationRoomName, createCollaborationStore } from './collaborationStore';
@@ -44,7 +44,7 @@ const host = (sizes: Record<string, number>) => {
       baseline: async (name, baseline) => { records.get(name)!.baseline = baseline; },
     },
     // Workspaces "a1", "a2" belong to the account "a".
-    limits: { owner: (scope) => scope[0]!, total: 500_000, perOwner: 250_000, small: { total: 20_000, perOwner: 8_000 } },
+    limits: { owner: (scope) => scope[0]!, total: 520_000, perOwner: 260_000, large: { total: 500_000, perOwner: 250_000 } },
   });
   const rooms = createCollaborationRooms(store);
   const join = async (path: string) => {
@@ -124,17 +124,6 @@ describe('what the open rooms may weigh', () => {
     await h.rooms.shutdown();
   });
 
-  it('lets a small item in whatever the large ones of others take, inside its own reserve', async () => {
-    const h = host({ 'a1/x': 200, 'b1/y': 200, 'c1/z': 200, 'd1/nota': 3, 'd1/outra': 6 });
-    await h.join('a1/x');
-    await h.join('b1/y');
-    await expect(h.join('c1/z')).rejects.toThrow('O servidor está sem espaço');
-    await expect(h.join('d1/nota')).resolves.toBeDefined();
-    // The reserve has its own ceiling per account.
-    await expect(h.join('d1/outra')).rejects.toBeInstanceOf(CollaborationBusy);
-    await h.rooms.shutdown();
-  });
-
   it('stops the growth of rooms of many accounts at the server limit', async () => {
     const h = host({ 'a1/x': 200, 'b1/y': 200, 'c1/z': 2 });
     await h.join('a1/x');
@@ -166,5 +155,47 @@ describe('what the open rooms may weigh', () => {
       // Refused because "dois" took the place: then nothing of "um" may be left counted.
       await h.rooms.shutdown();
     }
+  });
+});
+
+describe('the real limits', () => {
+  /** An account is the first part of the room name. */
+  const budget = () => {
+    const open = createRoomBudget({ ...ROOM_LIMITS, owner: (scope: string) => scope });
+    return (account: string, item: string, weight: number) => open.take(`${account}/${item}`, account, weight);
+  };
+  const HUNDRED_NODES = 20_000;
+
+  it('keeps 60 diagrams of 100 nodes of one account open', () => {
+    const take = budget();
+    expect(() => { for (let i = 0; i < 60; i++) take('a', `d${i}`, HUNDRED_NODES); }).not.toThrow();
+  });
+
+  it('keeps 60 ordinary accounts open at once', () => {
+    const take = budget();
+    expect(() => {
+      for (let account = 0; account < 60; account++) {
+        for (let i = 0; i < 10; i++) take(`${account}`, `doc${i}`, 1_000);
+        for (let i = 0; i < 5; i++) take(`${account}`, `diagram${i}`, 10_000);
+      }
+    }).not.toThrow();
+  });
+
+  it('opens a small item with the large ones at their ceiling, and says what is true once the total is used up', () => {
+    const take = budget();
+    take('a', 'x', 3_000_000);
+    take('b', 'y', 2_000_000);
+    expect(() => take('c', 'z', 200_000)).toThrow('O servidor está sem espaço');
+    expect(() => take('a', 'w', 200_000)).toThrow('diagramas grandes demais');
+    expect(() => take('d', 'small', HUNDRED_NODES)).not.toThrow();
+    // The account's own total: 3 MB of large plus 400 KB of small.
+    for (let i = 0; i < 20; i++) take('a', `small${i}`, HUNDRED_NODES);
+    expect(() => take('a', 'one-more', HUNDRED_NODES)).toThrow('Há muitos itens abertos nesta conta');
+  });
+
+  it('opens a diagram no ceiling would hold when it is the only large one of its account', () => {
+    const take = budget();
+    take('a', 'note', 1_000);
+    expect(() => take('a', 'huge', 6_000_000)).not.toThrow();
   });
 });
