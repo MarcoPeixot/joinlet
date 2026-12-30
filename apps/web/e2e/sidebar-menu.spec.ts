@@ -43,7 +43,10 @@ test('the "…" sits at the right end of the row and its menu grows past the sid
   expect(await more.evaluate(radius)).toBe(await item.locator('xpath=..').evaluate(radius));
 
   await more.click();
-  const menu = (await page.getByRole('menu', { name: 'Ações de Exemplo' }).boundingBox())!;
+  const opened = page.getByRole('menu', { name: 'Ações de Exemplo' });
+  // Its box is measured after it has finished opening: it grows into place.
+  await opened.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+  const menu = (await opened.boundingBox())!;
   const sidebar = (await nav(page).boundingBox())!;
   // Opens from the button's left edge, below it, and is not clipped to the sidebar.
   expect(Math.abs(menu.x - button.x)).toBeLessThanOrEqual(2);
@@ -80,4 +83,23 @@ test('Renomear from the menu edits the title in place', async ({ page }) => {
   await input.fill('Exemplo renomeado');
   await input.press('Enter');
   await expect(nav(page).getByRole('button', { name: 'Exemplo renomeado', exact: true })).toBeVisible();
+});
+
+test('closing a menu gives the focus back, but never takes it from where the action sent it', async ({ page }) => {
+  const more = nav(page).getByRole('button', { name: 'Ações de Exemplo', exact: true });
+  await nav(page).getByRole('button', { name: 'Exemplo', exact: true }).hover();
+  await more.click();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  // Formatting from the menu puts the caret back in the text, while the menu is still closing.
+  await nav(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Nome do documento', exact: true }).fill('Notas');
+  await page.keyboard.press('Enter');
+  const text = page.getByRole('region', { name: 'Documento: Notas', exact: true }).locator('.cm-content');
+  await text.click();
+  await page.getByRole('button', { name: 'Mostrar formatação' }).click();
+  await page.getByRole('button', { name: 'Texto', exact: true }).filter({ hasText: 'Texto' }).click();
+  await page.getByRole('menuitem', { name: 'Título 1', exact: true }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(text).toBeFocused();
 });

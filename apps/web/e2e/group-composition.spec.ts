@@ -8,7 +8,7 @@ import fixture from '../../../packages/layout/src/groupComposition.fixture.json'
 import mixed from '../../../packages/layout/src/flowComposition.fixture.json' with {type:'json'};
 import {savedDiagram} from './storage';
 
-test('the nested user example reads frontend then edge then services then data',async({page})=>{
+test('the nested user example reads frontend then edge then services then data',async({page},info)=>{
   await page.goto('/app/');
   await page.getByRole('button',{name:'Mostrar/ocultar código',exact:true}).click();
   await page.locator('.cm-content').click();await page.keyboard.press('ControlOrMeta+a');
@@ -34,13 +34,13 @@ test('the nested user example reads frontend then edge then services then data',
     return points.slice(1).every((point,i)=>!others.some(r=>Math.min(points[i]![0]!,point[0]!)<r.x+r.w-1&&Math.max(points[i]![0]!,point[0]!)>r.x+1&&Math.min(points[i]![1]!,point[1]!)<r.y+r.h-1&&Math.max(points[i]![1]!,point[1]!)>r.y+1));
   },{timeout:15000}).toBe(true);
   await page.mouse.move(1650,900);
-  await page.screenshot({path:'/private/tmp/strukt-user-example-canvas.png'});
+  await page.screenshot({path:info.outputPath('user-example.png')});
   await page.reload();
   await expect(page.locator('.react-flow__node-card')).toHaveCount(15);
   await expect.poll(async()=> (await savedDiagram(page))?.model.elements.Frontend?.layoutRole).toBe('entry');
 });
 
-test('group composition keeps the complete course diagram compact, editable and persistent',async({page})=>{
+test('group composition keeps the complete course diagram compact, editable and persistent',async({page},info)=>{
   await page.goto('/app/');
   await page.getByRole('button',{name:'Mostrar/ocultar código',exact:true}).click();
   await page.locator('.cm-content').click();await page.keyboard.press('ControlOrMeta+a');
@@ -72,7 +72,7 @@ test('group composition keeps the complete course diagram compact, editable and 
   const expected=eraserRouter.route(reopened.model,computeRects(reopened.model,reopened.layout))['Experiências→Usuários e segurança']!;
   await expect(page.locator('.react-flow__edge[data-id="Experiências→Usuários e segurança"] .react-flow__edge-path')).toHaveAttribute('d',roundedPath(trimEnd(expected,9)),{timeout:15000});
   await page.mouse.move(1650,900);
-  await page.screenshot({path:'/private/tmp/strukt-group-canvas.png'});
+  await page.screenshot({path:info.outputPath('group-canvas.png')});
 });
 
 
