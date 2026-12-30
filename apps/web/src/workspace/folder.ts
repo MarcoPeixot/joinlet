@@ -123,6 +123,8 @@ export function keptVersions({ stored, put, drop, names }: CopyFiles, navigation
   const dismiss = (copy: string) => { if (keptKey) writeKept(keptKey, readKept(keptKey).filter((k) => k.copy !== copy)); };
   /** Keeps a version of `path` aside, dropping the oldest beyond the last few. */
   const keepCopy = async (path: string, text: string) => {
+    const last = keptKey ? readKept(keptKey).find((k) => k.path === path) : undefined;
+    if (last && await stored(last.copy) === text) return last.copy;
     const copy = `${COPIES}/${path}.${Date.now()}.bak`;
     await put(`${COPIES}/.gitignore`, '*\n');
     await put(copy, text);
