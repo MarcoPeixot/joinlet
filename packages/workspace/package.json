@@ -18,6 +18,7 @@
     "./health": "./src/health.ts",
     "./sync": "./src/sync.ts",
     "./collaboration": "./src/collaborationEntry.ts",
+    "./collaboration-merge": "./src/collaborationMerge.ts",
     "./collaboration-sqlite": "./src/collaborationSqlite.ts",
     "./specialist": "./src/specialistTemplates.ts",
     "./repository": "./src/repository/engine.ts",

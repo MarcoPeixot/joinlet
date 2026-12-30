@@ -109,7 +109,7 @@ async function clash(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+End');
   const agent = async () => {
     const revision = /revision\W+([\w-]+)/.exec(await call('get_doc', { slug: 'choque' }))![1];
-    await call('write_doc', { slug: 'choque', markdown: 'linha do agente', revision });
+    await call('write_doc', { slug: 'choque', markdown: 'texto do agente', revision });
   };
   const file = join(dir, '.arch/docs/choque.md');
   const kept = async () => {
@@ -130,9 +130,9 @@ test('text typed over what an agent wrote is saved, the other version is kept, a
   await it.editor.click();
   await page.keyboard.press('ControlOrMeta+End');
   await it.agent();
-  await page.keyboard.type(' digitada na aba');
-  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha digitada na aba');
-  expect(await it.kept()).toEqual(['linha do agente']);
+  await page.keyboard.type('s digitada na aba');
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('linhas digitada na aba');
+  expect(await it.kept()).toEqual(['texto do agente']);
   await expect(notice(page)).toBeVisible();
   await expect(page.getByText('Não salvo')).toHaveCount(0);
   expect(execFileSync('git', ['-C', it.dir, 'status', '--porcelain', '--untracked-files=all']).toString()).not.toContain('joinlet-disco');
@@ -141,18 +141,18 @@ test('text typed over what an agent wrote is saved, the other version is kept, a
   await expect(notice(page)).toBeVisible({ timeout: 30_000 });
   // One way, and back.
   await page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
-  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha do agente');
-  await expect(it.editor).toHaveText('linha do agente', { timeout: 20_000 });
-  expect(await it.kept()).toEqual(['linha digitada na aba']);
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('texto do agente');
+  await expect(it.editor).toHaveText('texto do agente', { timeout: 20_000 });
+  expect(await it.kept()).toEqual(['linhas digitada na aba']);
   await page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
-  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha digitada na aba');
-  await expect(it.editor).toHaveText('linha digitada na aba', { timeout: 20_000 });
-  await expect(other.getByLabel('Editor do documento').locator('.cm-content')).toHaveText('linha digitada na aba', { timeout: 30_000 });
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('linhas digitada na aba');
+  await expect(it.editor).toHaveText('linhas digitada na aba', { timeout: 20_000 });
+  await expect(other.getByLabel('Editor do documento').locator('.cm-content')).toHaveText('linhas digitada na aba', { timeout: 30_000 });
   // Answered in one tab, gone from both, also after a reload.
   await page.getByRole('button', { name: 'Fechar', exact: true }).click();
   await expect(notice(other)).toHaveCount(0);
   await page.reload();
-  await expect(it.editor).toHaveText('linha digitada na aba', { timeout: 30_000 });
+  await expect(it.editor).toHaveText('linhas digitada na aba', { timeout: 30_000 });
   await expect(notice(page)).toHaveCount(0);
   await it.close();
   await it.server.stop();
@@ -161,13 +161,13 @@ test('text typed over what an agent wrote is saved, the other version is kept, a
 test('what was typed while the engine was away is written when it returns, over what the agent wrote meanwhile', async ({ page }) => {
   const it = await clash(page, 'retry');
   await it.server.stop();
-  await page.keyboard.type(' digitada na aba');
+  await page.keyboard.type('s digitada na aba');
   await expect(page.getByText('Não salvo')).toBeVisible({ timeout: 20_000 });
   await it.agent();
   const again = await open(it.dir);
   await page.getByRole('button', { name: 'Tentar de novo' }).click().catch(() => {}); // the tab may have retried by itself
-  await expect.poll(it.file, { timeout: 30_000 }).toBe('linha digitada na aba');
-  expect(await it.kept()).toEqual(['linha do agente']);
+  await expect.poll(it.file, { timeout: 30_000 }).toBe('linhas digitada na aba');
+  expect(await it.kept()).toEqual(['texto do agente']);
   await expect(notice(page)).toBeVisible();
   await expect(page.getByText('Não salvo')).toHaveCount(0);
   await it.close();
@@ -177,16 +177,16 @@ test('what was typed while the engine was away is written when it returns, over 
 test('what a closed tab left unwritten is written on the next open, and the question is asked', async ({ page }) => {
   const it = await clash(page, 'closed');
   await it.server.stop();
-  await page.keyboard.type(' digitada na aba');
+  await page.keyboard.type('s digitada na aba');
   await expect(page.getByText('Não salvo')).toBeVisible({ timeout: 20_000 });
   await it.agent();
   await page.goto('about:blank');
   const again = await open(it.dir);
   await visit(page, again.url);
-  await expect.poll(it.file, { timeout: 30_000 }).toBe('linha digitada na aba');
-  expect(await it.kept()).toEqual(['linha do agente']);
+  await expect.poll(it.file, { timeout: 30_000 }).toBe('linhas digitada na aba');
+  expect(await it.kept()).toEqual(['texto do agente']);
   await it.sidebar.getByRole('button', { name: 'Choque', exact: true }).click({ timeout: 30_000 });
-  await expect(it.editor).toHaveText('linha digitada na aba');
+  await expect(it.editor).toHaveText('linhas digitada na aba');
   await expect(notice(page)).toBeVisible();
   await it.close();
   await again.stop();
