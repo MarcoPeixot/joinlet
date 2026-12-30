@@ -31,7 +31,7 @@ export function createAccountDeletion(auth: RemoteAuth, encryptionKey: string, a
     db.query('DELETE FROM hosted_settings WHERE user=?').run(id);
     db.query('DELETE FROM beta_workspaces WHERE owner=?').run(String(id));
 
-    for (const table of ['repository_jobs', 'repository_commands', 'repository_baseline', 'repository_replies', 'repository_conflicts']) db.query(`DELETE FROM ${table} WHERE connection IN ${IN}`).run(byConnection);
+    for (const table of ['repository_jobs', 'repository_commands', 'repository_baseline', 'repository_replies', 'repository_conflicts', 'repository_discarded']) db.query(`DELETE FROM ${table} WHERE connection IN ${IN}`).run(byConnection);
     for (const table of ['repository_connections', 'repository_credentials', 'repository_oauth', 'repository_pairing']) db.query(`DELETE FROM ${table} WHERE owner=?`).run(id);
     // The cache key is a digest; only the owner's AAD opens a row's value, which tells whose it is.
     for (const row of db.query('SELECT key, value FROM repository_analysis_cache').all() as { key: string; value: string }[]) {

@@ -27,4 +27,16 @@ export async function followRepository(root: string): Promise<void> {
   const timer=setInterval(()=>{void fetch(`/api/repositories/${connection.id}`).then(r=>r.ok?r.json():null).then(status=>status&&accept(status)).catch(()=>{});},4000);
   stop=()=>{active=false;events?.close();clearInterval(timer);};
 }
+const merged = new Set<string>();
+let showing: ReturnType<typeof setTimeout> | undefined;
+/** A save was merged with someone else's: reload to show theirs, or offer to when that would drop work in progress. */
+export function showMerged(paths: string[]): void {
+  for (const path of paths) merged.add(path);
+  clearTimeout(showing);
+  showing = setTimeout(() => {
+    const files = [...merged]; merged.clear();
+    if (workspace.hasUnsaved() || hasPendingCodeEdits() || diagramStore.getState().readOnly || aiStore.getState().status === 'loading') workspace.setExternal(files);
+    else void workspace.reload().catch(() => workspace.setExternal(files));
+  }, 600);
+}
 export function stopFollowingRepository(){stop?.();stop=undefined;}
