@@ -71,7 +71,9 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const discarded=(id:string)=>(db.query('SELECT path FROM repository_discarded WHERE connection=? AND created>? ORDER BY path').all(id,now()-86400_000) as {path:string}[]).map(row=>row.path);
   /** A write the computer has had half a minute to apply and has not: something there needs the person. */
   const stuck=(id:string)=>!!db.query("SELECT 1 FROM repository_commands WHERE connection=? AND acknowledged=0 AND created<? AND data LIKE '{\"type\":\"apply\"%'").get(id,now()-30_000);
-  const view=(c:RepositoryConnection)=>{const shown=publicConnection(c);return {...shown,conflicts:conflicts(c.id),discarded:discarded(c.id),stuck:c.kind==='local'&&stuck(c.id),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)||(shown.problem?1:0)};};
+  /** How many files wait to be written on the computer, without reading their texts out of the database. */
+  const waitingFiles=(id:string)=>(db.query(`SELECT COUNT(DISTINCT substr(data,1,instr(data,',"text":'))) AS n FROM repository_commands WHERE connection=? AND acknowledged=0 AND data LIKE '{"type":"apply"%'`).get(id) as {n:number}).n;
+  const view=(c:RepositoryConnection)=>{const shown=publicConnection(c);return {...shown,conflicts:conflicts(c.id),discarded:discarded(c.id),stuck:c.kind==='local'&&stuck(c.id),pendingWrites:c.kind==='local'?waitingFiles(c.id):queue.pending(c.id)||(shown.problem?1:0)};};
   // Changes only the named fields, in one statement: writing the whole record back could bring a disconnected token back.
   // `null` or `undefined` removes a field.
   const patchData=(id:string,change:Record<string,unknown>)=>{db.query('UPDATE repository_connections SET data=json_patch(data,?) WHERE id=?').run(JSON.stringify(change,(_,value)=>value===undefined?null:value),id);};
@@ -199,21 +201,21 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const remember=(id:string,manifest:string|null|undefined)=>{if(!manifest)return;const old=listedBefore(id);db.query('INSERT OR REPLACE INTO repository_listed(connection,manifest) VALUES (?,?)').run(id,old?keepListed(manifest,old,()=>true):manifest);};
   const setBaseline=(id:string,path:string,text:string|null)=>{if(path===MANIFEST_PATH){remember(id,baselineOf(id)[path]);remember(id,text);}if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(id,path,text);};
   /**
-   * The writes waiting for the computer, read once and indexed by file, and kept in step with what is queued or
-   * dropped through it. Use it within one synchronous stretch: a request in between changes the queue.
+   * The writes waiting for the computer, indexed by file once, and kept in step with what is queued or dropped
+   * through it. Only ids and paths are held: a text is read when asked for, one command at a time, since the queue is
+   * not bounded by the workspace's quota. Use it within one synchronous stretch: a request in between changes it.
    */
   const waitingWrites=(id:string)=>{
-    const byPath=new Map<string,(FileMutation&{command:string})[]>(),paths=new Map<string,string[]>();
+    const byPath=new Map<string,(FileMutation&{command:string})[]>();
     const of=(path:string)=>byPath.get(path)??[];
-    const add=(command:string,changes:FileMutation[])=>{paths.set(command,changes.map(change=>change.path));for(const change of changes){const list=byPath.get(change.path);if(list)list.push({...change,command});else byPath.set(change.path,[{...change,command}]);}};
-    for(const command of queue.allCommands(id)){const data=JSON.parse(command.data);if(data.type==='apply')add(command.id,data.changes);}
-    /** A command is confirmed whole: the other files it carried go with it. Each list is filtered once. */
-    const drop=(path:string)=>{
-      const gone=new Set(of(path).map(change=>change.command)),touched=new Set<string>();
-      for(const command of gone){queue.ack(id,command);for(const other of paths.get(command)??[])touched.add(other);}
-      for(const other of touched)byPath.set(other,of(other).filter(change=>!gone.has(change.command)));
+    const add=(command:string,path:string)=>{
+      const read=()=>(JSON.parse(queue.data(id,command)!).changes as FileMutation[])[0]!;
+      const change={command,path,get text(){return read().text;},get expected(){return read().expected;}};
+      const list=byPath.get(path);if(list)list.push(change);else byPath.set(path,[change]);
     };
-    const deliver=(path:string,text:string|null,expected:string|null)=>{drop(path);const changes=[{path,text,expected}];add(queue.command(id,{type:'apply',changes}),changes);};
+    for(const write of queue.writes(id))add(write.id,write.path);
+    const drop=(path:string)=>{for(const {command} of of(path))queue.ack(id,command);byPath.delete(path);};
+    const deliver=(path:string,text:string|null,expected:string|null)=>{drop(path);add(queue.command(id,{type:'apply',changes:[{path,text,expected}]}),path);};
     return {of,drop,deliver};
   };
   const applies=(id:string,path:string)=>waitingWrites(id).of(path);
@@ -357,7 +359,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const token=authToken(),id=crypto.randomUUID();queue.put({id,owner:pair.owner,workspace:pair.workspace,kind:'local',data:JSON.stringify({token:tokenHash(token)}),status:JSON.stringify({...emptyStatus(id),phase:'folder'}),updated:now(),version:pair.version});
     res.json({id,token,locale:repositoryLocale(pair.locale),workspaceName:hosted.store.listWorkspaces(pair.owner,false).find(w=>w.id===pair.workspace)?.name});
   }));
-  router.post('/api/repository-connector/poll',protect((req,res)=>{const c=connector(req);db.query('UPDATE repository_connections SET updated=? WHERE id=?').run(now(),c.id);res.json({id:c.id,analysisIdentity:digest(hosted.store.settings(c.owner)??''),commands:queue.commands(c.id).map(command=>({id:command.id,...JSON.parse(command.data)}))});}));
+  router.post('/api/repository-connector/poll',protect((req,res)=>{const c=connector(req);const {list,through}=queue.commands(c.id),at=now();
+    // `polled` is up to when commands have left the server: with some held back, only up to the last one that went.
+    db.query("UPDATE repository_connections SET updated=?, data=json_set(data,'$.polled',?) WHERE id=?").run(at,through??at,c.id);
+    res.json({id:c.id,analysisIdentity:digest(hosted.store.settings(c.owner)??''),commands:list.map(command=>({id:command.id,...JSON.parse(command.data)}))});}));
   router.post('/api/repository-connector/analyze',protect(async(req,res)=>{
     const c=connector(req), input=req.body;
     if(!Array.isArray(input.files)||JSON.stringify(input).length>150_000)throw Error('Analysis request is too large.');
@@ -369,7 +374,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     if(!status || typeof status.phase!=='string')throw Error('Invalid connector status.');
     let written:string[]=[];
     // Read before reconciling, which may replace the command.
-    const acked=typeof ack==='string'?queue.commands(c.id).filter(command=>command.id===ack).map(command=>JSON.parse(command.data)).find(data=>data.type==='apply'):undefined;
+    const sent=typeof ack==='string'?queue.data(c.id,ack):undefined,acked=sent&&JSON.parse(sent).type==='apply'?JSON.parse(sent):undefined;
     if(files){
       if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>60_000_000)throw Error('Invalid workspace snapshot.');
       // A connector still analyzing sends no files yet.
@@ -381,12 +386,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   }));
   router.post('/api/repository-connector/reply',protect((req,res)=>{
     const c=connector(req),id=req.body?.id;
-    const command=typeof id==='string'?queue.commands(c.id).find(command=>command.id===id):undefined;
-    if(!command)throw Error('Unknown connector request.');
+    const data=typeof id==='string'?queue.data(c.id,id):undefined;
+    if(!data)throw Error('Unknown connector request.');
     // Kept only while somebody waits for it (`askConnector`, two minutes at most): a restart or an older server leaves rows behind.
     db.query('DELETE FROM repository_replies WHERE created<?').run(now()-600_000);
-    if(/^(source_|inspect$)/.test(JSON.parse(command.data).type))db.query('INSERT OR REPLACE INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(id,c.id,values.seal(JSON.stringify(req.body.result),`repository-reply:${c.id}`),now());
-    queue.ack(c.id,command.id);res.json({ok:true});
+    if(/^(source_|inspect$)/.test(JSON.parse(data).type))db.query('INSERT OR REPLACE INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(id,c.id,values.seal(JSON.stringify(req.body.result),`repository-reply:${c.id}`),now());
+    queue.ack(c.id,id);res.json({ok:true});
   }));
   const askConnector=async(c:RepositoryConnection,type:string,extra:Record<string,unknown>={})=>{
     const id=queue.command(c.id,{type,...extra}),deadline=Date.now()+120_000;
@@ -631,5 +636,21 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const c=tokenConnections(owner).find(c=>`repository:${c.id}`===id);if(!c)return false;
     patchData(c.id,{mcp:null,mcpAt:null,mcpUsedAt:null});return true;
   };
-  return {router,queue,runNext,checkAll,issuePairing,agentTokens,revokeAgentToken,connectorAccount,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else if(!conflicts(c.id).includes(path))void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  /**
+   * Queues what a file in the Joinlet now holds, without piling writes up. One the computer never fetched is replaced,
+   * and so is any beyond two it may still be writing (its echo is how `reconcile` knows them): never more than three.
+   * The replacement expects what the OLDEST one it replaces expected, never a newer one: queues piled up by the old
+   * rule carry a wrong `expected` further on. No `await` here: the queue must not move.
+   */
+  const send=(id:string,path:string,text:string|null)=>db.transaction(()=>{
+    const c=queue.get(id);if(!c||conflicts(id).includes(path))return;
+    const polled=(JSON.parse(c.data).polled as number|undefined)??c.updated,waiting=queue.writesFor(id,path);
+    // Created in the same millisecond as the fetch counts as fetched.
+    const held=waiting.filter(command=>command.created<=polled).slice(0,2),replaced=waiting.filter(command=>!held.includes(command));
+    const read=(command:{id:string})=>(JSON.parse(queue.data(id,command.id)!).changes as FileMutation[])[0]!;
+    const before=replaced[0]?read(replaced[0]).expected:held.length?read(held.at(-1)!).text:(db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(id,path) as {text:string}|null)?.text??null;
+    for(const command of replaced)queue.ack(id,command.id);
+    queue.command(id,{type:'apply',changes:[{path,text,expected:before}]});
+  })();
+  return {router,queue,runNext,checkAll,issuePairing,agentTokens,revokeAgentToken,connectorAccount,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else if(!conflicts(c.id).includes(path))void hosted.store.adapter(workspace).read(path).then(text=>send(c.id,path,text)).catch(()=>queue.update(c.id,{phase:'error'}));}};
 }

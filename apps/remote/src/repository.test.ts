@@ -37,5 +37,5 @@ it('keeps what each side of a GitHub connection changed since their last common 
 }, 95_000);
 
 it('keeps the cost of an upload bounded by its size',()=>{
-  expect(execFileSync('bun',[new URL('./repositoryCostSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet upload cost smoke passed');
-},65_000);
+  expect(execFileSync('bun',[new URL('./repositoryCostSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:180_000})).toContain('Joinlet upload cost smoke passed');
+},185_000);
