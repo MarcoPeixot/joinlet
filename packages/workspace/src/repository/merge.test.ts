@@ -67,3 +67,13 @@ describe('mergeFile never loses something without saying so', () => {
     expect(mergeFile('sketches/a.excalidraw', sketch(1, 1), sketch(1, 1), sketch(1, 2), 'cloud')).toEqual({ text: sketch(1, 2), conflict: false });
   });
 });
+
+describe('mergeFile and lists without identity', () => {
+  const file = (size?: number[]) => JSON.stringify(size ? { size } : {}, null, 2) + '\n';
+  it.each([
+    ['both create the list', undefined, [10, 20], [10, 30]],
+    ['both only add to it', [10], [10, 20], [10, 30]],
+  ])('asks when %s', (_name, base, cloud, folder) => {
+    expect(mergeFile('diagrams/x.layout-values.json', file(base), file(cloud), file(folder), 'cloud')).toEqual({ text: file(cloud), conflict: true });
+  });
+});

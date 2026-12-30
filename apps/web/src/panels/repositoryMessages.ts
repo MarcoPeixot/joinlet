@@ -13,7 +13,7 @@ registerTranslations({
   "O repositório está desativado no GitHub. Fale com quem administra o repositório ou com o suporte do GitHub.": "The repository is disabled on GitHub. Contact whoever manages it or GitHub support.",
   "O GitHub não encontra o repositório: ele foi removido, renomeado ou o acesso do Joinlet foi retirado. Restaure o repositório ou o acesso, ou desconecte e conecte outro.": "GitHub cannot find the repository: it was removed, renamed or Joinlet’s access was withdrawn. Restore the repository or the access, or disconnect and connect another one.",
   "A branch conectada não existe mais no GitHub. Recrie a branch, ou desconecte e conecte outra.": "The connected branch no longer exists on GitHub. Recreate it, or disconnect and connect another one.",
-  "Uma regra de proteção de branch recusou o envio. Libere as branches strukt/* nas regras do repositório.": "A branch protection rule refused the push. Allow the strukt/* branches in the repository rules.",
+  "Uma regra de proteção de branch recusou o envio. Nas configurações do repositório no GitHub, libere as branches strukt/* nas regras e na proteção de branch, depois use Sincronizar no painel do GitHub.": "A branch protection rule refused the push. In the repository settings on GitHub, allow the strukt/* branches in rulesets and branch protection, then use Sync in the GitHub panel.",
   "O GitHub não está respondendo. Você não precisa fazer nada.": "GitHub is not responding. There is nothing you need to do.",
   "Conflito entre a branch do projeto e a do Joinlet. Resolva no pull request (Resolve conflicts) ou feche o pull request.": "The project branch and the Joinlet branch conflict. Resolve it in the pull request (Resolve conflicts) or close the pull request.",
   "O GitHub e o editor mudaram o mesmo arquivo: {0}. Feche o pull request para publicar a versão do editor, ou desfaça a mudança no GitHub.": "GitHub and the editor changed the same file: {0}. Close the pull request to publish the editor’s version, or undo the change on GitHub.",
@@ -29,7 +29,6 @@ registerTranslations({
   "Você cancelou a autorização no GitHub. Nada mudou.": "You cancelled the authorization on GitHub. Nothing changed.",
   "O GitHub não concluiu a autorização. Nada mudou.": "GitHub did not complete the authorization. Nothing changed.",
   "Tentar de novo": "Try again",
-  "Fechar aviso": "Close notice",
   "A conexão com GitHub ainda não foi habilitada pelo administrador do Joinlet.": "GitHub connections have not been enabled by the Joinlet administrator yet.",
   "Nenhum repositório com acesso de escrita foi encontrado. Instale a GitHub App nos repositórios desejados e confira suas permissões.": "No repositories with write access were found. Install the GitHub App on the desired repositories and check your permissions.",
   "Instalar ou configurar a GitHub App": "Install or configure the GitHub App",
@@ -75,7 +74,6 @@ registerTranslations({
   "Acesso direto do navegador: salva .arch; Git e acompanhamento em segundo plano exigem o conector.": "Direct browser access saves .arch; Git and background monitoring require the connector.",
   "Execute joinlet open no computador para habilitar pasta, Git e análise do projeto.": "Run joinlet open on your computer to enable folder access, Git and project analysis.",
   "Abrir pasta no navegador (limitado)": "Open folder in browser (limited)",
-  "Na pasta do projeto, rode este comando e autorize no navegador:": "In your project folder, run this command and authorize it in the browser:",
   "Copiar comando": "Copy command",
   "Computador sem navegador: gerar código": "Computer without a browser: generate a code",
   "Execute no computador. O código expira em dez minutos.": "Run this on your computer. The code expires in ten minutes.",
@@ -141,13 +139,14 @@ const PROBLEM: Record<string, string> = {
   disabled: 'O repositório está desativado no GitHub. Fale com quem administra o repositório ou com o suporte do GitHub.',
   not_found: 'O GitHub não encontra o repositório: ele foi removido, renomeado ou o acesso do Joinlet foi retirado. Restaure o repositório ou o acesso, ou desconecte e conecte outro.',
   branch_missing: 'A branch conectada não existe mais no GitHub. Recrie a branch, ou desconecte e conecte outra.',
-  protected: 'Uma regra de proteção de branch recusou o envio. Libere as branches strukt/* nas regras do repositório.',
+  protected: 'Uma regra de proteção de branch recusou o envio. Nas configurações do repositório no GitHub, libere as branches strukt/* nas regras e na proteção de branch, depois use Sincronizar no painel do GitHub.',
   unavailable: 'O GitHub não está respondendo. Você não precisa fazer nada.',
 };
 /** Why publication stopped and what to do about it. */
 export function problemMessage(connection: { problem?: string | null; error?: string }): string {
   const { problem, error = '' } = connection;
-  if (problem && Object.hasOwn(PROBLEM, problem)) return uiText(PROBLEM[problem]!) + ' ' + uiText('O Joinlet tenta de novo sozinho.');
+  // A refusal by protection waits for the person: repeating it on a timer would only be refused again.
+  if (problem && Object.hasOwn(PROBLEM, problem)) return uiText(PROBLEM[problem]!) + (problem === 'protected' ? '' : ' ' + uiText('O Joinlet tenta de novo sozinho.'));
   if (problem === 'conflict') {
     const file = /changed the same file: (.+)$/.exec(error);
     return file ? uiText('O GitHub e o editor mudaram o mesmo arquivo: {0}. Feche o pull request para publicar a versão do editor, ou desfaça a mudança no GitHub.', [file[1]!]) : uiText('Conflito entre a branch do projeto e a do Joinlet. Resolva no pull request (Resolve conflicts) ou feche o pull request.');

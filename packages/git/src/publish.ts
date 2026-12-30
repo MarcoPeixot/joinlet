@@ -1,4 +1,4 @@
-import { access, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, constants, cp, mkdir, readFile, readdir, rm, symlink, writeFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { newWorkspace } from '@strukt/workspace';
 import { anyChange, diffRefs, diffWorkspaces, renderDiffMarkdown, sideFromRef, WORKTREE } from './diff';
@@ -90,6 +90,28 @@ async function lock(gitDir: string): Promise<(() => Promise<void>) | null> {
     }
   }
   return null;
+}
+
+/** The commit last sent from a branch of this checkout. */
+export const lastPublished = async (gitDir: string, branch: string): Promise<string | undefined> => (await readState(gitDir))[branch || 'HEAD']?.sha;
+
+/**
+ * A git folder for the hooks: the same repository with a throwaway copy of its refs, so a hook sees the PR's branch
+ * as the current one and whatever it commits or moves there never reaches the person's branches. Plain files are
+ * copied, folders and links are linked, and anything else (the fsmonitor socket) is left out.
+ */
+async function hookGitDir(common: string, view: string, branch: string): Promise<void> {
+  await mkdir(view);
+  for (const entry of await readdir(common, { withFileTypes: true })) {
+    const { name } = entry;
+    if (name === 'HEAD' || name === 'logs' || name === 'index' || name.startsWith('joinlet-') || name.endsWith('.lock')) continue;
+    const from = join(common, name);
+    // What the hook may write to is copied, even when it is reached through a link.
+    if (name === 'refs' || name === 'reftable' || name === 'packed-refs') await cp(await realpath(from), join(view, name), { recursive: true, dereference: true });
+    else if (entry.isDirectory() || entry.isSymbolicLink()) await symlink(from, join(view, name), 'junction');
+    else if (entry.isFile()) await cp(from, join(view, name));
+  }
+  await writeFile(join(view, 'HEAD'), `ref: refs/heads/${branch}\n`);
 }
 
 /** A git runner bound to one folder that never stops to ask for a password. */
@@ -245,9 +267,12 @@ async function publishLocked(options: PublishOptions, gitDir: string, index: str
   if (!tip.sha && parent !== forkPoint) {
     const changed = async (to: string) => (await git(['diff', '--name-only', '--no-renames', forkPoint, to, '--', ...paths])).out.split('\n').filter(Boolean);
     const here = new Set(await changed(built.tree!));
-    if (!here.size) return nothing();
     const behind = (await changed(upstream)).filter((file) => !here.has(file));
-    if (behind.length) return fail(`Sua pasta está mais antiga que a "${base}" (${behind.slice(0, 3).join(', ')}). Faça Pull (ou git pull) e publique de novo, para não desfazer o que já foi juntado.`);
+    const older = behind.slice(0, 5).join(', ') + (behind.length > 5 ? ` (+${behind.length - 5})` : '');
+    if (!here.size) return behind.length
+      ? fail(`Nada para publicar: sua pasta está mais antiga que a "${base}" (${older}). O Pull traz de volta a versão juntada desses arquivos; se você quer a anterior, volte-os de novo depois do Pull e publique.`)
+      : nothing();
+    if (behind.length) return fail(`Sua pasta está mais antiga que a "${base}" (${older}). Faça Pull e publique de novo, para não desfazer o que já foi juntado. O Pull troca esses arquivos pela versão juntada (se você os voltou de propósito, volte-os de novo depois dele) e mantém suas outras mudanças sem commit.`);
   }
 
   let commit = unchanged ? parent : '';
@@ -278,15 +303,26 @@ async function publishLocked(options: PublishOptions, gitDir: string, index: str
     if ('error' in hookView) return fail(explain('git add', hookView.error!));
     const message = `${index}-message`;
     await writeFile(message, `docs(arch): ${title}\n\n${options.body?.trim() ?? ''}\n`);
-    // Hooks must see the PR's branch as the current one, as they would on a commit made there. A second git folder
-    // sharing everything with this one has its own HEAD, so the person's checkout does not move.
+    // Hooks must see the PR's branch as the current one, as they would on a commit made there, while the person's
+    // checkout and branches stay where they are.
     const view = `${index}-git`;
-    await mkdir(view);
-    await writeFile(join(view, 'HEAD'), `ref: refs/heads/${branch}\n`);
-    await writeFile(join(view, 'commondir'), `${resolve(cwd, (await git(['rev-parse', '--git-common-dir'])).out)}\n`);
+    const common = resolve(cwd, (await git(['rev-parse', '--git-common-dir'])).out);
     const top = (await git(['rev-parse', '--show-toplevel'])).out;
     const hookEnv = { ...hookView.env, GIT_DIR: view, GIT_WORK_TREE: top };
-    const borrowed = (await git(['update-ref', `refs/heads/${branch}`, head, ''])).code === 0;
+    const ref = `refs/heads/${branch}`;
+    const copied = await hookGitDir(common, view, branch)
+      .then(async () => (await git(['update-ref', ref, head], hookEnv)).code === 0, () => false);
+    // When the copy cannot be made, publishing goes on with a folder that shares everything and borrows the branch.
+    let borrowed = false;
+    if (!copied) {
+      await rm(view, { recursive: true, force: true });
+      await mkdir(view);
+      await writeFile(join(view, 'HEAD'), `ref: ${ref}\n`);
+      await writeFile(join(view, 'commondir'), `${common}\n`);
+      borrowed = (await git(['update-ref', ref, head, ''])).code === 0;
+    }
+    const stashed = async (env?: Record<string, string>) => (await git(['rev-parse', '--verify', '--quiet', 'refs/stash'], env)).out;
+    const before = await stashed(hookEnv);
     try {
       for (const args of [['pre-commit'], ['commit-msg', '--', message]]) {
         let hook: CommandResult = await git(['hook', 'run', '--ignore-missing', ...args], hookEnv);
@@ -300,7 +336,10 @@ async function publishLocked(options: PublishOptions, gitDir: string, index: str
         if (hook.code !== 0) return fail(`O hook ${args[0]} do repositório recusou a publicação. Corrija o que ele apontou e publique de novo. Detalhe: ${`${hook.stdout}\n${hook.stderr}`.trim().slice(0, 600)}`);
       }
     } finally {
-      if (borrowed) await git(['update-ref', '-d', `refs/heads/${branch}`, head]);
+      // A hook that set work aside and never brought it back: keep it where the person can find it.
+      if (borrowed) await git(['update-ref', '-d', ref, head]);
+      const after = copied ? await stashed(hookEnv) : before;
+      if (after && after !== before) await git(['stash', 'store', '-m', 'joinlet: guardado por um hook do repositório', after]);
     }
     // Hooks may format files; take what is on disk now.
     const final = await snapshot(parent, index);

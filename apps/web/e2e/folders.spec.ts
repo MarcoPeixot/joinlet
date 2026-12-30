@@ -53,7 +53,8 @@ test('a folder holds docs; moving, folding and reloading keep them there', async
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(group).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+  // The reload comes back to what was open: the document just created, not the canvas.
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Notas');
   await expect(sidebar(page).getByRole('button', { name: /^Guias/ })).toHaveAttribute('aria-expanded', 'false');
   await sidebar(page).getByRole('button', { name: /^Guias/ }).click();
   await expect(sidebar(page).getByRole('group', { name: 'Pasta Guias' }).getByRole('button', { name: 'Notas', exact: true })).toBeVisible();
