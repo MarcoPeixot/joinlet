@@ -110,6 +110,11 @@ try {
  const big={draft:'c'.repeat(64),files:{'strukt.json':draft.files['strukt.json'],'docs/a.md':'a'.repeat(900_000),'docs/b.md':'b'.repeat(900_000)}};
  assert.equal((await bring(big)).status,201);
  assert.equal((await fetch(base+'/api/remote/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(big)})).status,413);
+ // The connector route takes folder snapshots, only from a connected connector.
+ for(const headers of [{'content-type':'application/json'},{'content-type':'application/json',authorization:'Bearer nobody'}] as Record<string,string>[])
+   assert.equal((await fetch(base+'/api/repository-connector/update',{method:'POST',headers,body:JSON.stringify(big)})).status,413);
+ const connector=[...connectors.values()][0]!;
+ assert.notEqual((await fetch(base+'/api/repository-connector/update',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${connector.token}`},body:JSON.stringify(big)})).status,413);
  console.log('Joinlet multiple workspaces smoke passed: legacy migration, existing identity and invitations, scoped connections, isolated writes, CSRF and guest restrictions.');
 } finally {
  remote.drain();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(dir,{recursive:true,force:true});

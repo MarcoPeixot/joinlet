@@ -20,6 +20,7 @@ import type { RemoteAuthOptions } from './auth';
 import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from './githubWorkspace';
 import { createHostedBackend } from './hosted';
 import { webHosting } from './webHosting';
+import { largeBodies } from './largeBody';
 import { accountDirectory } from './accountDirectory';
 import { noteError, requestLog } from './requestLog';
 
@@ -55,16 +56,18 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   app.use(hosting.gate);
   app.use((_req, _res, next) => withAccessPlan(auth.accessPlan, next));
   app.set('trust proxy', options.trustProxyHops ?? 1);
-  app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
-  app.use('/api/repository-connector', express.json({ limit: '22mb' }));
-  // A whole workspace (25 MB, plus the text it replaces) fits one request, only for someone signed in.
-  const wholeWorkspace = express.json({ limit: '64mb' });
-  app.use(['/api/remote/import', '/api/remote/workspace'], (req, res, next) => {
-    const token = cookie(req.headers.cookie, 'joinlet_session');
-    return token && auth.webSession(token) ? wholeWorkspace(req, res, next) : next();
-  });
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
+  // Nothing is inflated: no version of the app or the connector compresses, and a few KB must not become megabytes.
+  app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb', inflate: false }));
+  // Above 1 MB only for who is already known: a whole workspace (25 MB, plus the text it replaces) from someone signed
+  // in, a folder snapshot from a connected connector. `repositories` exists by the first request.
+  const large = largeBodies();
+  app.use(['/api/remote/import', '/api/remote/workspace'], large(64 * 1024 * 1024, (req) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session'), session = token ? auth.webSession(token) : null;
+    return session ? `account:${session.userId}` : null;
+  }));
+  app.use('/api/repository-connector', large(22 * 1024 * 1024, (req) => repositories.connectorAccount(req)));
+  app.use(express.json({ limit: '1mb', inflate: false }));
+  app.use(express.urlencoded({ extended: false, limit: '16kb', inflate: false }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
   app.get('/ready', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
