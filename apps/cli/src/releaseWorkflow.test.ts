@@ -78,11 +78,14 @@ describe('release workflow: a v* tag on main is the only way into production', (
     expect(image.steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@') && s.with?.['push-to-registry'] === true)).toBe(true);
   });
 
-  it('never lets the connector packages hold the site back, and recovers an interrupted upload', () => {
+  it('publishes nothing until the four packages are built and checked, and recovers an interrupted upload', () => {
     const script = (name: string) => wf.jobs[name]!.steps.map((s) => s.run ?? '').join('\n');
-    expect(text(wf.jobs.production)).not.toContain('connector');
-    expect(wf.jobs.notes!.if).not.toContain('connector');
+    expect(wf.jobs.production!.needs).toContain('connector');
+    expect(wf.jobs.production!.if).toContain("needs.connector.result == 'success'");
+    expect(wf.jobs.notes!.if).toContain("needs.production.result == 'success'");
     expect(wf.jobs.connector!.if).toBeUndefined();
+    for (const name of ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']) expect(script('connector')).toContain(name);
+    expect(script('connector')).toContain('sha256sum -c');
     expect(script('connector')).toContain('scripts/build-connector.ts --all');
     // Only a draft this workflow left behind is deleted, never one a person wrote.
     expect(script('notes')).toContain('--json isDraft,author');
@@ -141,7 +144,7 @@ esac
 
   it('promotes the attested digest only after the gate and the image, then publishes notes', () => {
     const production = wf.jobs.production!;
-    expect(production.needs).toEqual(['gate', 'image']);
+    expect(production.needs).toEqual(['gate', 'image', 'connector']);
     const script = production.steps.map((s) => s.run ?? '').join('\n');
     expect(script).toContain('gh attestation verify "oci://$IMAGE@$DIGEST"');
     expect(script).toContain('--source-digest "$REVISION"');
