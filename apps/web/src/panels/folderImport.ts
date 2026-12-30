@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { uiStore } from '../ui/uiStore';
+import type { AnalyzeProgress } from '../workspace/analyzeFolder.worker';
 import { importFolderArchitecture } from '../workspace/boot';
 import { catalogStore } from '../workspace/catalog';
 import type { DirHandleLike } from '../workspace/folder';
 
-export interface FolderImport { analyzing: boolean; files: number | null }
+export interface FolderImport { analyzing: boolean; files: number | null; progress?: AnalyzeProgress }
 /**
  * Outside the panel on purpose: importing reloads the workspace and opens the new diagram, which remounts the panel.
  * One entry per workspace, so one analysis never answers for another.
@@ -29,13 +30,18 @@ catalogStore.subscribe((state, previous) => { if (state.activeId !== previous.ac
 export async function runFolderImport(handle: DirHandleLike): Promise<number> {
   const workspace = current();
   put(workspace, { analyzing: true, files: null });
+  // The analysis lives in this page: the browser asks before a reload (switching cloud workspaces is one).
+  const warn = (event: Event) => event.preventDefault();
+  globalThis.addEventListener?.('beforeunload', warn);
   try {
-    const files = await importFolderArchitecture(handle);
+    const files = await importFolderArchitecture(handle, (progress) => put(workspace, { analyzing: true, files: null, progress }));
     // Finished elsewhere: nothing to show there when the person comes back.
     put(workspace, current() === workspace ? { analyzing: false, files } : null);
     return files;
   } catch (error) {
     put(workspace, null);
     throw error;
+  } finally {
+    globalThis.removeEventListener?.('beforeunload', warn);
   }
 }

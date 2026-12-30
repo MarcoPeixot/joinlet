@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 708,
+        "line": 713,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -2293,9 +2293,9 @@
     "Editor": [
       {
         "contains": "export function RepositoryConnection",
-        "line": 27,
+        "line": 34,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
-        "snippet": "14d82142"
+        "snippet": "a8628d8c"
       },
       {
         "contains": "export function matchesRemoteSource",
@@ -2383,13 +2383,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 41,
+        "line": 48,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 50,
+        "line": 57,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2705,7 +2705,7 @@
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 100,
+        "line": 107,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "057c4717"
       }
@@ -2713,7 +2713,7 @@
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 39,
+        "line": 46,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }
