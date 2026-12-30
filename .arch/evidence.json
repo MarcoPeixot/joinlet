@@ -37,13 +37,13 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 705,
+        "line": 770,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
       {
         "contains": "warns for the actual memory fallback",
-        "line": 437,
+        "line": 438,
         "path": "apps/web/src/workspace/boot.test.ts",
         "snippet": "50d58c2c"
       }
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 246,
+        "line": 251,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 256,
+        "line": 261,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -2317,7 +2317,7 @@
       },
       {
         "contains": "'Joinlet Cloud'])('loads",
-        "line": 905,
+        "line": 906,
         "path": "apps/web/src/workspace/workspace.test.ts",
         "snippet": "d8e8366e"
       },
