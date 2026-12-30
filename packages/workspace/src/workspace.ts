@@ -147,7 +147,7 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
 }
 
 /** History, generated context, comments and backups are not part of a load: they are read when someone asks. */
-const NOT_IN_A_LOAD = /^(versions|context|comments)\/|\.bak$/;
+const NOT_IN_A_LOAD = /^(versions|context|comments|trash)\/|\.bak$/;
 
 /** What a host sends so that opening a workspace takes one round trip instead of one per file. */
 export async function snapshotFiles(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<{ files: string[]; contents: Record<string, string> }> {

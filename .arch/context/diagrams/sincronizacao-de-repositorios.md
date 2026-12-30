@@ -255,14 +255,14 @@
 - `AI`: `apps/server/src/repositoryAi.test.ts#L5` — trecho esperado: `it('sends detected stack`
 - `Architecture`: `packages/workspace/src/repository/transaction.ts#L14` — trecho esperado: `export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise\<void\> {`
 - `CLI`: `apps/cli/src/commands/repository.ts#L14` — trecho esperado: `export async function runRepository(args: CliArgs, io: CliIo): Promise\<number\> {`
-- `CLI`: `apps/mcp/src/repositoryKnowledge.ts#L13` — trecho esperado: `export function registerRepositoryKnowledge`
+- `CLI`: `apps/mcp/src/repositoryKnowledge.ts#L15` — trecho esperado: `export function registerRepositoryKnowledge`
 - `CLI`: `apps/mcp/src/repositoryKnowledge.test.ts#L9` — trecho esperado: `it('offers grounded analysis`
 - `Connector`: `apps/server/src/connector.ts#L48` — trecho esperado: `async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {`
 - `Connector`: `apps/server/src/connectorCredentials.ts#L31` — trecho esperado: `export async function loadConnectorCredentials`
 - `Connector`: `apps/server/src/connectorCredentials.test.ts#L8` — trecho esperado: `it('resumes the connection`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.ts#L31` — trecho esperado: `export async function repositorySourceContext`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.test.ts#L12` — trecho esperado: `it('respects shared include/exclude`
-- `edge:CLI→Architecture`: `apps/mcp/src/workspace.ts#L71` — trecho esperado: `await writeBatch(ws.adapter`
+- `edge:CLI→Architecture`: `apps/mcp/src/workspace.ts#L77` — trecho esperado: `await writeBatch(ws.adapter`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L37` — trecho esperado: `new RepositoryEngine(reader, adapter, analyzer)`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L39` — trecho esperado: `const instructions=args.check?`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L40` — trecho esperado: `locale: repositoryLocale(Intl.DateTimeFormat()`
@@ -312,7 +312,7 @@
 - `Engine`: `packages/workspace/src/repository/facts.ts#L50` — trecho esperado: `export async function extractRepositoryFacts`
 - `GitHub`: `apps/remote/src/repositorySnapshot.ts#L9` — trecho esperado: `export async function githubSnapshot(token: string, repo: string, branch: string, fetcher?: typeof fetch): Promise\<RepositoryReader & { sha: string }\> {`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L36` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
-- `Hub`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
+- `Hub`: `apps/remote/src/hostedStore.ts#L193` — trecho esperado: `const createWorkspace = db.transaction`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L118` — trecho esperado: `session.workspace;res.json({connections:`
 - `Hub`: `apps/remote/src/repositoryAuthorizationSmoke.ts#L17` — trecho esperado: `assert.equal(response.status, 503)`
 - `Importers`: `packages/workspace/src/repository/importers.ts#L36` — trecho esperado: `export async function synchronizeDiscoveredSources(texts: Map\<string,string\>, data: WorkspaceData, before: Map\<string,string|null\>) {`
@@ -324,7 +324,7 @@
 - `Knowledge`: `apps/web/src/board/boardFlow.ts#L5` — trecho esperado: `export function boardInFolder`
 - `Knowledge`: `packages/workspace/src/board.ts#L208` — trecho esperado: `export function spaceBoard`
 - `Knowledge`: `apps/web/src/board/BoardView.tsx#L195` — trecho esperado: `const spaceOverview`
-- `Knowledge`: `apps/mcp/src/repositoryKnowledge.ts#L28` — trecho esperado: `server.registerTool('space_overview'`
+- `Knowledge`: `apps/mcp/src/repositoryKnowledge.ts#L37` — trecho esperado: `server.registerTool('space_overview'`
 - `Knowledge`: `apps/web/e2e/overview-spacing.spec.ts#L3` — trecho esperado: `test('spaces existing Overview cards`
 - `Knowledge`: `apps/web/src/board/scene.ts#L41` — trecho esperado: `export function boardToScene`
 - `Knowledge`: `apps/web/src/state/diagramStore.ts#L56` — trecho esperado: `function followEdgeKeys`

@@ -200,7 +200,7 @@ describe('MCP tools', () => {
     const ws = await openTestWorkspace();
     const { client, close } = await connectClient(ws);
     await writeFile(join(ws.archDir, 'docs', 'notas.md'), '# Alterado no editor\n');
-    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toBe('# Alterado no editor\n');
+    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toContain('# Alterado no editor\n');
     const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Pelo agente\n' } });
     expect(isErrorOf(updated)).toBe(false);
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Pelo agente\n');
@@ -321,6 +321,7 @@ describe('MCP tools', () => {
     expect(textOf(created)).toContain('Documento "decisoes" salvo');
     expect(await readFile(join(ws.archDir, 'docs', 'decisoes.md'), 'utf8')).toBe('# Decisões\n\n- Kafka.\n');
 
+    await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } });
     const updated = await client.callTool({ name: 'write_doc', arguments: { slug: 'notas', title: 'Notas', markdown: '# Notas v2\n' } });
     expect(textOf(updated)).toContain('Documento "notas" salvo');
     expect(await readFile(join(ws.archDir, 'docs', 'notas.md'), 'utf8')).toBe('# Notas v2\n');
@@ -352,7 +353,7 @@ describe('MCP tools', () => {
     const { client, close } = await connectClient(ws);
     expect(textOf(await client.callTool({ name: 'search_elements', arguments: { query: 'api' } }))).toContain('a: "API"');
     expect(textOf(await client.callTool({ name: 'search_elements', arguments: { query: 'nada' } }))).toContain('Nenhum elemento');
-    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toBe('# Notas\n');
+    expect(textOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'notas' } }))).toContain('# Notas\n');
     expect(isErrorOf(await client.callTool({ name: 'get_doc', arguments: { slug: 'sumiu' } }))).toBe(true);
     await close();
   });

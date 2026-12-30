@@ -1,3 +1,4 @@
+import { lineHunks } from '@strukt/core';
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
 import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
@@ -85,16 +86,24 @@ export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, be
     if (old === next) return;
     const text = doc.getText('content');
     if (text.toString() !== old) throw new CollaborationRefusal('Documento alterado simultaneamente fora da sessão. Resolva o conflito antes de publicar.');
-    let prefix = 0;
-    while (prefix < old.length && prefix < next.length && old[prefix] === next[prefix]) prefix++;
-    let suffix = 0;
-    while (suffix < old.length - prefix && suffix < next.length - prefix && old[old.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-    // Insert before deleting: the new text keeps the removed text as its right neighbour, so a peer's concurrent
-    // insert after that text stays after it (deleting first lets Yjs place both by client id).
+    // One edit per changed block, last first: what a peer is typing between two of them stays where it is.
+    const lines = old.split(/(?<=\n)/);
+    const offsets = [0];
+    for (const line of lines) offsets.push(offsets.at(-1)! + line.length);
     doc.transact(() => {
-      const inserted = next.slice(prefix, next.length - suffix);
-      text.insert(prefix, inserted);
-      text.delete(prefix + inserted.length, old.length - prefix - suffix);
+      for (const hunk of lineHunks(lines, next.split(/(?<=\n)/)).reverse()) {
+        const from = offsets[hunk.start]!;
+        const was = old.slice(from, offsets[hunk.end]!), now = hunk.lines.join('');
+        let prefix = 0;
+        while (prefix < was.length && prefix < now.length && was[prefix] === now[prefix]) prefix++;
+        let suffix = 0;
+        while (suffix < was.length - prefix && suffix < now.length - prefix && was[was.length - 1 - suffix] === now[now.length - 1 - suffix]) suffix++;
+        // Insert before deleting: the new text keeps the removed text as its right neighbour, so a peer's concurrent
+        // insert after that text stays after it (deleting first lets Yjs place both by client id).
+        const inserted = now.slice(prefix, now.length - suffix);
+        text.insert(from + prefix, inserted);
+        text.delete(from + prefix + inserted.length, was.length - prefix - suffix);
+      }
     });
     return;
   }
