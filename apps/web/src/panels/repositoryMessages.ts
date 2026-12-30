@@ -133,7 +133,7 @@ registerTranslations({
   "Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.": "Left out, no permission to read it: {0}. Allow reading it in the .arch folder.",
   "Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.": "Left out, larger than 1 MB: {0}. Split the file or move it out of .arch.",
   "Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, \"-\" e \"_\".": "Left out, Joinlet does not use this name: {0}. Use unaccented letters, numbers, \"-\" and \"_\".",
-  "Mantido no Joinlet: {0} parece ter sido renomeado na pasta. Volte o nome antigo do arquivo; para mudar o nome, troque o título no Joinlet. Para excluir, apague o arquivo.": "Kept in Joinlet: {0} seems to have been renamed in the folder. Give the file its old name back; to change the name, change the title in Joinlet. To delete it, delete the file.",
+  "Mantido no Joinlet: {0} parece ter sido renomeado na pasta. Volte o nome antigo do arquivo (o título se troca no Joinlet) ou, para excluir, exclua o item no Joinlet.": "Kept in Joinlet: {0} seems to have been renamed in the folder. Give the file its old name back (the title is changed in Joinlet) or, to delete it, delete the item in Joinlet.",
   "Mantido no Joinlet: {0} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.": "Kept in Joinlet: {0} became a file left out. Give it an accepted name (or the old one back), or delete it to remove the document.",
   "Um arquivo da .arch que o Joinlet não consegue usar parou a atualização do diagrama. Veja a lista abaixo.": "A file in .arch that Joinlet cannot use stopped the diagram update. See the list below.",
   "Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.": "Left out because it is a symbolic link: {0}. Replace the link with a copy of the file.",
@@ -156,7 +156,7 @@ const LEFT_OUT: Record<string, string> = {
   'Joinlet does not use this name': 'Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, "-" e "_".',
   'it is a symbolic link': 'Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.',
   'renamed to a file left out': 'Mantido no Joinlet: {0} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.',
-  'the file seems to have been renamed': 'Mantido no Joinlet: {0} parece ter sido renomeado na pasta. Volte o nome antigo do arquivo; para mudar o nome, troque o título no Joinlet. Para excluir, apague o arquivo.',
+  'the file seems to have been renamed': 'Mantido no Joinlet: {0} parece ter sido renomeado na pasta. Volte o nome antigo do arquivo (o título se troca no Joinlet) ou, para excluir, exclua o item no Joinlet.',
   'more files not listed here': 'Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.',
 };
 /** Why publication stopped and what to do about it. */
