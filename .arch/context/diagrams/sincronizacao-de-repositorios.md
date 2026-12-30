@@ -284,17 +284,17 @@
 - `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L307` — trecho esperado: `const pullRequest=await target.flush()`
 - `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L283` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L34` — trecho esperado: `export function RepositoryConnection`
-- `Editor`: `apps/web/src/workspace/remote.ts#L25` — trecho esperado: `export function matchesRemoteSource`
-- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L38` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
+- `Editor`: `apps/web/src/workspace/remote.ts#L27` — trecho esperado: `export function matchesRemoteSource`
+- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L37` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L179` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L905` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L13` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
-- `Editor`: `apps/web/src/app/AppShell.tsx#L117` — trecho esperado: `function RepositoryDock()`
-- `Editor`: `apps/web/src/github/session.ts#L42` — trecho esperado: `if(catalogStore.getState().cloud)`
+- `Editor`: `apps/web/src/app/AppShell.tsx#L116` — trecho esperado: `function RepositoryDock()`
+- `Editor`: `apps/web/src/github/session.ts#L43` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
-- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L19` — trecho esperado: `export function RepositoryEnrichmentNotice`
+- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L21` — trecho esperado: `export function RepositoryEnrichmentNotice`
 - `Editor`: `apps/web/src/workspace/repositoryAnalysis.ts#L14` — trecho esperado: `export async function verifyRepositoryAnalysisContext`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L81` — trecho esperado: `test('offers source-backed enrichment`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L125` — trecho esperado: `test('rejects a delayed AI edit`
@@ -312,7 +312,7 @@
 - `Engine`: `packages/workspace/src/repository/facts.ts#L50` — trecho esperado: `export async function extractRepositoryFacts`
 - `GitHub`: `apps/remote/src/repositorySnapshot.ts#L9` — trecho esperado: `export async function githubSnapshot(token: string, repo: string, branch: string, fetcher?: typeof fetch): Promise\<RepositoryReader & { sha: string }\> {`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L37` — trecho esperado: `export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {`
-- `Hub`: `apps/remote/src/hostedStore.ts#L189` — trecho esperado: `const createWorkspace = db.transaction`
+- `Hub`: `apps/remote/src/hostedStore.ts#L192` — trecho esperado: `const createWorkspace = db.transaction`
 - `Hub`: `apps/remote/src/repositoryHub.ts#L120` — trecho esperado: `session.workspace;res.json({connections:`
 - `Hub`: `apps/remote/src/repositoryAuthorizationSmoke.ts#L17` — trecho esperado: `assert.equal(response.status, 503)`
 - `Importers`: `packages/workspace/src/repository/importers.ts#L36` — trecho esperado: `export async function synchronizeDiscoveredSources(texts: Map\<string,string\>, data: WorkspaceData, before: Map\<string,string|null\>) {`

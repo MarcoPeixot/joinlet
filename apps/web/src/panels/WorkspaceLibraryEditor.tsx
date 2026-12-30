@@ -1,4 +1,6 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 import { BASIC_SHAPES } from '@strukt/core';
 import type { ComponentPreset, LayoutRole, Presentation, Shape, TableField } from '@strukt/core';
 import { templateFromDiagram } from '@strukt/workspace';
@@ -25,7 +27,7 @@ function saveToOwner(save: () => void): string | null {
     if (!workspace.storage() || workspace.storage() !== useLibraryEditor.getState().owner) throw new Error(uiText("O workspace mudou. Abra novamente o editor de biblioteca."));
     save();
     return null;
-  } catch (error) { return error instanceof Error ? error.message : uiText("Não foi possível salvar."); }
+  } catch (error) { return errorText(error); }
 }
 
 function ComponentEditor({ preset, editing }: { preset?: ComponentPreset; editing?: boolean }) {
@@ -75,7 +77,7 @@ function ComponentEditor({ preset, editing }: { preset?: ComponentPreset; editin
         <select aria-label={uiText("Chave do campo {0}", [i + 1])} value={field.key ?? ''} onChange={(event) => setFields(fields.map((item,j) => j === i ? {...item,key:(event.target.value || undefined) as TableField['key']} : item))} className={`${inputClass} h-8 max-w-20`}><option value="">—</option><option value={"PK"}>{"PK"}</option><option value={"FK"}>{"FK"}</option></select>
         <button type="button" aria-label={uiText("Remover campo {0}", [i + 1])} onClick={() => setFields(fields.filter((_,j) => j !== i))} className="px-2 text-muted">×</button>
       </div>)}<button type="button" onClick={() => setFields([...fields,{name:uiText("campo"),type:'text'}])} className="text-caption text-accent">{uiText("Adicionar campo")}</button></section>}
-      {error && <p role="alert" className="mt-4 text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-caption text-danger"><ErrorText text={error} /></p>}
     </div>
     <footer className="flex justify-end gap-2 border-t border-line p-4"><button type="button" onClick={close} className="rounded-control border border-line px-4 py-2 text-caption">{uiText("Cancelar")}</button><button type="button" disabled={!name.trim()} onClick={save} className="rounded-control bg-accent px-4 py-2 text-caption font-medium text-on-accent disabled:opacity-40">{uiText("Salvar componente")}</button></footer>
   </Modal>;
@@ -97,7 +99,7 @@ function TemplateEditor() {
     if (!failure) { close(); showToast(uiText("Template salvo. Disponível em Modelos → Meus modelos.")); }
   };
   return <Modal open onClose={close} label={uiText("Salvar diagrama como template")} icon={<LayoutTemplate size={18}/>} width={520}>
-    <div className="space-y-4 p-5"><p className="text-caption text-muted">{uiText("Salva os componentes, conexões e posições para começar novos diagramas neste workspace.")}</p><Field label={uiText("Nome do template")}><input value={title} onChange={(event) => setTitle(event.target.value)} className={`${inputClass} h-9`} maxLength={120}/></Field><Field label={uiText("Descrição do template")}><textarea value={description} onChange={(event) => setDescription(event.target.value)} className={`${inputClass} min-h-24 py-2`} maxLength={2000}/></Field>{error && <p role="alert" className="text-caption text-danger">{error}</p>}</div>
+    <div className="space-y-4 p-5"><p className="text-caption text-muted">{uiText("Salva os componentes, conexões e posições para começar novos diagramas neste workspace.")}</p><Field label={uiText("Nome do template")}><input value={title} onChange={(event) => setTitle(event.target.value)} className={`${inputClass} h-9`} maxLength={120}/></Field><Field label={uiText("Descrição do template")}><textarea value={description} onChange={(event) => setDescription(event.target.value)} className={`${inputClass} min-h-24 py-2`} maxLength={2000}/></Field>{error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}</div>
     <footer className="flex justify-end gap-2 border-t border-line p-4"><button type="button" onClick={close} className="rounded-control border border-line px-4 py-2 text-caption">{uiText("Cancelar")}</button><button type="button" disabled={!title.trim()} onClick={save} className="rounded-control bg-accent px-4 py-2 text-caption font-medium text-on-accent disabled:opacity-40">{uiText("Salvar template")}</button></footer>
   </Modal>;
 }

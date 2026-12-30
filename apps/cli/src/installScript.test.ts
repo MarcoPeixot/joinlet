@@ -1,10 +1,10 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /** The installer the connect screen tells people to run, against a release served from this machine. */
 const script = resolve(__dirname, '../../web/public/install.sh');
@@ -201,6 +201,44 @@ sys.stdout.write(out.decode(errors='replace'))
       expect(out).toContain(exit);
       expect(out.trim().split('\n').at(-1)).toBe('echo');
     }, 30_000);
+
+  it('leaves no shell running when the terminal is closed during the check', async () => {
+    const home = newHome();
+    writeFileSync(join(home, startup), 'echo $$ >"$HOME/shell-pid"; sleep 60\n');
+    publish('v6.4.1');
+    const driver = `
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp('sh', ['sh', sys.argv[1]])
+mark = os.environ['HOME'] + '/shell-pid'
+while not (os.path.exists(mark) and os.path.getsize(mark)):
+    if select.select([fd], [], [], 0.05)[0]: os.read(fd, 4096)
+os.close(fd)
+os.waitpid(pid, 0)
+`;
+    // Not the sync form: this process serves the release the installer downloads.
+    await new Promise<void>((done, reject) => execFile('python3', ['-I', '-c', driver, script], { env: { HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin', SHELL: '/bin/bash', LANG: 'en_US.UTF-8', JOINLET_RELEASES_URL: url }, timeout: 25_000 },
+      (error) => error ? reject(error) : done()));
+    const shell = Number(readFileSync(join(home, 'shell-pid'), 'utf8'));
+    expect(() => process.kill(shell, 0)).toThrow('ESRCH');
+  }, 30_000);
+
+  it('finishes cleaning up when the hangup comes twice', async () => {
+    const home = newHome(), fake = mkdtempSync(join(root, 'rm-'));
+    writeFileSync(join(home, startup), 'echo $$ >"$HOME/shell-pid"; sleep 60\n');
+    // A slow removal of the download folder: the second signal arrives while it runs.
+    writeFileSync(join(fake, 'rm'), '#!/bin/sh\ncase $* in *.download.*) : >"$HOME/removing"; sleep 1 ;; esac\nexec /bin/rm "$@"\n', { mode: 0o755 });
+    publish('v6.4.2');
+    const child = spawn('sh', [script], { detached: true, stdio: 'ignore', env: { HOME: home, PATH: `${fake}:/usr/local/bin:/usr/bin:/bin`, SHELL: '/bin/bash', JOINLET_RELEASES_URL: url } });
+    const ended = new Promise((done) => child.once('exit', done));
+    for (const mark of ['shell-pid', 'removing']) {
+      await vi.waitFor(() => expect(existsSync(join(home, mark))).toBe(true), { timeout: 15_000 });
+      process.kill(-child.pid!, 'SIGHUP');
+    }
+    await ended;
+    expect(readdirSync(join(home, '.local/share/joinlet')).filter((name) => name.startsWith('.download.'))).toEqual([]);
+  }, 30_000);
 
   it.each(['releases.atom', 'sha256', 'package'])('gives up with a clear message when the %s download stands still', async (which) => {
     publish('v6.5.0');

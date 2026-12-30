@@ -198,6 +198,8 @@ async function mergeSave(path: string, base: string, mine: string, theirs: strin
 }
 
 export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: number; /** A save kept what someone else wrote: the app should read the files again. */ onMerged?(files: string[]): void; navigation?: { read(adapter: StorageAdapter): import('./navigation').NavigationState | null; write(adapter: StorageAdapter, state: WorkspaceState): void } } = {}): Workspace {
+  /** New items on their way to the host. */
+  let creating = 0;
   const store = createWorkspaceStore();
   const hooks = new Set<(reload: boolean) => void | Promise<void>>();
   const versionGuards = new Set<(slug: string) => boolean>();
@@ -708,13 +710,20 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       const taken = new Set(data().manifest[ITEM_LIST[kind]].map((item) => item.slug));
       let slug = uniqueSlug(name, taken);
       let claimed: Record<string, string> = {};
+      let inOneWrite = false;
       // The body names the item as typed, not as its file.
       const body = content ?? (kind === 'doc' ? defaultDoc(name) : undefined);
+      const built = (at: string) => {
+        const item = addItem(data(), kind, at, body);
+        const added = renameItem(item.data, kind, at, name);
+        return folder ? { ...added, manifest: moveItem(added.manifest, kind, at, folder) } : added;
+      };
       while (owner) {
         const path = (kind === 'diagram' ? diagramPath : kind === 'doc' ? docPath : sketchPath)(slug);
         // A delete still inside its undo window keeps the versions of its slug.
         const inUndoWindow = kind === 'diagram' && [...versionGuards].some((guard) => guard(slug));
-        if (await owner.adapter.read(path).catch(() => null) === null) {
+        // With one write the host itself refuses a taken name, so nothing is read first.
+        if (isCollaborativeSource(owner.adapter.label) && owner.adapter.batch || await owner.adapter.read(path).catch(() => null) === null) {
           if (!isCollaborativeSource(owner.adapter.label)) {
             // `versions/<slug>` on disk is then an orphan of a deleted diagram and must not be inherited. Best effort.
             if (kind === 'diagram' && !inUndoWindow) {
@@ -723,11 +732,22 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
             }
             break;
           }
-          const draft = addItem(data(), kind, slug, body).data;
+          const draft = built(slug);
           const text = kind === 'diagram' ? printDiagramJson(draft.diagrams[slug]!.model) : kind === 'doc' ? draft.docs[slug]! : draft.sketches[slug]!;
           try {
-            await owner.adapter.write(path, text);
-            claimed = { [path]: text };
+            if (owner.adapter.batch) {
+              // The whole creation in one request, sent before anything is awaited: closing the tab right after Enter keeps it.
+              const files = { [path]: text, ...(kind === 'diagram' ? { [layoutPath(slug)]: printLayout(draft.diagrams[slug]!.model, draft.diagrams[slug]!.layout) } : {}), [MANIFEST_PATH]: printManifest(draft.manifest) };
+              creating++;
+              store.setState({ save: 'saving' });
+              await owner.adapter.batch(Object.entries(files).map(([file, content]) => ({ path: file, text: content, expected: null })), { claim: path })
+                .finally(() => { creating--; store.setState({ save: saver?.status ?? 'saved' }); });
+              claimed = files;
+              inOneWrite = true;
+            } else {
+              await owner.adapter.write(path, text);
+              claimed = { [path]: text };
+            }
             if (kind === 'diagram' && !inUndoWindow) {
               await removeVersions(owner.adapter, slug).catch(() => 0);
               await removeComments(owner.adapter, 'diagram', slug).catch(() => {});
@@ -746,10 +766,9 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       }
       if (session !== owner) throw new Error(uiText("O workspace mudou durante a preparação. Nenhum item foi criado."));
       saver?.seed(claimed);
-      const item = addItem(data(), kind, slug, body);
-      const added = renameItem(item.data, kind, slug, name);
-      const next = folder ? { ...added, manifest: moveItem(added.manifest, kind, slug, folder) } : added;
-      setData(next);
+      // The host's list may already have come back with this item in it.
+      const listed = inOneWrite && data().manifest[ITEM_LIST[kind]].some((item) => item.slug === slug);
+      if (!listed) setData(built(slug));
       scheduleItem(kind, slug);
       if (kind === 'diagram') scheduleFlows(slug);
       if (kind === 'diagram') schedulePerspectives(slug);
@@ -1266,7 +1285,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       scheduleAssistants();
       return saver.flush();
     },
-    hasUnsaved: () => saver?.hasPending() ?? false,
+    hasUnsaved: () => creating > 0 || (saver?.hasPending() ?? false),
     files: () => workspaceFiles(data()),
     // `session` (not a separate variable) is the single source of truth for "the open workspace's
     // adapter": it is swapped atomically with `saver` and the store's `data` inside `open()`, so a

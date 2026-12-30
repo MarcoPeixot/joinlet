@@ -1,4 +1,5 @@
 import { beforeLocaleChange, uiText } from './i18n';
+import { errorText } from './i18n/errors';
 import { workspace } from './workspace/appWorkspace';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -59,7 +60,7 @@ void bootWorkspace().then(async () => {
   url.searchParams.delete('example'); url.searchParams.delete('stage');
   history.replaceState(null, '', url);
   showToast(inNewWorkspace ? uiText('Exemplo aberto em um novo workspace.') : uiText('Exemplo aberto no workspace atual.'));
-}).catch(error => showToast(error instanceof Error ? error.message : uiText('Não foi possível abrir o exemplo.')));
+}).catch(error => showToast(errorText(error)));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

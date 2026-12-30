@@ -1,7 +1,9 @@
 import { COMPATIBLE_PROVIDER_IDS } from '@strukt/core';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { Bot, Check, Copy, Cpu, FolderCheck, KeyRound, LoaderCircle, Play, RefreshCw, Sparkles, Wand2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { systemMessage, uiText as baseUiText } from '../i18n';
+import { uiText as baseUiText } from '../i18n';
 import { sdkText } from './sdkCopy';
 const uiText = (source: string, values?: readonly unknown[]) => {
   const translated = sdkText(source, values);
@@ -136,7 +138,7 @@ export function ProjectSdkModal() {
       if (!response.ok || !result.ok) throw new Error(result.error ?? uiText("Não foi possível mapear o projeto."));
       await finishAndOpenDiagram(result.slug, result.summary ?? uiText("Diagrama inicial gerado."));
     } catch (cause) {
-      setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+      setError(errorText(cause));
     } finally {
       setBusy(null);
       setStatusNote(null);
@@ -187,7 +189,7 @@ export function ProjectSdkModal() {
       if (!response.ok || !result.ok) throw new Error(result.error ?? uiText("Não foi possível gerar os diagramas com IA."));
       await finishAndOpenDiagram(result.slug, result.summary ?? uiText("Diagrama gerado com IA."));
     } catch (cause) {
-      setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+      setError(errorText(cause));
     } finally {
       setBusy(null);
       setStatusNote(null);
@@ -249,7 +251,7 @@ export function ProjectSdkModal() {
         showToast(uiText("MCP configurado para {0}.", [chosen?.name ?? selectedAgent]));
       }
     } catch (cause) {
-      setError(systemMessage(cause instanceof Error ? cause.message : String(cause)));
+      setError(errorText(cause));
     } finally {
       setBusy(null);
       setStatusNote(null);
@@ -513,7 +515,7 @@ export function ProjectSdkModal() {
 
         {error && (
           <p role="alert" className="rounded-control border border-danger/30 bg-danger-soft px-3 py-2 text-caption text-danger">
-            {error}
+            <ErrorText text={error} />
           </p>
         )}
 
