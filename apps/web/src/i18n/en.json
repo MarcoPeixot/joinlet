@@ -1425,7 +1425,6 @@
   "Sem pasta": "No folder",
   "Não foi possível desfazer agora; tente de novo.": "Could not undo right now; try again.",
   "Sem perder o contexto.": "Without losing context.",
-  "Sem permissão para a pasta.": "No permission for this folder.",
   "Sem permissão para abrir a pasta deste projeto.": "No permission to open this project's folder.",
   "Sem prazo": "No deadline",
   "Sem resposta do servidor local.": "No response from local server.",
@@ -3201,5 +3200,14 @@
   "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
   "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder.",
   "Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.": "Someone else changed the same part of {0}. Their version was saved: copy yours and reload the page.",
-  "Tinha mudanças de outra pessoa: Desfazer traz essa versão.": "It had someone else's changes: Undo brings that version back."
+  "Tinha mudanças de outra pessoa: Desfazer traz essa versão.": "It had someone else's changes: Undo brings that version back.",
+  "Sem permissão para a pasta. Clique no ícone ao lado do endereço, libere a edição de arquivos e tente de novo.": "No permission for this folder. Click the icon next to the address, allow file editing and try again.",
+  "Sem conexão com a internet. Confira a rede; nada foi perdido e o envio continua quando ela voltar.": "No internet connection. Check the network; nothing was lost and it carries on when the connection is back.",
+  "O computador não deixa ler ou gravar nesta pasta. Confira as permissões dela no sistema e tente de novo.": "The computer does not allow reading or writing this folder. Check its permissions in the system and try again.",
+  "A pasta não foi encontrada. Ela pode ter sido movida ou apagada: escolha a pasta de novo.": "The folder was not found. It may have been moved or deleted: choose the folder again.",
+  "Não foi possível ler: {0}. O resto foi analisado; confira as permissões e escolha a pasta de novo.": "Could not read: {0}. The rest was analyzed; check the permissions and choose the folder again.",
+  "Prévia (nada gravado)": "Preview (nothing written)",
+  "Esta é a arquitetura de “{0}”, lida de {1} arquivos. Criar {2} na pasta para guardá-la? Nenhum outro arquivo é alterado.": "This is the architecture of “{0}”, read from {1} files. Create {2} in the folder to keep it? No other file is changed.",
+  "O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a do disco está em .arch/{0}.": "The same place changed on screen and on disk. The screen version was kept; the disk version is in .arch/{0}.",
+  "O disco também tinha mudado: as duas mudanças foram juntadas.": "The disk had also changed: both changes were merged."
 }

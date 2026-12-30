@@ -644,6 +644,7 @@ describe('workspace', () => {
       status: 'pending',
       error: null,
       hasPending: () => false,
+      unwritten: () => [],
       subscribe: () => () => {},
       dispose,
     };

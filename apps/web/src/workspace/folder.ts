@@ -1,4 +1,5 @@
 import { identifyNavigation } from './navigation';
+import { isWatchedPath } from './external';
 import type { StorageAdapter } from '@strukt/workspace';
 
 /**
@@ -52,6 +53,20 @@ async function walk(dir: DirHandleLike, prefix: string, visit: (path: string, ha
   }
 }
 
+/** What the app is told when a write met a change made on disk. `copy` holds the disk's version when both touched the same place. */
+export const folderNotices: { merged?: (path: string, copy: string | null) => void } = {};
+const STASH = 'joinlet:pending:';
+type Stash = Record<string, { base: string | null; text: string | null }>;
+const readStash = (key: string): Stash => {
+  try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Stash; } catch { return {}; }
+};
+const writeStash = (key: string, entries: Stash) => {
+  try {
+    if (Object.keys(entries).length) localStorage.setItem(key, JSON.stringify(entries));
+    else localStorage.removeItem(key);
+  } catch { /* storage blocked: the unload warning is all there is */ }
+};
+
 /**
  * Workspace in `<folder>/.arch/`. `createWritable()` writes to a swap file that replaces the
  * original only on `close()`, so each file write is atomic (spec §9).
@@ -79,10 +94,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     }
   }
 
-  return identifyNavigation({
-    kind: 'folder',
-    label: `${root.name}/${ARCH_DIR}`,
-    async read(path) {
+  /** The text of each file as the app last read or wrote it: what a write is compared against. */
+  const seen = new Map<string, string | null>();
+  const key = navigationId ? STASH + navigationId : null;
+  const stored = async (path: string): Promise<string | null> => {
       const at = await parentOf(root, path, false);
       if (!at) return null;
       try {
@@ -91,28 +106,87 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
         if (isNotFound(err)) return null;
         throw err;
       }
+    };
+  const put = async (path: string, text: string) => {
+    const at = (await parentOf(root, path, true))!;
+    const writable = await (await at.dir.getFileHandle(at.name, { create: true })).createWritable();
+    try {
+      await writable.write(text);
+    } catch (err) {
+      // The swap file stays locked until the writable is closed or aborted; abort releases it so
+      // the saver's retry can open a fresh one instead of hanging on the same handle.
+      await writable.abort?.();
+      throw err;
+    }
+    await writable.close();
+  };
+  /** The disk's text, when something else changed it since the app last saw it. */
+  const changedOutside = async (path: string) => {
+    if (!isWatchedPath(path) || !seen.has(path)) return null;
+    const disk = await stored(path);
+    return disk === seen.get(path) ? null : disk;
+  };
+  const keepCopy = async (path: string, text: string) => {
+    const copy = `${path}.disco-${Date.now()}.bak`;
+    await put(copy, text);
+    return copy;
+  };
+  const forget = (path: string) => {
+    if (!key) return;
+    const entries = readStash(key);
+    if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(key, entries); }
+  };
+
+  const adapter: StorageAdapter = {
+    kind: 'folder',
+    label: `${root.name}/${ARCH_DIR}`,
+    async read(path) {
+      const text = await stored(path);
+      seen.set(path, text);
+      return text;
     },
     async write(path, text) {
-      const at = (await parentOf(root, path, true))!;
-      const writable = await (await at.dir.getFileHandle(at.name, { create: true })).createWritable();
-      try {
-        await writable.write(text);
-      } catch (err) {
-        // The swap file stays locked until the writable is closed or aborted; abort releases it so
-        // the saver's retry can open a fresh one instead of hanging on the same handle.
-        await writable.abort?.();
-        throw err;
+      const disk = await changedOutside(path);
+      let next = text, copy: string | null = null;
+      if (disk !== null && disk !== text) {
+        const { mergeFile } = await import('@strukt/workspace/repository-merge');
+        // A sketch is one JSON document without ids to merge by: merging its lines could break it.
+        const merged = path.endsWith('.excalidraw') ? { text, conflict: true } : mergeFile(path, seen.get(path) ?? null, text, disk, 'cloud');
+        next = merged.text ?? text;
+        if (merged.conflict) copy = await keepCopy(path, disk);
       }
-      await writable.close();
+      await put(path, next);
+      seen.set(path, text);
+      forget(path);
+      if (next !== text || copy) folderNotices.merged?.(path, copy);
     },
     async remove(path) {
+      const disk = await changedOutside(path);
+      const copy = disk === null ? null : await keepCopy(path, disk);
       const at = await parentOf(root, path, false);
-      if (!at) return;
-      try {
-        await at.dir.removeEntry(at.name);
-      } catch (err) {
-        if (!isNotFound(err)) throw err;
+      if (at) {
+        try {
+          await at.dir.removeEntry(at.name);
+        } catch (err) {
+          if (!isNotFound(err)) throw err;
+        }
       }
+      seen.set(path, null);
+      forget(path);
+      if (copy) folderNotices.merged?.(path, copy);
+    },
+    stash(files) {
+      if (!key || !files.length) return;
+      writeStash(key, { ...readStash(key), ...Object.fromEntries(files.map(([path, text]) => [path, { base: seen.get(path) ?? null, text }])) });
+    },
+    async snapshot() {
+      // What the last page could not finish writing goes in first, merged like any other write.
+      for (const [path, { base, text }] of Object.entries(key ? readStash(key) : {})) {
+        seen.set(path, base);
+        if (text === null) await adapter.remove(path);
+        else await adapter.write(path, text);
+      }
+      return adapter.read;
     },
     async list() {
       const out: string[] = [];
@@ -131,7 +205,8 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       }, (dir) => dir === 'versions' || dir === 'context');
       return out;
     },
-  }, navigationId ? `folder:${navigationId}` : `folder-session:${crypto.randomUUID()}`);
+  };
+  return identifyNavigation(adapter, navigationId ? `folder:${navigationId}` : `folder-session:${crypto.randomUUID()}`);
 }
 
 export async function hasPermission(handle: DirHandleLike): Promise<boolean> {

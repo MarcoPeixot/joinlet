@@ -10,11 +10,12 @@ import { COMPARE_LOCK } from '../versions/versionStore';
 // the real DSL/zip code) run exactly as in the app, in Node.
 vi.mock('./idb', () => ({ createIdbAdapter: vi.fn(), loadBackendChoice: vi.fn(), saveBackendChoice: vi.fn() }));
 vi.mock('./folder', () => ({
+  folderNotices: {},
   canPickFolder: vi.fn(),
   createFolderAdapter: vi.fn(),
   hasPermission: vi.fn(),
   pickFolder: vi.fn(),
-  requestPermission: vi.fn(),
+  requestPermission: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../export/png', () => ({ downloadBlob: vi.fn() }));
 

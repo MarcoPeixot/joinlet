@@ -7,6 +7,17 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('createSaver', () => {
+  it('unwritten lists what is being written and what waits', async () => {
+    let finish!: () => void;
+    const adapter = { ...createMemoryAdapter(), write: () => new Promise<void>((done) => { finish = done; }) };
+    const saver = createSaver(adapter, { delay: 0 });
+    saver.schedule('docs/a.md', 'a');
+    await vi.advanceTimersByTimeAsync(0);
+    saver.schedule('docs/b.md', () => 'b');
+    expect(saver.unwritten()).toEqual([['docs/a.md', 'a'], ['docs/b.md', 'b']]);
+    finish();
+  });
+
   it('debounces writes and evaluates lazy content only when writing', async () => {
     const adapter = createMemoryAdapter();
     const saver = createSaver(adapter, { delay: 400 });

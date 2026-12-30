@@ -234,3 +234,21 @@ describe('a cloud batch that meets another writer', () => {
     expect(host.files['sketches/s.excalidraw']).not.toContain('mine');
   });
 });
+
+describe('two guests of the local host saving the board', () => {
+  it('keeps what both added', async () => {
+    let held = JSON.stringify({ cards: [] as { id: string }[] });
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json({ text: held });
+      const body = JSON.parse(String(init.body)) as { text: string; expected: string | null };
+      if (body.expected !== held) return json({ error: 'conflito' }, 409);
+      held = body.text;
+      return json({ ok: true, revision: 1 });
+    });
+    const cris = createRemoteAdapter({ repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' });
+    await cris.read('board.json');
+    held = JSON.stringify({ cards: [{ id: 'do-ana' }] });
+    await cris.write('board.json', JSON.stringify({ cards: [{ id: 'do-cris' }] }));
+    expect((JSON.parse(held) as { cards: { id: string }[] }).cards.map((card) => card.id).sort()).toEqual(['do-ana', 'do-cris']);
+  });
+});
