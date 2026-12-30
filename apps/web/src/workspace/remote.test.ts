@@ -33,6 +33,15 @@ describe('opening a shared session', () => {
 describe('the remote adapter', () => {
   const session = { repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' as const };
 
+  it('gives every request a deadline, so a dead connection does not hold the save', async () => {
+    const signals: unknown[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => { signals.push(init?.signal); return json({ files: [], contents: {} }); });
+    const adapter = createRemoteAdapter(session);
+    await adapter.list();
+    await adapter.write('docs/a.md', 'a');
+    expect(signals).toEqual([expect.any(AbortSignal), expect.any(AbortSignal)]);
+  });
+
   it('loads a workspace with one request and still saves against what it read', async () => {
     const files = workspaceFiles(addItem(addItem(newWorkspace('x'), 'diagram', 'A').data, 'doc', 'Nota').data);
     const asked: string[] = [], sent: { expected: unknown }[] = [];

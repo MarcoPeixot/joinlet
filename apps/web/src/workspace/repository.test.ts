@@ -46,7 +46,7 @@ describe('createRepositoryAdapter with two windows', () => {
 
   it('after a reload writes what was left unwritten, and shows what clashes', async () => {
     const stored = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key), get length() { return stored.size; }, key: (i: number) => [...stored.keys()][i] ?? null });
     const disk = new Map([['docs/a.md', doc('um')], ['docs/b.md', doc('b')]]);
     engine(disk);
     const closing = createRepositoryAdapter('/p');
@@ -58,7 +58,20 @@ describe('createRepositoryAdapter with two windows', () => {
     expect(disk.get('docs/a.md')).toBe(doc('de outro'));
     expect(disk.get('docs/b.md')).toBe(doc('B'));
     expect(keptStore.getState().kept).toMatchObject([{ repo: '/p', item: 'file:docs/a.md', text: doc('da aba') }]);
-    expect(stored.has('joinlet:pending:repository:/p')).toBe(false);
+    expect([...stored.keys()].filter((key) => key.startsWith('joinlet:pending:'))).toEqual([]);
+  });
+
+  it('keeps what two tabs left unwritten in the same file', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key), get length() { return stored.size; }, key: (i: number) => [...stored.keys()][i] ?? null });
+    const disk = new Map([['docs/a.md', doc('um')]]);
+    engine(disk);
+    const tabs = [createRepositoryAdapter('/two'), createRepositoryAdapter('/two')];
+    for (const [i, tab] of tabs.entries()) { await tab.read('docs/a.md'); tab.stash!([['docs/a.md', doc(`aba ${i}`)]]); }
+    await createRepositoryAdapter('/two').snapshot!();
+    expect(disk.get('docs/a.md')).toBe(doc('aba 0'));
+    expect(keptStore.getState().kept).toContainEqual(expect.objectContaining({ repo: '/two', text: doc('aba 1') }));
+    expect([...stored.keys()].filter((key) => key.startsWith('joinlet:pending:'))).toEqual([]);
   });
 
   it('still refuses when both changed the same line', async () => {

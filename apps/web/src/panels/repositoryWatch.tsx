@@ -74,7 +74,7 @@ export function RepositoryWatch() {
     let alive = true;
     const poll = async () => {
       try {
-        const response = await fetch('/api/repositories', { headers: requestAuthHeaders() });
+        const response = await fetch('/api/repositories', { headers: requestAuthHeaders(), signal: AbortSignal.timeout(20_000) });
         if (!response.ok) return;
         const connections = await syncCloudRepository<Watched>((await response.json()).connections);
         if (alive) setStopped(connections.find((c) => c.kind === 'github' && c.problem && c.problem !== 'no_code') ?? null);

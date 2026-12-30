@@ -348,6 +348,8 @@ export class CollaborationClient {
       this.timer = setTimeout(() => this.connect(), delay * (0.5 + Math.random() * 0.5));
     };
     socket.onerror = () => socket.close();
+    // The handshake too: on a network that swallows it, the browser waits minutes before giving up.
+    this.expect(JOIN_TIMEOUT_MS);
   }
 
   destroy() {

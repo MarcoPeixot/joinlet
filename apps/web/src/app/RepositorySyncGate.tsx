@@ -22,7 +22,7 @@ export function RepositorySyncGate() {
     if (needed) return;
     let active = true, timer: ReturnType<typeof setTimeout>;
     const look = async () => {
-      const data = await fetch('/api/repositories', { headers: requestAuthHeaders() }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { connections?: unknown[] } | null;
+      const data = await fetch('/api/repositories', { headers: requestAuthHeaders(), signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { connections?: unknown[] } | null;
       if (!active) return;
       if (data?.connections?.length) setNeeded(true);
       else timer = setTimeout(() => void look(), 5000);

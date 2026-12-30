@@ -46,27 +46,32 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     void import('./repositoryEvents').then((m) => m.showMerged(touched));
   }
   /** What a page left unwritten, as in the browser folder: written on the next open, or shown when it clashes. */
-  const pending = `${STASH}repository:${root}`;
-  const stashed = new Set<string>();
-  const forget = (path: string) => {
-    const entries = readStash(pending);
-    if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(pending, entries); }
+  // One key per window: two tabs closed on the same file must not overwrite each other. The bare one is from older pages.
+  const shared = `${STASH}repository:${root}`, mine = `${shared}\n${crypto.randomUUID()}`;
+  const forget = (path: string, key = mine) => {
+    const entries = readStash(key);
+    if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(key, entries); }
+  };
+  const stashKeys = () => {
+    try {
+      return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((key) => key === shared || key.startsWith(`${shared}\n`));
+    } catch { return []; }
   };
   let replayed = false;
   async function replay() {
-    for (const [path, { base, text }] of Object.entries(readStash(pending))) {
+    for (const key of stashKeys()) for (const [path, { base, text }] of Object.entries(readStash(key))) {
       try {
         if (await read(path) !== text) {
           baseline.set(path, base);
           if (text === null) await adapter.remove(path);
           else await adapter.write(path, text);
         }
-        forget(path);
+        forget(path, key);
       } catch (error) {
         // Any other failure leaves it for the next open.
         if (!(error instanceof StorageConflict)) continue;
         if (text !== null) keepText(root, `file:${path}`, text);
-        forget(path);
+        forget(path, key);
       }
     }
   }
@@ -100,15 +105,7 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       for (const change of mutations) { baseline.set(change.path, change.text); forget(change.path); }
     },
     stash(files) {
-      const entries = readStash(pending);
-      // Only what this window left: another one of the same folder has its own.
-      for (const path of stashed) delete entries[path];
-      stashed.clear();
-      for (const [path, text] of files) if (!path.startsWith('context/')) {
-        entries[path] = { base: baseline.get(path) ?? null, text };
-        stashed.add(path);
-      }
-      writeStash(pending, entries);
+      writeStash(mine, Object.fromEntries(files.filter(([path]) => !path.startsWith('context/')).map(([path, text]) => [path, { base: baseline.get(path) ?? null, text }])));
     },
     async snapshot() {
       // Once: a reload of the open workspace has the screen to compare with.

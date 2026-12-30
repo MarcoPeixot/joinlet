@@ -78,7 +78,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   let manifestWrites = 0;
   const mergedListeners = new Set<(update: ManifestUpdate) => void>();
   async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
+    // A dead connection (after sleep, a changed network) would otherwise hold the save and the re-read for minutes.
+    const signal = AbortSignal.timeout(init?.method === 'POST' || url.endsWith('&all=1') ? 90_000 : 30_000);
+    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {signal,...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
     const data = await response.json() as Record<string, unknown>;
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
