@@ -111,6 +111,12 @@ export interface Workspace {
   /** Replaces the saved chat assistants (`assistants.json`); rejects with the pt-BR reason when the list is invalid or the session is read-only. */
   setAssistants(assistants: Assistant[]): Promise<void>;
   setDoc(slug: string, text: string): void;
+  /**
+   * The file `path` now holds `disk`, where the screen held `sent`: brings that difference into what is on screen,
+   * keeping what was typed since, without reloading (nothing typed is dropped, focus and cursor stay). Resolves to
+   * `false` when the screen could not take it now; the next write then merges again.
+   */
+  adoptDisk(adapter: StorageAdapter, path: string, sent: string, disk: string, prefer?: 'cloud' | 'folder'): Promise<boolean>;
   setCollaborativeItem(kind: 'diagram' | 'doc', slug: string | null): void;
   /** Every mounted shared doc saves through its room, including the inactive split pane. */
   registerCollaborativeDoc(slug: string): () => void;
@@ -971,6 +977,59 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       scheduleAssistants();
     },
 
+    async adoptDisk(adapter, path, sent, disk, prefer = 'cloud') {
+      const s = session;
+      if (!s || !saver || s.adapter !== adapter) return false;
+      if (path === MANIFEST_PATH) {
+        await api.applyRemoteManifest({ base: sent, theirs: disk });
+        if (session !== s) return false;
+        saver.seed({ [path]: disk });
+        scheduleManifest();
+        return true;
+      }
+      const { mergeFile } = await import('@strukt/workspace/repository-merge');
+      const [, kind, slug] = /^(docs|sketches|diagrams)\/(.+?)(?:\.md|\.excalidraw|\.strukt\.json|\.layout\.json)$/.exec(path) ?? [];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (session !== s) return false;
+        const current = workspaceFiles(s.data)[path];
+        if (current === undefined) return false;
+        const next = current === sent ? disk : mergeFile(path, sent, current, disk, prefer).text ?? current;
+        if ((kind === 'docs' || kind === 'sketches') && slug) {
+          saver.seed({ [path]: disk });
+          setData({ ...s.data, [kind]: { ...s.data[kind], [slug]: next } });
+          scheduleItem(kind === 'docs' ? 'doc' : 'sketch', slug);
+          return true;
+        }
+        const files = { ...workspaceFiles(s.data), [path]: next };
+        const loaded = (await loadWorkspace({ ...s.adapter, read: async (file: string) => files[file] ?? null }))?.data;
+        if (!loaded || session !== s) return false;
+        // Something was edited while the files were read: merge again over what is on screen now.
+        if (workspaceFiles(s.data)[path] !== current) continue;
+        saver.seed({ [path]: disk });
+        if (kind === 'diagrams' && slug) {
+          const snapshot = own(loaded.diagrams, slug);
+          if (!snapshot) return false;
+          if (slug === store.getState().diagram) {
+            const state = diagram.getState();
+            if (state.readOnly || state.pending) return false;
+            const ops = diffModels(state.model, snapshot.model);
+            const positions = Object.fromEntries(Object.entries(snapshot.layout.nodes).filter(([id]) => own(snapshot.model.elements, id)));
+            if (!state.apply(ops, positions)) return false;
+          } else setData({ ...s.data, diagrams: { ...s.data.diagrams, [slug]: snapshot } });
+          scheduleDiagram(slug);
+          return true;
+        }
+        const flows = /^diagrams\/(.+)\.(flows|perspectives)\.json$/.exec(path);
+        const field = flows ? flows[2] as 'flows' | 'perspectives'
+          : ({ [BOARD_PATH]: 'board', [EVIDENCE_PATH]: 'evidence', [CONCERNS_PATH]: 'concerns', [SHARED_PATH]: 'shared', [LIBRARY_PATH]: 'library', [ASSISTANTS_PATH]: 'assistants' } as const)[path];
+        if (!field) return false;
+        setData({ ...s.data, [field]: loaded[field] });
+        saver.schedule(path, () => workspaceFiles(s.data)[path] ?? null);
+        return true;
+      }
+      return false;
+    },
+
     async applyRemoteManifest({ base, theirs }) {
       const s = session;
       const unchanged = { removed: [] };
@@ -1258,32 +1317,76 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       store.setState({ external: null });
     },
 
-    async reload() {
-      const current = session;
-      if (!current) return [];
-      if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
-      const { view, diagram: slug } = store.getState();
-      // The disk has a newer version: a queued write would clobber it.
-      saver?.cancel();
-      const warnings = await api.open(current.adapter, () => {
-        throw new Error(uiText("O workspace não existe mais no disco."));
-      });
-      const next = store.getState().data;
-      if (next) {
-        const keep = (candidate: View): View | null => {
-          if (candidate.kind === 'diagram') return slug && own(next.diagrams, slug) ? candidate : null;
-          if (candidate.kind === 'doc') return own(next.docs, candidate.slug) !== undefined ? candidate : null;
-          if (candidate.kind === 'sketch') return own(next.sketches, candidate.slug) !== undefined ? candidate : null;
-          return candidate;
-        };
-        const restored = keep(view);
-        if (restored) {
-          if (restored.kind === 'diagram' && slug) load(slug);
-          store.setState({ view: restored });
+    reload() {
+      const run = openChain.then(async () => {
+        const s = session, held = saver;
+        if (!s || !held) return [];
+        if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+        const before = workspaceFiles(s.data);
+        // The disk has a newer version: a queued write would clobber it. What is typed while the disk
+        // is read stays queued until both have met.
+        held.cancel();
+        held.hold();
+        try {
+          const loaded = await loadWorkspace(s.adapter, await s.adapter.snapshot?.());
+          if (!loaded) throw new Error(uiText("O workspace não existe mais no disco."));
+          await beforeSwitch(true);
+          const { mergeFile } = await import('@strukt/workspace/repository-merge');
+          const disk = workspaceFiles(loaded.data);
+          const shared = isCollaborativeSource(s.adapter.label);
+          // The open room owns these: the tab is ahead of the files.
+          const roomPaths = shared ? [...[...collaborativeDocs.keys(), ...(collaborativeDoc ? [collaborativeDoc] : [])].map((slug) => docPath(slug)),
+            ...(collaborativeDiagram ? [diagramPath(collaborativeDiagram), layoutPath(collaborativeDiagram)] : [])] : [];
+          let screen: WorkspaceData, now: Record<string, string>, next: WorkspaceData, aside: [string, string][];
+          do {
+            screen = s.data;
+            now = workspaceFiles(screen);
+            const files = { ...disk };
+            aside = [];
+            let kept = false;
+            for (const path of new Set([...Object.keys(before), ...Object.keys(now), ...roomPaths])) {
+              const mine = now[path], theirs = disk[path], room = roomPaths.includes(path);
+              if (mine === before[path] && !room) continue;
+              kept = true;
+              if (mine === undefined) delete files[path];
+              else if (theirs === undefined || room) {
+                files[path] = mine;
+                if (theirs === undefined && before[path] !== undefined && !room) aside.push([path, mine]);
+              } else {
+                const merged = mergeFile(path, before[path] ?? null, mine, theirs, 'cloud');
+                files[path] = merged.text ?? mine;
+                if (merged.conflict) aside.push([path, theirs]);
+              }
+            }
+            const read = async (path: string) => files[path] ?? null;
+            next = kept ? (await loadWorkspace({ ...s.adapter, read, write: async () => {} }, read))!.data : loaded.data;
+            // Something was edited while the files were read: meet again over what is on screen now.
+          } while (s.data !== screen);
+          if (session !== s) return [];
+          if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+
+          const { view, diagram: slug } = store.getState();
+          const keeps = slug !== null && own(next.diagrams, slug) !== undefined;
+          const after = workspaceFiles(next);
+          // An open diagram the disk did not change keeps its history and whatever is being edited on it.
+          const same = keeps && after[diagramPath(slug)] === now[diagramPath(slug)] && after[layoutPath(slug)] === now[layoutPath(slug)];
+          if (same) next = { ...next, diagrams: { ...next.diagrams, [slug]: screen.diagrams[slug]! } };
+          held.forget();
+          held.seed(disk);
+          setData(next);
+          const shown = keeps ? slug : next.manifest.diagrams[0]?.slug ?? null;
+          if (!same) load(shown);
+          const stays = view.kind === 'board' || (view.kind === 'diagram' ? shown !== null
+            : own(view.kind === 'doc' ? next.docs : next.sketches, view.slug) !== undefined);
+          store.setState({ view: stays ? view : shown ? { kind: 'diagram' } : { kind: 'board' }, external: null });
+          for (const [path, text] of aside) await s.adapter.keepAside?.(path, text);
+          return loaded.warnings;
+        } finally {
+          held.release();
         }
-      }
-      store.setState({ external: null });
-      return warnings;
+      });
+      openChain = run.catch(() => {});
+      return run;
     },
 
     close,

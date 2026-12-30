@@ -413,6 +413,40 @@ describe('workspace', () => {
     expect(diagram.getState().model.order).toEqual(['DoAgente']);
   });
 
+  it('reload keeps what is typed while the disk is being read, joined with what changed there', async () => {
+    const { diagram, workspace, adapter } = await setup();
+    const doc = await workspace.create('doc', 'Notas');
+    workspace.setDoc(doc, 'um\n\ndois\n');
+    await workspace.flush();
+    const source = workspace.store.getState().source;
+    diagram.getState().apply([{ op: 'add_node', id: 'API' }], { API: { x: 0, y: 0 } });
+    await workspace.flush();
+    adapter.files.set('docs/notas.md', 'um no disco\n\ndois\n');
+    const read = adapter.read.bind(adapter);
+    let typed = false;
+    vi.spyOn(adapter, 'read').mockImplementation(async (path) => {
+      if (path === 'docs/notas.md' && !typed) { typed = true; workspace.setDoc(doc, 'um\n\ndois digitado\n'); await vi.advanceTimersByTimeAsync(10_000); }
+      return read(path);
+    });
+    await workspace.reload();
+    await workspace.flush();
+    expect(workspace.store.getState().data!.docs[doc]).toBe('um no disco\n\ndois digitado\n');
+    expect(adapter.files.get('docs/notas.md')).toBe('um no disco\n\ndois digitado\n');
+    // Same workspace on screen (editors are not remounted) and the diagram the disk did not touch keeps its history.
+    expect(workspace.store.getState().source).toBe(source);
+    expect(diagram.getState().past).not.toHaveLength(0);
+  });
+
+  it('takes a merge made on disk into the screen without dropping what was typed after it', async () => {
+    const { workspace, adapter } = await setup();
+    const doc = await workspace.create('doc', 'Notas');
+    workspace.setDoc(doc, 'um\n\ndois\n\ntrês\n');
+    await workspace.flush();
+    workspace.setDoc(doc, 'um\n\ndois\n\ntrês digitado\n');
+    await workspace.adoptDisk(adapter, 'docs/notas.md', 'um\n\ndois\n\ntrês\n', 'um no disco\n\ndois\n\ntrês\n');
+    expect(workspace.store.getState().data!.docs[doc]).toBe('um no disco\n\ndois\n\ntrês digitado\n');
+  });
+
   it('reload refuses while the diagram store is read-only and keeps the doc view when it still exists', async () => {
     const { diagram, workspace, adapter } = await setup();
     const doc = await workspace.create('doc', 'Notas');
@@ -639,6 +673,8 @@ describe('workspace', () => {
       flush: () => Promise.reject(new Error('falha ao salvar')),
       seed: vi.fn(),
       forget: vi.fn(),
+      hold: vi.fn(),
+      release: vi.fn(),
       retry: () => Promise.resolve(),
       cancel: vi.fn(),
       status: 'pending',

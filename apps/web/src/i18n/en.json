@@ -3206,7 +3206,6 @@
   "Não foi possível ler: {0}. O resto foi analisado; confira as permissões e escolha a pasta de novo.": "Could not read: {0}. The rest was analyzed; check the permissions and choose the folder again.",
   "Prévia (nada gravado)": "Preview (nothing written)",
   "Esta é a arquitetura de “{0}”, lida de {1} arquivos. Criar {2} na pasta para guardá-la? Nenhum outro arquivo é alterado.": "This is the architecture of “{0}”, read from {1} files. Create {2} in the folder to keep it? No other file is changed.",
-  "O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a do disco está em .arch/{0}.": "The same place changed on screen and on disk. The screen version was kept; the disk version is in .arch/{0}.",
   "O disco também tinha mudado: as duas mudanças foram juntadas.": "The disk had also changed: both changes were merged.",
   "Sem conexão.": "Offline.",
   "Sem conexão: o texto fica neste navegador até ser enviado.": "Offline: your text stays in this browser until it is sent.",
@@ -3220,5 +3219,6 @@
   "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
   "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
   "Sem trocar a sua branch, commita": "Without switching your branch, commits",
-  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject.",
+  "Não foi possível guardar neste navegador o que ainda não foi gravado (armazenamento cheio ou bloqueado). Espere aparecer “Salvo” antes de fechar ou recarregar.": "This browser could not keep what is not written yet (storage full or blocked). Wait for “Saved” before closing or reloading."
 }

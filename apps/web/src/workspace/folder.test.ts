@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createFolderAdapter, hasPermission, requestPermission } from './folder';
+import { createFolderAdapter, folderNotices, hasPermission, requestPermission } from './folder';
 import type { DirHandleLike, FileHandleLike } from './folder';
 
 /** In-memory stand-in for FileSystemDirectoryHandle (the real API only exists in Chrome/Edge). */
@@ -162,6 +162,12 @@ describe('a folder that also changes on disk', () => {
   /** Another program writing the same file: an adapter of its own, over the same folder. */
   const elsewhere = (root: DirHandleLike, path: string, text: string) => createFolderAdapter(root).write(path, text);
 
+  function keptCopies() {
+    const copies: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) copies.push(copy); };
+    return copies;
+  }
+
   async function opened(text: string) {
     const root = fakeDir('loja');
     await elsewhere(root, 'docs/a.md', text);
@@ -181,18 +187,46 @@ describe('a folder that also changes on disk', () => {
   it('keeps both versions when they touch', async () => {
     const { root, adapter } = await opened(lines('um'));
     await elsewhere(root, 'docs/a.md', lines('disco'));
+    const copies = keptCopies();
     await adapter.write('docs/a.md', lines('tela'));
     expect(await adapter.read('docs/a.md')).toBe(lines('tela'));
-    const copy = (await adapter.list()).find((path) => path.endsWith('.bak'))!;
-    expect(await adapter.read(copy)).toBe(lines('disco'));
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('disco'));
+    // Never listed: not uploaded, exported or zipped; and ignored by Git.
+    expect(await adapter.list()).toEqual(['docs/a.md']);
+    expect(await adapter.read('.joinlet-disco/.gitignore')).toBe('*\n');
   });
 
   it('keeps a copy of what changed on disk before removing it', async () => {
     const { root, adapter } = await opened(lines('um'));
     await elsewhere(root, 'docs/a.md', lines('mudou fora'));
+    const copies = keptCopies();
     await adapter.remove('docs/a.md');
-    const copy = (await adapter.list()).find((path) => path.endsWith('.bak'))!;
-    expect(await adapter.read(copy)).toBe(lines('mudou fora'));
+    await vi.waitFor(() => expect(copies).toHaveLength(1));
+    expect(await adapter.read(copies[0]!)).toBe(lines('mudou fora'));
+  });
+
+  it('keeps only the last few copies of a file', async () => {
+    const { adapter } = await opened(lines('um'));
+    const copies = keptCopies();
+    vi.useFakeTimers();
+    for (let i = 1; i <= 5; i++) {
+      vi.setSystemTime(i * 1000);
+      await adapter.keepAside!('docs/a.md', `versão ${i}`);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    vi.useRealTimers();
+    expect(await Promise.all(copies.map((copy) => adapter.read(copy)))).toEqual([null, null, 'versão 3', 'versão 4', 'versão 5']);
+  });
+
+  it('says so when the text left unwritten does not fit in storage', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new DOMException('cheio', 'QuotaExceededError'); }, removeItem: () => {} });
+    const { adapter } = await opened(lines('um'));
+    const failed = vi.fn();
+    folderNotices.stashFailed = failed;
+    adapter.stash!([['docs/a.md', lines('não cabe')]]);
+    expect(failed).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('writes on the next open what a reload left unwritten', async () => {

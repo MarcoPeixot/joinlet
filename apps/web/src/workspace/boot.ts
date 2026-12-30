@@ -26,7 +26,7 @@ import { requestFit, showToast } from '../ui/uiStore';
 import { versionStore } from '../versions/session';
 import { setAccessEndedHandler } from './accessEnded';
 import { workspace } from './appWorkspace';
-import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission } from './folder';
+import { canPickFolder, createFolderAdapter, hasPermission, pickFolder, requestPermission, hasStash } from './folder';
 import type { DirHandleLike } from './folder';
 import { createIdbAdapter, loadBackendChoice, saveBackendChoice } from './idb';
 import { folderError, folderPermissionMessage, folderUnavailable, isOffline } from './folderUnavailable';
@@ -666,6 +666,8 @@ export async function openFolderPicker(): Promise<void> {
       const empty = (await target.read('strukt.json')) === null;
       // The browser's first workspace stays listed as it is; any other one moves into an empty folder, as before.
       let projectId = empty && activeId !== LEGACY_WORKSPACE ? activeId ?? undefined : undefined;
+      // Text still waiting for the folder a project is in must not follow it into another one.
+      if (projectId && hasStash(projectId)) projectId = undefined;
       for (const entry of catalog?.entries ?? []) if (entry.location.kind === 'folder' && (entry.location.handle === handle || await handle.isSameEntry?.(entry.location.handle))) projectId = entry.id;
       const entries = catalog?.entries ?? [];
       if (!projectId) assertBetaGrowth('workspaces', workspaceCount(entries), workspaceCount([...entries, { id: '', location: { kind: 'folder', handle } }]));

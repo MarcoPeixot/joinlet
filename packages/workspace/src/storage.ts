@@ -20,6 +20,8 @@ export interface StorageAdapter {
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
   /** Called while the page is leaving: keeps, synchronously, what has not reached storage yet. */
   stash?(files: readonly (readonly [path: string, text: string | null])[]): void;
+  /** Keeps a version that lost its place where the person can find it (never read back as content). */
+  keepAside?(path: string, text: string): Promise<void>;
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart

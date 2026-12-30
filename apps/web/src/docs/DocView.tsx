@@ -5,6 +5,7 @@ import { editorLanguage } from '../i18n/codemirror';
 import { getLocale, uiText } from '../i18n';
 import { createPortal } from 'react-dom';
 import { documentCommands } from './commands';
+import { textChanges } from './textChanges';
 import { selectionToolbar } from './selection';
 import type { SelectionAnchor } from './selection';
 import './documents.css';
@@ -294,7 +295,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       if (shared) { if (next !== ytext?.toString()) updateYText(next); }
       else if (view && next !== view.state.doc.toString()) {
         applying = true;
-        try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } }); }
+        // Only what differs: the cursor stays where the person is typing, and undo does not take back another writer's text.
+        try { view.dispatch({ changes: textChanges(view.state.doc.toString(), next), annotations: Transaction.addToHistory.of(false) }); }
         finally { applying = false; }
       }
     });

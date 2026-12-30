@@ -4,7 +4,9 @@ import type { RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { registerTranslations, uiText } from '../i18n';
 import { requestAuthHeaders } from '../workspace/requestAuth';
 import { retrySave } from '../workspace/boot';
-import { useWorkspace } from '../workspace/appWorkspace';
+import { closeCopy, keptCopies, useKeptVersion, useWorkspace, workspace } from '../workspace/appWorkspace';
+import { useStore } from 'zustand';
+import { KeptVersion, keptButton } from './KeptVersion';
 
 registerTranslations({
   'O Joinlet neste computador parou. Rode "joinlet open" de novo na pasta; esta aba volta a salvar sozinha. Se o terminal disser que a porta está ocupada, feche o que a ocupa e rode de novo.': 'Joinlet on this computer stopped. Run "joinlet open" in the folder again; this tab will resume saving by itself. If the terminal says the port is taken, close what holds it and run it again.',
@@ -20,6 +22,7 @@ registerTranslations({
   'A outra versão de {0} está guardada.': 'The other version of {0} is kept.',
   'Voltar para a outra versão': 'Go back to the other version',
   'Fechar': 'Close',
+  'O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a outra está guardada em .arch/{0}.': 'The same place changed on screen and on disk. The screen version was kept; the other one is in .arch/{0}.',
   'O arquivo mudou depois da escolha, então ela não foi desfeita.': 'The file changed after the choice, so it was not undone.',
   'Mudanças feitas no Joinlet ainda não chegaram à pasta. Veja o terminal do "joinlet connect": ele diz o que impede. Se ele estiver parado, rode o comando de novo.': 'Changes made in Joinlet have not reached the folder yet. Check the "joinlet connect" terminal: it says what is in the way. If it stopped, run the command again.',
   'A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.': 'The folder analysis failed and synchronization is stopped. Check the terminal; Synchronize, in the Repository panel, tries again.',
@@ -51,6 +54,8 @@ export function RepositorySyncNotice() {
   const retry = useRef(saveFailed);
   retry.current = saveFailed;
   const [closed, setClosed] = useState<string[]>([]);
+  const source = useWorkspace((s) => s.source);
+  const copies = useStore(keptCopies, (s) => s.list).filter((c) => source && c.adapter === workspace.storage());
   const [busyPort] = useState(() => new URLSearchParams(location.search).get('busy-port'));
 
   useEffect(() => {
@@ -88,18 +93,17 @@ export function RepositorySyncNotice() {
   const conflicted = connections.flatMap((c) => (c.conflicts ?? []).map((path) => ({ id: c.id, path })));
   const undoable = connections.flatMap((c) => (c.discarded ?? []).map((path) => ({ id: c.id, path }))).filter(({ id, path }) => !closed.includes(id + path));
   const update = (c: Connection) => { setFailed(false); setConnections((all) => all.map((x) => (x.id === c.id ? c : x))); };
-  if (!messages.size && !conflicted.length && !undoable.length) return null;
+  if (!messages.size && !conflicted.length && !undoable.length && !copies.length) return null;
   return (
     <div role="status" aria-live="polite" className="sk-float absolute left-1/2 top-[60px] z-30 flex max-h-[60vh] w-[min(560px,92vw)] -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg px-3 py-2 text-caption">
       {[...messages].map((message) => <p key={message} className="flex items-start gap-2"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-danger" />{message}</p>)}
       {conflicted.map(({ id, path }) => <Conflict key={id + path} id={id} path={path} onFail={() => setFailed(true)} onDone={update} />)}
-      {undoable.map(({ id, path }) => <Discarded key={id + path} id={id} path={path} onDone={update} onClose={() => setClosed((all) => [...all, id + path])} />)}
+      {undoable.map(({ id, path }) => <KeptVersion key={id + path} message={uiText('A outra versão de {0} está guardada.', [`.arch/${path}`])} undo={() => call(`/api/repositories/${encodeURIComponent(id)}/conflicts/undo`, { path }).then((c) => update(c as Connection))} onClose={() => setClosed((all) => [...all, id + path])} />)}
+      {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a outra está guardada em .arch/{0}.', [c.copy])} undo={c.canUndo ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
       {failed && <p role="alert" className="text-danger">{uiText('Não foi possível resolver o conflito. Tente de novo.')}</p>}
     </div>
   );
 }
-
-const button = 'rounded-control border border-line px-2 py-1 font-medium hover:border-accent disabled:opacity-50';
 
 /** The choice is only offered next to the two versions it decides between. */
 function Conflict({ id, path, onDone, onFail }: { id: string; path: string; onDone(connection: Connection): void; onFail(): void }) {
@@ -129,22 +133,11 @@ function Conflict({ id, path, onDone, onFail }: { id: string; path: string; onDo
           <p className="mt-2 text-muted">{versions.whole ? uiText('Estas duas versões não dá para juntar: a escolhida vale inteira, e a outra fica guardada.') : uiText('O que não se chocou é mantido.')}</p>
           {changed && <p role="alert" className="mt-1 text-danger">{uiText('Uma das versões mudou enquanto você olhava. Confira a nova antes de escolher.')}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className={button} disabled={busy} onClick={() => void choose('cloud')}>{uiText('Manter a do Joinlet')}</button>
-            <button type="button" className={button} disabled={busy} onClick={() => void choose('folder')}>{uiText('Manter a da pasta')}</button>
+            <button type="button" className={keptButton} disabled={busy} onClick={() => void choose('cloud')}>{uiText('Manter a do Joinlet')}</button>
+            <button type="button" className={keptButton} disabled={busy} onClick={() => void choose('folder')}>{uiText('Manter a da pasta')}</button>
           </div>
         </>}
       </details>
-    </div>
-  );
-}
-
-function Discarded({ id, path, onDone, onClose }: { id: string; path: string; onDone(connection: Connection): void; onClose(): void }) {
-  const [refused, setRefused] = useState(false);
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
-      <p className="min-w-0 flex-1">{refused ? uiText('O arquivo mudou depois da escolha, então ela não foi desfeita.') : uiText('A outra versão de {0} está guardada.', [`.arch/${path}`])}</p>
-      {!refused && <button type="button" className={button} onClick={() => void call(`/api/repositories/${encodeURIComponent(id)}/conflicts/undo`, { path }).then((c) => onDone(c as Connection), () => setRefused(true))}>{uiText('Voltar para a outra versão')}</button>}
-      <button type="button" className={button} onClick={onClose}>{uiText('Fechar')}</button>
     </div>
   );
 }
