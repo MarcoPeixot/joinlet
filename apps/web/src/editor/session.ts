@@ -1,5 +1,6 @@
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import { ITEM_HASH, openHash } from '../workspace/actions';
 import { workspace } from '../workspace/appWorkspace';
 import { navigationIdentity } from '../workspace/navigation';
 import type { WorkspaceState } from '../workspace/workspace';
@@ -67,6 +68,13 @@ export function startEditors(): () => void {
     if (saved) void command(layout => layout); else persist();
   };
   restore();
+  // A document link opened in a new tab: after the saved tabs, which would otherwise take the focus back.
+  // (A guest's invite link is taken by boot before this.)
+  const link = typeof location === 'undefined' ? '' : location.hash;
+  if (ITEM_HASH.test(link)) {
+    history.replaceState(null, '', location.pathname + location.search);
+    queue = queue.then(() => openHash(link));
+  }
   const stopHistory = workspace.onBeforeSwitch(rememberHistory);
   const unsubscribe = workspace.store.subscribe((state, previous) => {
     if (state.source !== source) { histories.clear(); source = state.source; restore(); return; }

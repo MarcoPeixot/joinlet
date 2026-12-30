@@ -38,8 +38,15 @@ export function Modal({ open, onClose, label, title, icon, actions, closeLabel =
   // before Radix's own focus move, and Radix alone loses the place when the opener was the page body.
   const opener = useRef<Element | null>(null);
   const content = useRef<HTMLDivElement>(null);
+  const restoreFocus = () => {
+    const back = opener.current;
+    const target = back?.isConnected && back !== document.body ? back : document.getElementById('canvas');
+    (target as HTMLElement | null)?.focus();
+  };
   useLayoutEffect(() => {
     if (open) opener.current = document.activeElement;
+    // Keys typed while it animates out belong to the page, not to a field that is leaving.
+    else if (content.current?.contains(document.activeElement)) restoreFocus();
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -81,9 +88,7 @@ export function Modal({ open, onClose, label, title, icon, actions, closeLabel =
                 event.preventDefault();
                 // Another dialog opened as this one closed (⌘K → "Gerar documentação"): it keeps the focus.
                 if (document.activeElement?.closest('[role="dialog"]')) return;
-                const back = opener.current;
-                const target = back?.isConnected && back !== document.body ? back : document.getElementById('canvas');
-                (target as HTMLElement | null)?.focus();
+                restoreFocus();
               }}
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
