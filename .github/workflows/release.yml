@@ -135,10 +135,10 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+  # Never a dependency of production: a failed package build must not delay the site.
   connector:
     name: Release connector
     needs: gate
-    if: needs.gate.outputs.digest == ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -157,16 +157,14 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: connectors
-          path: |
-            dist/connectors/joinlet-darwin-*
-            dist/connectors/joinlet-linux-*
+          path: dist/connectors/joinlet-*
           compression-level: 0
           if-no-files-found: error
 
   production:
     name: Release production
-    needs: [gate, image, connector]
-    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') && (needs.connector.result == 'success' || needs.connector.result == 'skipped')
+    needs: [gate, image]
+    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     environment:
@@ -253,37 +251,23 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$MANIFEST" | jq . > "$RUNNER_TEMP/release.json"
-          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $VERSION já existe; publicada de novo com o mesmo digest."
-            exit 0
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/connectors/joinlet-*)
+          if draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              # An upload that was interrupted leaves a draft: start it over.
+              gh release delete "$VERSION" --repo "$GITHUB_REPOSITORY" --yes
+            else
+              have=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(startswith("joinlet-"))] | length')
+              if (( ${#packages[@]} > have )); then
+                gh release upload "$VERSION" "${packages[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+              fi
+              echo "Release $VERSION já existe; publicada de novo com o mesmo digest."
+              exit 0
+            fi
           fi
           jq -r '"## Publicação\n\n- Revisão: `\(.revision)`\n- Imagem: `ghcr.io/marcopeixot/joinlet@\(.digest)` (linux/arm64, com attestation de proveniência)\n- Run: \(.ci.run)\n- Produção: https://app.joinlet.co\n"' \
             "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
           flags=(--latest); [[ "$PRERELEASE" == true ]] && flags=(--prerelease --latest=false)
-          shopt -s nullglob
-          gh release create "$VERSION" "$RUNNER_TEMP/release.json" "$RUNNER_TEMP"/connectors/joinlet-* --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$VERSION" "$RUNNER_TEMP/release.json" "${packages[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$VERSION" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
-
-  installer:
-    name: Installer on a clean machine
-    needs: [gate, notes]
-    if: always() && needs.notes.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - name: The command on the connect screen downloads and runs
-        env:
-          VERSION: ${{ needs.gate.outputs.version }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          export HOME="$RUNNER_TEMP/home"; mkdir "$HOME"
-          curl -fsSL https://app.joinlet.co/install.sh | sh | tee "$RUNNER_TEMP/install.log"
-          # A new release must be the one installed; a redeploy of an older tag installs the newest.
-          [[ "$EVENT" != push ]] || grep -qF "Joinlet $VERSION " "$RUNNER_TEMP/install.log"
-          "$HOME/.local/bin/joinlet" --help

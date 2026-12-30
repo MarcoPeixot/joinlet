@@ -12,7 +12,7 @@ import { inputClass } from '../ui/controls';
 import { Select } from '../ui/Select';
 import { AgentNextStep } from './AgentNextStep';
 import { InstallConnector } from './InstallConnector';
-import { runFolderImport, useFolderImport } from './folderImport';
+import { dismissFolderImport, runFolderImport, useFolderImport } from './folderImport';
 import { catalogStore } from '../workspace/catalog';
 import { requestAuthHeaders } from '../workspace/requestAuth';
 import { openConnectedRepository, openFolderPicker } from '../workspace/boot';
@@ -26,8 +26,8 @@ const settled=(c:Connection)=>!!c.persistedRevision&&['ready','paused','review']
 const phaseLabel=(c:Connection)=>c.phase==='paused'&&c.persistedRevision?'Arquitetura criada':PHASE[c.phase]??c.phase;
 export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const [connections,setConnections]=useState<Connection[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[path,setPath]=useState(''),[pair,setPair]=useState<string|null>(null),[repos,setRepos]=useState<{name:string;branch:string}[]>([]),[repo,setRepo]=useState(''),[branch,setBranch]=useState(''),[branches,setBranches]=useState<string[]>([]);
-  const folderImport=useFolderImport(),here=folderImport.workspace===catalogStore.getState().activeId;
-  const analyzing=here&&folderImport.analyzing,imported=here?folderImport.files:null;
+  const folderImport=useFolderImport(state=>state.byWorkspace[catalogStore.getState().activeId??'']);
+  const analyzing=folderImport?.analyzing??false,imported=folderImport?.files??null;
   const [instructions,setInstructions]=useState(false),[mcp,setMcp]=useState<{url:string;token?:string}|null>(null);
   const [githubConfigured,setGithubConfigured]=useState(false),[githubInstallUrl,setGithubInstallUrl]=useState<string|null>(null),[reposLoaded,setReposLoaded]=useState(false),[githubConnected,setGithubConnected]=useState(false),[connecting,setConnecting]=useState(false);
   const pendingOpen=useRef<string|null>(null);
@@ -81,10 +81,10 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
     </>}
     {cloud&&available&&connections.length===0&&<>
       {canPickFolder()&&<>
-        <Button variant="primary" disabled={busy} icon={<FolderOpen size={14}/>} onClick={()=>void analyzeFolder()}>{uiText('Escolher pasta do projeto')}</Button>
+        <Button variant="primary" disabled={busy||analyzing} icon={<FolderOpen size={14}/>} onClick={()=>void analyzeFolder()}>{uiText('Escolher pasta do projeto')}</Button>
         <p className="text-caption text-muted">{uiText('O código é analisado neste computador e não é enviado. Vão para o workspace o diagrama, os documentos do projeto e as linhas citadas como evidência.')}</p>
         {analyzing&&<p role="status" className="flex items-center gap-2 text-caption text-muted"><LoaderCircle size={12} className="shrink-0 animate-spin"/>{uiText('Lendo e analisando a pasta…')}</p>}
-        {imported!==null&&<><p role="status" className="flex items-center gap-2 text-caption"><Check size={12} className="shrink-0"/>{uiText('Arquitetura criada a partir de {0} arquivos. Para atualizar, escolha a pasta de novo.',[String(imported)])}</p><AgentNextStep url={agentMcpUrl()??window.location.origin+'/mcp'}/></>}
+        {imported!==null&&<><p role="status" className="flex items-center gap-2 text-caption"><Check size={12} className="shrink-0"/>{uiText('Arquitetura criada a partir de {0} arquivos. Para atualizar, escolha a pasta de novo.',[String(imported)])}</p><AgentNextStep url={agentMcpUrl()??window.location.origin+'/mcp'}/><Button size="sm" variant="ghost" className="self-start" onClick={()=>dismissFolderImport()}>{uiText('Fechar aviso')}</Button></>}
       </>}
       <p className="text-caption text-muted">{canPickFolder()?uiText('Para manter a pasta sincronizada sozinha, use o conector do Joinlet.'):uiText('Este navegador não abre pastas: use o conector do Joinlet.')}</p>
       <InstallConnector/>

@@ -27,6 +27,12 @@ jobs:
       - run: bun audit
       - run: bun run typecheck
       - run: bun run build
+      # The release builds these packages from a tag: break here first.
+      - name: Build the connector packages and run the one for this machine
+        run: |
+          bun scripts/build-connector.ts --all
+          dist/connectors/bun-linux-x64/joinlet --help
+          rm -rf dist/connectors
       - run: bun run test
       - run: bun run check:parsers
       - run: bun run verify:knowledge

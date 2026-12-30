@@ -26,11 +26,15 @@ function publish(tag: string, checksum?: string) {
   tags = [tag, ...tags];
 }
 const install = (home: string, env: Record<string, string> = {}) => new Promise<{ code: number; out: string }>((done) => {
-  execFile('sh', [script], { env: { HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', JOINLET_RELEASES_URL: url, ...env } },
+  execFile('sh', [script], { env: { HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin', SHELL: '/bin/bash', LANG: 'en_US.UTF-8', JOINLET_RELEASES_URL: url, ...env } },
     (error, stdout, stderr) => done({ code: error ? 1 : 0, out: stdout + stderr }));
 });
 const run = (home: string) => execFileSync(join(home, '.local/bin/joinlet'), { encoding: 'utf8' }).trim();
 const newHome = () => mkdtempSync(join(root, 'home-'));
+const rc = (home: string) => readFileSync(join(home, '.bashrc'), 'utf8');
+/** What a terminal opened afterwards finds. */
+const newTerminal = (home: string) => execFileSync('/bin/bash', [process.platform === 'darwin' ? '-lic' : '-ic', 'joinlet'],
+  { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').at(-1);
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -60,7 +64,7 @@ describe.skipIf(process.platform === 'win32')('install.sh', () => {
     expect(run(home)).toBe('v1.0.0-beta.3');
     expect(readdirSync(join(home, '.local/share/joinlet')).map((name) => name.replace(/-\w{12}$/, '')).sort()).toEqual(['v1.0.0-beta.2', 'v1.0.0-beta.3']);
     // The PATH line is written once, however many times it runs.
-    expect(readFileSync(join(home, '.zshrc'), 'utf8').match(/joinlet-installer/g)).toHaveLength(1);
+    expect(rc(home).match(/joinlet-installer/g)).toHaveLength(1);
   });
 
   it('refuses a download that fails the checksum and leaves the installed version alone', async () => {
@@ -81,6 +85,49 @@ describe.skipIf(process.platform === 'win32')('install.sh', () => {
     publish('v3.0.0');
     expect((await install(home)).code).toBe(1);
     expect(readFileSync(join(home, '.local/bin/joinlet'), 'utf8')).toBe('mine');
-    expect(existsSync(join(home, '.zshrc'))).toBe(false);
+    expect(existsSync(join(home, '.bashrc'))).toBe(false);
+  });
+
+  it('only removes folders it created, even when JOINLET_HOME already has things in it', async () => {
+    const home = newHome(), shared = join(home, 'shared');
+    mkdirSync(join(shared, 'videos'), { recursive: true });
+    writeFileSync(join(shared, 'videos/a'), 'mine');
+    writeFileSync(join(shared, 'vault.txt'), 'mine');
+    for (const tag of ['v4.0.0', 'v4.0.1', 'v4.0.2']) { publish(tag); expect((await install(home, { JOINLET_HOME: shared })).code).toBe(0); }
+    expect(readFileSync(join(shared, 'videos/a'), 'utf8')).toBe('mine');
+    expect(readFileSync(join(shared, 'vault.txt'), 'utf8')).toBe('mine');
+    expect(readdirSync(shared).filter((name) => name.startsWith('v4')).map((name) => name.slice(0, 6)).sort()).toEqual(['v4.0.1', 'v4.0.2']);
+  });
+
+  it.each(['John Smith', "O'Brien", 'a "b" $c'])('works from a home folder called %s', async (name) => {
+    const home = join(mkdtempSync(join(root, 'odd-')), name);
+    mkdirSync(home);
+    publish('v5.0.0');
+    const result = await install(home);
+    expect(result.out).toContain('installed');
+    expect(result.code).toBe(0);
+    expect(run(home)).toBe('v5.0.0');
+    expect(newTerminal(home)).toBe('v5.0.0');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('does not claim success when a new terminal cannot find the command', async () => {
+    const home = newHome();
+    for (const file of ['.bashrc', '.profile']) writeFileSync(join(home, file), '', { mode: 0o444 });
+    publish('v6.0.0');
+    const result = await install(home);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('a new terminal still does not find');
+    expect(result.out).not.toContain('Permission denied');
+    expect(result.out).not.toContain('Open a new terminal');
+  });
+
+  it('installs a chosen version', async () => {
+    const home = newHome();
+    publish('v7.0.0');
+    publish('v7.0.1');
+    expect((await install(home, { JOINLET_VERSION: 'v7.0.0' })).code).toBe(0);
+    expect(run(home)).toBe('v7.0.0');
+    expect((await install(home, { JOINLET_VERSION: '../x' })).code).toBe(1);
+    expect((await install(home, { JOINLET_VERSION: 'v0.0.0' })).out).toContain('in version v0.0.0');
   });
 });

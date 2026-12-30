@@ -3203,5 +3203,6 @@
   "No Windows o conector ainda não é distribuído: use o Chrome ou o Edge para escolher a pasta.": "The connector is not distributed for Windows yet: use Chrome or Edge to choose the folder.",
   "Para manter a pasta sincronizada sozinha, use o conector do Joinlet.": "To keep the folder in sync on its own, use the Joinlet connector.",
   "Este navegador não abre pastas: use o conector do Joinlet.": "This browser cannot open folders: use the Joinlet connector.",
-  "Depois, na pasta do projeto, rode este comando e autorize no navegador:": "Then, in your project folder, run this command and authorize it in the browser:"
+  "Depois, na pasta do projeto, rode este comando e autorize no navegador:": "Then, in your project folder, run this command and authorize it in the browser:",
+  "Fechar aviso": "Dismiss"
 }
