@@ -111,6 +111,8 @@ export function mergeFile(path: string, base: string | null, cloud: string | nul
   const chosen = prefer === 'cloud' ? cloud : folder;
   if (cloud === folder) return { text: cloud, conflict: false };
   if (cloud === null || folder === null) return { text: chosen, conflict: true };
+  // A sketch is one JSON document without ids to merge by: merging its lines could break it.
+  if (path.endsWith('.excalidraw')) return cloud === base ? { text: folder, conflict: false } : folder === base ? { text: cloud, conflict: false } : { text: chosen, conflict: true, whole: true };
   // Positions are not worth asking about: the Joinlet's win.
   const layout = path.endsWith('.layout.json');
   if (path.endsWith('.json')) {

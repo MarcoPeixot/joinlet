@@ -2305,7 +2305,7 @@
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 37,
+        "line": 38,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },

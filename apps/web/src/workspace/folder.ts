@@ -64,6 +64,8 @@ export interface DiskMerge {
   disk: string;
   /** The disk's version, kept aside when both changed the same place. */
   copy: string | null;
+  /** Whether the manifest on disk still has the item `path` belongs to. */
+  listed(): Promise<boolean>;
   /** Call once the screen shows `disk`: from then on that is what a write is compared against. */
   adopted(): void; dismiss(): void;
 }
@@ -83,12 +85,12 @@ const readKept = (key: string): Kept[] => {
 const writeKept = (key: string, list: Kept[]) => {
   try { if (list.length) localStorage.setItem(key, JSON.stringify(list)); else localStorage.removeItem(key); } catch { /* the copy is still on disk */ }
 };
-const STASH = 'joinlet:pending:';
+export const STASH = 'joinlet:pending:';
 type Stash = Record<string, { base: string | null; text: string | null }>;
-const readStash = (key: string): Stash => {
+export const readStash = (key: string): Stash => {
   try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Stash; } catch { return {}; }
 };
-const writeStash = (key: string, entries: Stash) => {
+export const writeStash = (key: string, entries: Stash) => {
   try {
     if (Object.keys(entries).length) localStorage.setItem(key, JSON.stringify(entries));
     else localStorage.removeItem(key);
@@ -184,9 +186,20 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(key, entries); }
   };
 
+  const listed = async (path: string) => {
+    const [, kind, slug] = /^(diagrams|docs|sketches)\/(.+?)\.(?:strukt\.json|layout\.json|md|excalidraw)$/.exec(path) ?? [];
+    if (!kind) return true;
+    try {
+      const manifest = JSON.parse(await stored('strukt.json') ?? '{}') as Record<string, { slug: string }[] | undefined>;
+      return !!manifest[kind]?.some((entry) => entry.slug === slug);
+    } catch {
+      return false;
+    }
+  };
+
   /** After the write has resolved, so that whoever asked for it has recorded it first. */
   const tell = (path: string, sent: string, disk: string, copy: string | null) =>
-    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, dismiss: () => { if (copy) dismiss(copy); }, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
+    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, listed: () => listed(path), dismiss: () => { if (copy) dismiss(copy); }, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
 
   const adapter: StorageAdapter = {
     kind: 'folder',
@@ -197,8 +210,8 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       return text;
     },
     async write(path, text) {
-      // Deleted from outside while being edited: recreating it would leave a file no list shows.
-      if (/^(docs|sketches)\//.test(path) && seen.get(path) != null && await stored(path) === null) {
+      // Removed from disk and from the list while being edited: recreating it would leave a file no list shows.
+      if (/^(docs|sketches)\//.test(path) && seen.get(path) != null && await stored(path) === null && !await listed(path)) {
         tell(path, '', '', await keepCopy(path, text));
         forget(path);
         return;
@@ -207,8 +220,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       let next = text, copy: string | null = null;
       if (disk !== null && disk !== text) {
         const { mergeFile } = await import('@strukt/workspace/repository-merge');
-        // A sketch is one JSON document without ids to merge by: merging its lines could break it.
-        const merged = path.endsWith('.excalidraw') ? { text, conflict: true } : mergeFile(path, seen.get(path) ?? null, text, disk, 'cloud');
+        const merged = mergeFile(path, seen.get(path) ?? null, text, disk, 'cloud');
         next = merged.text ?? text;
         if (merged.conflict) copy = await keepCopy(path, disk);
       }

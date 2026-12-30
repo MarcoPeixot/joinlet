@@ -392,22 +392,27 @@ test('a document deleted on disk while being typed is kept where the notice says
   const b = await withDocs('deleted', 2);
   await b.page.keyboard.type('antes.');
   await expect.poll(() => disk(b.dir, 'docs/doc-0.md')).toContain('antes.');
+  // Only the file: the list still has it, so it comes back.
+  rmSync(join(b.dir, '.arch/docs/doc-0.md'));
+  await b.page.keyboard.type(' de volta.');
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md'), { timeout: 20_000 }).toContain('de volta.');
+  await b.page.waitForTimeout(2000);
+  const listed = disk(b.dir, 'strukt.json')!;
+  const without = JSON.parse(listed);
+  without.docs = without.docs.filter((d: { slug: string }) => d.slug !== 'doc-0');
+  writeFileSync(join(b.dir, '.arch/strukt.json'), JSON.stringify(without, null, 2) + '\n');
   rmSync(join(b.dir, '.arch/docs/doc-0.md'));
   await b.page.keyboard.type(' depois de apagado.');
   const notice = b.page.getByText(/guardada em \.arch\/\.joinlet-disco\/docs\/doc-0\.md/);
   await expect(notice).toBeVisible({ timeout: 20_000 });
   expect(disk(b.dir, 'docs/doc-0.md')).toBeNull();
+  await expect(b.page.getByRole('button', { name: 'Voltar para a outra versão' })).toHaveCount(0);
   await b.page.reload();
   await reopen(b.page, b.dir);
   await expect(notice).toBeVisible({ timeout: 20_000 });
   const copy = (await notice.innerText()).match(/\.joinlet-disco\/\S+?\.bak/)![0];
   expect(disk(b.dir, copy)).toContain('depois de apagado.');
-  await b.page.waitForTimeout(8000); // the saves of the reopening finish: what is written below is a separate change
-  const manifest = JSON.parse(disk(b.dir, 'strukt.json')!);
-  manifest.docs = manifest.docs.filter((d: { slug: string }) => d.slug !== 'doc-0');
-  writeFileSync(join(b.dir, '.arch/strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
-  await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(sidebar(b.page).getByRole('button', { name: 'Documento 0', exact: true })).toHaveCount(0, { timeout: 20_000 });
+  await expect(sidebar(b.page).getByRole('button', { name: 'Documento 0', exact: true })).toHaveCount(0);
   await expect(b.page.getByRole('button', { name: 'Voltar para a outra versão' })).toHaveCount(0);
   await b.page.getByRole('button', { name: 'Fechar', exact: true }).click();
   await b.page.reload();

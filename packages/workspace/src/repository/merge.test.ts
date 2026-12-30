@@ -60,4 +60,10 @@ describe('mergeFile never loses something without saying so', () => {
     const text = (...items: unknown[]) => JSON.stringify(wrap(items), null, 2) + '\n';
     expect(mergeFile(path, text(a), text(a, b), text(a, c), 'cloud')).toEqual({ text: text(a, b, c), conflict: false });
   });
+
+  it('never merges a sketch by lines: both sides changing it is a conflict that keeps one whole', () => {
+    const sketch = (a: number, b: number) => `{\n"a": ${a},\n"x": 0,\n"y": 0,\n"b": ${b}\n}\n`;
+    expect(mergeFile('sketches/a.excalidraw', sketch(1, 1), sketch(2, 1), sketch(1, 2), 'folder')).toEqual({ text: sketch(1, 2), conflict: true, whole: true });
+    expect(mergeFile('sketches/a.excalidraw', sketch(1, 1), sketch(1, 1), sketch(1, 2), 'cloud')).toEqual({ text: sketch(1, 2), conflict: false });
+  });
 });

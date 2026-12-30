@@ -6,7 +6,7 @@ const diagram = (ids: string[], connections: [string, string][] = []) =>
 
 describe('join', () => {
   it('never merges a sketch by lines', () => {
-    expect(join('sketches/a.excalidraw', '{\n1,\n\n2\n}', '{\n9,\n\n2\n}', '{\n1,\n\n8\n}', 'folder')).toEqual({ text: '{\n1,\n\n8\n}', conflict: true });
+    expect(join('sketches/a.excalidraw', '{\n1,\n\n2\n}', '{\n9,\n\n2\n}', '{\n1,\n\n8\n}', 'folder')).toEqual({ text: '{\n1,\n\n8\n}', conflict: true, whole: true });
   });
   it('drops from a diagram only what clashes with what is stored', () => {
     const base = diagram(['API', 'Fila']);

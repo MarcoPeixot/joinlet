@@ -65,6 +65,14 @@ export function RepositorySyncNotice() {
     return !item || !!manifest?.[item[1] as 'diagrams' | 'docs' | 'sketches'].some((entry) => entry.slug === item[2]);
   };
   const copies = useStore(keptCopies, (s) => s.list).filter((c) => source && c.adapter === workspace.storage());
+  // The screen's list may be behind the disk's: the way back is only offered for an item both still have.
+  const [onDisk, setOnDisk] = useState<string[]>([]);
+  const copyNames = copies.map((c) => c.copy).join('\n');
+  useEffect(() => {
+    let active = true;
+    void Promise.all(copies.map(async (c) => (await c.listed().catch(() => false) ? c.copy : ''))).then((found) => { if (active) setOnDisk(found); });
+    return () => { active = false; };
+  }, [copyNames, manifest]);
   const [busyPort] = useState(() => new URLSearchParams(location.search).get('busy-port'));
 
   useEffect(() => {
@@ -108,7 +116,7 @@ export function RepositorySyncNotice() {
       {[...messages].map((message) => <p key={message} className="flex items-start gap-2"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-danger" />{message}</p>)}
       {conflicted.map(({ id, path, github }) => <Conflict key={id + path} id={id} path={path} github={github} onFail={() => setFailed(true)} onDone={update} />)}
       {undoable.map(({ id, path }) => <KeptVersion key={id + path} message={uiText('A outra versão de {0} está guardada.', [`.arch/${path}`])} undo={() => call(`/api/repositories/${encodeURIComponent(id)}/conflicts/undo`, { path }).then((c) => update(c as Connection))} onClose={() => setClosed((all) => [...all, id + path])} />)}
-      {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O arquivo mudou ou foi apagado no disco enquanto era editado. A versão que não ficou está guardada em .arch/{0}.', [c.copy])} undo={listed(c.path) ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
+      {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O arquivo mudou ou foi apagado no disco enquanto era editado. A versão que não ficou está guardada em .arch/{0}.', [c.copy])} undo={listed(c.path) && onDisk.includes(c.copy) ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
       {failed && <p role="alert" className="text-danger">{uiText('Não foi possível resolver o conflito. Tente de novo.')}</p>}
     </div>
   );
