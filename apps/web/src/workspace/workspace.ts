@@ -493,10 +493,15 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
   let deletions: ItemSnapshot[] = [];
   const refusedListeners = new Set<(snapshot: ItemSnapshot) => void>();
   const removalRefused = (paths: string[]) => {
-    const snapshot = deletions.findLast((item) => itemPaths(item.kind, item.slug).some((path) => paths.includes(path)));
-    if (!snapshot) return;
+    // Every deletion the host refused comes back, the newest of each item.
+    const refused = new Map(deletions.filter((item) => itemPaths(item.kind, item.slug).some((path) => paths.includes(path))).map((item) => [`${item.kind}:${item.slug}`, item]));
     // Outside the save that found it: restoring saves too.
-    setTimeout(() => void api.restore(snapshot).then(() => { for (const listener of refusedListeners) listener(snapshot); }, () => {}), 0);
+    setTimeout(() => void (async () => {
+      for (const snapshot of refused.values()) {
+        try { await api.restore(snapshot); } catch { continue; }
+        for (const listener of refusedListeners) listener(snapshot);
+      }
+    })(), 0);
   };
   const notesCopied = ({ sent, stored, copies }: { sent: string; stored: string; copies: { id: string; copy: string }[] }) => {
     // What was typed while the save was on its way goes to the copy too.

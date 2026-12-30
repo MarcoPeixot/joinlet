@@ -20,6 +20,7 @@ const STABLE_MS = 10_000;
 /** A network that dies silently never closes the socket: no answer for this long means it is gone. */
 export const ACK_TIMEOUT_MS = 5_000;
 /** Long enough for the shared list to have dropped a deleted item. */
+const MAX_REJOINS = 5;
 const GONE_RECHECK_MS = 5_000;
 /** The room state can be large and slow to load. */
 const JOIN_TIMEOUT_MS = 15_000;
@@ -468,13 +469,21 @@ export function closeCollaborationClients(): void {
   clients.clear();
 }
 
-const rejoined = new Map<string, number>();
+const rejoined = new Map<string, number[]>();
 
-/** A room that said "deleted" for an item still listed is stale (an undo): start a fresh client, at most once a minute. */
+/**
+ * A room that said "deleted" for an item still listed is stale (an undo): start a fresh client. A few times a minute,
+ * so deleting and undoing twice works and a listed item with no file does not rejoin forever.
+ */
 function rejoinIfListed(key: string, item: string, client: CollaborationClient): void {
   if (clients.get(key) !== client || !watched || !present(watched.exists, item)) return;
-  if (Date.now() - (rejoined.get(key) ?? 0) < DISCARD_WINDOW_MS) return;
-  rejoined.set(key, Date.now());
+  const now = Date.now();
+  const recent = (rejoined.get(key) ?? []).filter((at) => now - at < DISCARD_WINDOW_MS);
+  if (recent.length >= MAX_REJOINS) {
+    setTimeout(() => rejoinIfListed(key, item, client), DISCARD_WINDOW_MS - (now - recent[0]!));
+    return;
+  }
+  rejoined.set(key, [...recent, now]);
   clients.delete(key);
   client.destroy();
   bumpCollaborationEpoch();

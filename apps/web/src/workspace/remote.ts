@@ -49,7 +49,12 @@ export async function remoteSession(): Promise<RemoteConnection> {
 }
 
 /** A manifest the host holds that this guest's list has not absorbed yet; `base` is the text this guest last read or wrote. */
-export interface ManifestUpdate { base: string | null; theirs: string }
+export interface ManifestUpdate {
+  base: string | null;
+  theirs: string;
+  /** Called once the app holds the new list. Until then the base stays put, so a failed update is offered again. */
+  accept?(): void;
+}
 
 /** The shared session's storage: besides reads and writes it keeps the one manifest every guest writes in step with the host's. */
 export interface RemoteAdapter extends StorageAdapter {
@@ -139,11 +144,25 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       }
     }
     manifestWrites++;
-    if (merged) for (const listener of [...mergedListeners]) listener({ base: merged.base, theirs: mine });
+    if (!merged) return;
+    // The app does not hold the merge yet: its own text stays the base until it does.
+    baseline.set(MANIFEST_PATH, text);
+    seenManifest = text;
+    const update = listUpdate(merged.base, mine, mine);
+    for (const listener of [...mergedListeners]) listener(update);
   };
   /** Files whose stored text is a merge this tab's data does not have: what the tab has, and what is stored. */
   const diverged = new Map<string, { app: string; server: string }>();
   const warned = new Set<string>();
+  /** An update of the list for the app; `next` becomes the base only if nothing moved it while the app applied. */
+  const listUpdate = (base: string | null, theirs: string, next: string): ManifestUpdate => {
+    const at = baseline.get(MANIFEST_PATH) ?? null;
+    return { base, theirs, accept: () => {
+      if ((baseline.get(MANIFEST_PATH) ?? null) !== at) return;
+      seenManifest = theirs;
+      baseline.set(MANIFEST_PATH, next);
+    } };
+  };
   /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
   const remember = (path: string, text: string | null) => {
     baseline.set(path, text);
@@ -266,10 +285,18 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
           else diverged.delete(change.path);
           if(change.text===null)knownFiles=knownFiles.filter(path=>path!==change.path);
           else if(!knownFiles.includes(change.path))knownFiles.push(change.path);
-          if(change.path===MANIFEST_PATH){manifest!.text=change.text;seenManifest=change.text;}
+          if(change.path===MANIFEST_PATH){
+            // After a merge the app does not hold it yet: its own text stays the base until it does.
+            if(mergedBase!==undefined)baseline.set(change.path,mine);
+            seenManifest=mergedBase===undefined?change.text:mine;
+            manifest!.text=change.text;
+          }
         }
       } finally {if(manifest)manifestWrites++;}
-      if(mergedBase!==undefined && manifest?.text)for(const listener of [...mergedListeners])listener({base:mergedBase,theirs:manifest.text});
+      if(mergedBase!==undefined && manifest?.text) {
+        const update=listUpdate(mergedBase,manifest.text,manifest.text);
+        for(const listener of [...mergedListeners])listener(update);
+      }
       if(conflicted.length) {
         const message=uiText("Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.",[conflicted.join(', ')]);
         if(conflicted.some(path=>!warned.has(path)))showToast(message);
@@ -321,11 +348,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       const mark = manifestWrites;
       const theirs = (await request(`${endpoint}&path=${encodeURIComponent(MANIFEST_PATH)}`)).text as string | null;
       if (theirs === null || mark !== manifestWrites || theirs === seenManifest) return null;
-      seenManifest = theirs;
       const base = baseline.get(MANIFEST_PATH) ?? null;
-      if (theirs === base) return null;
-      if (base !== null) baseline.set(MANIFEST_PATH, forgetRemoved(base, theirs));
-      return { base, theirs };
+      if (theirs === base) { seenManifest = theirs; return null; }
+      return listUpdate(base, theirs, base === null ? theirs : forgetRemoved(base, theirs));
     },
     onManifestMerged(listener) {
       mergedListeners.add(listener);
