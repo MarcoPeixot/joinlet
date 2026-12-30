@@ -38,7 +38,7 @@ import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, isReaderOnly, isViewOnly } from '../workspace/boot';
 import { takeTyping } from '../app/createFocus';
 import type { CollaborationClient, CollaborationStatus } from '../workspace/collaboration';
-import { MAX_FILE_BYTES, closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
+import { MAX_FILE_BYTES, closeCollaborationClient, collaborationClient, NO_ROOM } from '../workspace/collaboration';
 import { showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 import { useMarkdownReady } from './markdown';
 import { useStore } from 'zustand';
@@ -195,7 +195,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     let preview: EditorView | null = null;
     const place = `doc:${session?.repo ?? source?.label}:${slug}`;
     let previewTimer: ReturnType<typeof setTimeout> | undefined;
-    setStatus(shared?.status ?? null);
+    setStatus(shared?.shownStatus ?? null);
     let unregister = () => {};
     const data = workspace.store.getState().data;
     const ytext = shared?.doc.getText('content');
@@ -328,7 +328,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     shown?.observe(host.current!);
     const stopCursors = shared ? shared.subscribe(refreshCursors) : () => {};
     const stopReady = shared ? shared.subscribe(() => {
-      setStatus(shared.status);
+      setStatus(shared.shownStatus);
       start();
       // Stays editable while the connection is down (the client keeps the edits); locking it would drop the focus
       // and swallow what is being typed.
@@ -472,13 +472,13 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
         {/* Stays mounted while the visual form is open: its history, selection and collaboration room live in it. */}
         <div className="sk-doc-editor" hidden={mode === 'visual'}>
           <div ref={host} role="group" aria-label={uiText("Editor do documento")} className="sk-doc-editor-host" />
-          {isShared && !ready && !saved && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : uiText("Sincronizando documento…")}</div>}
+          {isShared && !ready && !saved && <div className="absolute inset-0 flex items-center justify-center bg-panel/90 text-muted">{status === 'busy' ? NO_ROOM : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : uiText("Sincronizando documento…")}</div>}
           {starter && !saved && <>{blank && <div className="sk-doc-blank-title">{title}</div>}{!readOnly && starters}</>}
         </div>
 
       </div>
       {isShared && collaborationSession()?.mode === 'cloud' && text.length > MAX_FILE_BYTES * 0.9 && <p className="px-4 py-1 text-caption text-danger">{uiText("Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.")}</p>}
-      <div className="sk-doc-footer"><span role={offline || saved ? 'status' : undefined} className={offline || saved ? 'text-danger' : undefined}>{saved ? uiText("Somente leitura") : !offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : unwritten ? uiText("Ainda não gravado no arquivo.") : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
+      <div className="sk-doc-footer"><span role={offline || saved ? 'status' : undefined} className={offline || saved ? 'text-danger' : undefined}>{saved ? uiText("Somente leitura") : !offline ? (readOnly ? uiText("Somente leitura") : uiText("Edição ao vivo")) : status === 'busy' ? NO_ROOM : unwritten ? uiText("Ainda não gravado no arquivo.") : status === 'error' ? uiText("Falha na colaboração. Verifique a conexão.") : readOnly ? uiText("Sem conexão.") : uiText("Sem conexão: o texto fica neste navegador até ser enviado.")}</span><span>{wordCount.toLocaleString(getLocale())} {wordCount === 1 ? uiText("palavra") : uiText("palavras")}{wordCount > 0 && uiText(" · {0} min de leitura", [readingMinutes])}</span></div>
     </div>
   );
 }
