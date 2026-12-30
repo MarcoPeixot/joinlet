@@ -1,0 +1,106 @@
+import { emptyModel } from '@strukt/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { applyCollaborativeDiagramDelta, readCollaborativeDiagram } from './collaboration';
+import { CollaborationBusy } from './collaborationBudget';
+import { COLLAB_ACK, COLLAB_CLOSE_BUSY, COLLAB_UPDATE, collaborationPacket, createCollaborationRooms } from './collaborationRoom';
+import type { CollaborationPeer } from './collaborationRoom';
+import { collaborationRoomName, createCollaborationStore } from './collaborationStore';
+import type { PersistedCollaborationRoom } from './collaborationStore';
+import { serializeDiagram } from './diagram';
+import { createMemoryAdapter } from './storage';
+
+afterEach(() => vi.useRealTimers());
+
+/** A diagram whose files weigh a bit more than `kb` thousand bytes. */
+const diagram = (kb: number) => {
+  const model = emptyModel();
+  model.elements = { API: { kind: 'node', id: 'API', description: 'x'.repeat(kb * 1000) } };
+  model.order = ['API'];
+  return serializeDiagram({ model, layout: { nodes: { API: { x: 0, y: 0 } }, edges: {} } });
+};
+
+const host = (sizes: Record<string, number>) => {
+  const records = new Map<string, PersistedCollaborationRoom>();
+  const adapters = new Map<string, ReturnType<typeof createMemoryAdapter>>();
+  for (const [name, kb] of Object.entries(sizes)) {
+    const { json, layout } = diagram(kb);
+    adapters.set(name.split('/')[0]!, adapters.get(name.split('/')[0]!) ?? createMemoryAdapter({}));
+    void adapters.get(name.split('/')[0]!)!.write(`diagrams/${name.split('/')[1]}.strukt.json`, json);
+    void adapters.get(name.split('/')[0]!)!.write(`diagrams/${name.split('/')[1]}.layout.json`, layout);
+  }
+  const store = createCollaborationStore({
+    adapter: async (scope) => adapters.get(scope)!,
+    persistence: {
+      load: async (name) => records.get(name) ?? null,
+      append: async (name, update) => { records.get(name)!.updates.push(update); },
+      replace: async (name, state, baseline) => { records.set(name, { updates: [state], baseline }); },
+      baseline: async (name, baseline) => { records.get(name)!.baseline = baseline; },
+    },
+    // Workspaces "a1", "a2" belong to the account "a".
+    limits: { owner: (scope) => scope[0]!, total: 500_000, perOwner: 250_000 },
+  });
+  const rooms = createCollaborationRooms(store);
+  const join = async (path: string) => {
+    const [scope, slug] = path.split('/');
+    const name = collaborationRoomName(scope!, `diagram:${slug}`);
+    const got: number[] = [], closed: number[] = [];
+    const peer: CollaborationPeer = { id: path + Math.random(), send: (packet) => { got.push(packet[0]!); }, close: (code) => { closed.push(code); } };
+    await rooms.join(name, peer);
+    return { name, peer, got, closed };
+  };
+  const describeNode = (name: string, text: string) => async (guest: Awaited<ReturnType<typeof join>>) => {
+    const doc = await store.load(name).catch(() => null);
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc!));
+    const before = readCollaborativeDiagram(copy)!, vector = Y.encodeStateVector(copy);
+    const after = structuredClone(before);
+    after.model.elements.API!.description = text;
+    applyCollaborativeDiagramDelta(copy, before, after);
+    await rooms.receive(name, guest.peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(copy, vector)));
+  };
+  return { rooms, join, describeNode };
+};
+
+describe('what the open rooms may weigh', () => {
+  it('refuses one more room of the same account, keeps the open ones editing and lets it in once there is room', async () => {
+    const h = host({ 'a1/um': 100, 'a2/dois': 100, 'a1/tres': 100, 'b1/outro': 100 });
+    const um = await h.join('a1/um'), dois = await h.join('a2/dois');
+    await expect(h.join('a1/tres')).rejects.toBeInstanceOf(CollaborationBusy);
+    // Another account is not the one to pay.
+    await h.join('b1/outro');
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('note', 'small edit');
+    await h.rooms.receive(um.name, um.peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc)));
+    expect(um.got).toContain(COLLAB_ACK);
+    expect(um.closed).toEqual([]);
+    // Nobody left in it: it gives up its place at once, without the minute it would otherwise stay.
+    await h.rooms.leave(dois.name, dois.peer);
+    await expect(h.join('a1/tres')).resolves.toBeDefined();
+    await h.rooms.shutdown();
+  });
+
+  it('limits all accounts together', async () => {
+    const h = host({ 'a1/x': 200, 'b1/y': 200, 'c1/z': 200 });
+    await h.join('a1/x');
+    await h.join('b1/y');
+    await expect(h.join('c1/z')).rejects.toThrow('O servidor está sem espaço');
+    await h.rooms.shutdown();
+  });
+
+  it('always opens a lone diagram, however large', async () => {
+    const h = host({ 'a1/grande': 900 });
+    await expect(h.join('a1/grande')).resolves.toBeDefined();
+    await h.rooms.shutdown();
+  });
+
+  it('does not let small rooms grow past the account limit, and says so without refusing the edit for good', async () => {
+    const h = host({ 'a1/um': 100, 'a1/dois': 100 });
+    const um = await h.join('a1/um');
+    await h.join('a1/dois');
+    await h.describeNode(um.name, 'y'.repeat(400_000))(um);
+    expect(um.closed).toEqual([COLLAB_CLOSE_BUSY]);
+    expect(um.got).not.toContain(COLLAB_ACK);
+    await h.rooms.shutdown();
+  });
+});
