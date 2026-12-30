@@ -72,7 +72,8 @@ export async function save(ws: McpWorkspace, before: WorkspaceData): Promise<str
   const hadContext = (await ws.adapter.read('context/ARCHITECTURE.md')) !== null;
   await writeBatch(ws.adapter, paths.map(path => ({path, text:current[path] ?? null, expected:ws.disk[path] ?? null})));
   const touched = [...paths];
-  if (hadContext) touched.push(...(await writeContext(ws, before, false)));
+  // The change above is stored: a context that cannot be generated must not turn it into an error the agent retries.
+  if (hadContext) touched.push(...(await writeContext(ws, before, false).catch(() => [])));
   await flush(ws);
   ws.disk = await diskFiles(ws.adapter, ws.data);
   await ws.onSaved?.(touched);

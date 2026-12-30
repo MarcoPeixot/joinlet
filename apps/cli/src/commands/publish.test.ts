@@ -1,40 +1,38 @@
+import { rm } from 'node:fs/promises';
+import { publishRepo } from '@strukt/git/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { argsOf, cleanupDirs, fakeIo, fakeRunner, tempDir } from '../testing';
 import { runPrComment } from './pr-comment';
 import { runPublish } from './publish';
 
-afterEach(cleanupDirs);
+const dirs: string[] = [];
+afterEach(async () => {
+  await cleanupDirs();
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
 
 const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 
-/** A runner that walks through publish/pr-comment without git or gh. */
-function githubRunner() {
-  return fakeRunner({
-    files: { main: { 'strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}' } },
-    responses: [
-      { when: (cmd: string, args: readonly string[]) => cmd === 'git' && args[0] === 'rev-parse' && args.includes('--is-inside-work-tree'), result: ok('true\n') },
-      { when: (cmd: string, args: readonly string[]) => cmd === 'git' && args[0] === 'rev-parse', result: { code: 128, stdout: '', stderr: 'not found' } },
-      { when: (cmd: string, args: readonly string[]) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/strukt.json\n') },
-      { when: (cmd: string, args: readonly string[]) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
-      { when: (cmd: string, args: readonly string[]) => cmd === 'gh' && args[0] === 'repo', result: ok('main\n') },
-      { when: (cmd: string, args: readonly string[]) => cmd === 'gh' && args[0] === 'pr', result: ok('https://github.com/x/y/pull/1\n') },
-      { when: () => true, result: ok() },
-    ],
-  });
+/** A real project with a real remote (only `gh` is simulated), with something to publish. */
+function project() {
+  const repo = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}' });
+  repo.write('.arch/docs/nota.md', '# Nota\n');
+  dirs.push(repo.home);
+  return repo;
 }
 
-describe('runPublish', () => {
+describe('runPublish', { timeout: 30_000 }, () => {
   it('publishes and prints the PR URL', async () => {
-    const dir = await tempDir();
+    const repo = project();
     const out = fakeIo();
-    expect(await runPublish(argsOf('publish', '--dir', dir, '--title', 'Fila', '--body-file', '/dev/null'), out, githubRunner())).toBe(0);
+    expect(await runPublish(argsOf('publish', '--dir', repo.dir, '--title', 'Fila', '--body-file', '/dev/null'), out, repo.runner)).toBe(0);
     expect(out.outText).toContain('PR aberto: https://github.com/x/y/pull/1');
   });
 
   it('reports a missing body file as a usage error', async () => {
     const dir = await tempDir();
     const out = fakeIo();
-    expect(await runPublish(argsOf('publish', '--dir', dir, '--title', 'Fila', '--body-file', '/nao/existe.md'), out, githubRunner())).toBe(2);
+    expect(await runPublish(argsOf('publish', '--dir', dir, '--title', 'Fila', '--body-file', '/nao/existe.md'), out, fakeRunner())).toBe(2);
     expect(out.errText).toContain('Não foi possível ler /nao/existe.md');
   });
 });

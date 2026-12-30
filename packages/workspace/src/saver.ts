@@ -13,8 +13,8 @@ export interface Saver {
   flush(): Promise<void>;
   /** Contents known to be on disk: writing the same text again is skipped. */
   seed(files: Readonly<Record<string, string>>): void;
-  /** Forgets what is known to be on disk: every file scheduled afterwards is written, even unchanged text. */
-  forget(): void;
+  /** Forgets what is known to be on disk (all of it, or one path changed behind the saver's back): it is written again. */
+  forget(path?: string): void;
   /** After "não salvo": try again from the first attempt. */
   retry(): Promise<void>;
   /**
@@ -150,7 +150,8 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     }
     if (disposed) return;
     if (failed) {
-      failures++;
+      // A conflict waits for the person, but what they do next must still be saved.
+      failures = conflict ? 0 : failures + 1;
       if (!conflict && failures <= retries) {
         setStatus('pending');
         arm(retryDelay * failures);
@@ -184,8 +185,9 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     seed(files) {
       for (const [path, text] of Object.entries(files)) known.set(path, text);
     },
-    forget() {
-      known.clear();
+    forget(path) {
+      if (path === undefined) known.clear();
+      else known.delete(path);
     },
     retry() {
       failures = 0;
