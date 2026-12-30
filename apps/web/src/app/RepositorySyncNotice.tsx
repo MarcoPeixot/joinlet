@@ -44,7 +44,7 @@ type Resolved = { id: string; path: string; text: string | null };
 const INTERVAL = 5000;
 
 async function call(path: string, body?: unknown) {
-  const response = await fetch(path, body === undefined ? { headers: requestAuthHeaders() } : { method: 'POST', headers: { 'content-type': 'application/json', ...requestAuthHeaders() }, body: JSON.stringify(body) });
+  const response = await fetch(path, body === undefined ? { headers: requestAuthHeaders(), signal: AbortSignal.timeout(20_000) } : { method: 'POST', headers: { 'content-type': 'application/json', ...requestAuthHeaders() }, body: JSON.stringify(body) });
   if (!response.ok) throw Object.assign(Error(), { status: response.status, body: await response.json().catch(() => null) as unknown });
   return response.json();
 }
@@ -62,6 +62,7 @@ export function RepositorySyncNotice() {
   const [resolved, setResolved] = useState<Resolved[]>([]);
   const source = useWorkspace((s) => s.source);
   const manifest = useWorkspace((s) => s.data?.manifest);
+  const save = useWorkspace((s) => s.save);
   // A deleted item has no version to go back to.
   const listed = (path: string) => {
     const item = /^(diagrams|docs|sketches)\/(.+?)\.(?:strukt\.json|layout\.json|md|excalidraw)$/.exec(path);
@@ -75,7 +76,8 @@ export function RepositorySyncNotice() {
     let active = true;
     void Promise.all(copies.map(async (c) => (await c.listed().catch(() => false) ? c.copy : ''))).then((found) => { if (active) setOnDisk(found); });
     return () => { active = false; };
-  }, [copyNames, manifest]);
+    // `save`: an undone deletion is in the manifest on screen before it is on disk.
+  }, [copyNames, manifest, save]);
   const [busyPort] = useState(() => new URLSearchParams(location.search).get('busy-port'));
 
   useEffect(() => {

@@ -105,7 +105,7 @@ export function createShareClient(fetchFn: Fetch = (input, init) => globalThis.f
   }
   const post = (path: string, body?: unknown) => call(path, { method: 'POST', headers: { 'content-type': 'application/json', ...requestAuthHeaders() }, body: JSON.stringify(body ?? {}) });
   return {
-    status: () => call('/api/share', { method: 'GET' }),
+    status: () => call('/api/share', { method: 'GET', signal: AbortSignal.timeout(20_000) }),
     prepare: (input) => post('/api/share/prepare', input),
     start: (dir) => post('/api/share/start', { dir }),
     stop: () => post('/api/share/stop'),

@@ -3226,6 +3226,7 @@
   "As mudanças ainda não chegaram ao servidor. Elas ficam guardadas neste navegador e são enviadas quando a conexão voltar.": "These changes have not reached the server yet. They are kept in this browser and sent when the connection returns.",
   "Este item foi recriado no servidor e o que estava por enviar não se encaixa mais nele.": "This item was recreated on the server and what was waiting to be sent no longer fits it.",
   "O servidor não aceitou o que foi escrito em \"{0}\". O texto está abaixo, para copiar.": "The server did not accept what was written in \"{0}\". The text is below for you to copy.",
+  "O que foi escrito em \"{0}\" chocou com o que já estava gravado e não foi salvo. O texto está abaixo, para copiar.": "What was written in \"{0}\" clashed with what was already stored and was not saved. The text is below for you to copy.",
   "Texto não aceito": "Text not accepted",
   "Copiar o texto": "Copy the text",
   "PR aberto, mas com conflito: {0}": "PR opened, but with a conflict: {0}",

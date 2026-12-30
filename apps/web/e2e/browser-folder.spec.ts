@@ -1,4 +1,5 @@
 // A real folder on a real disk, with Chrome's own write permission: with and without an account.
+import { itemAction } from './sidebarMenu';
 import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -420,4 +421,21 @@ test('a document deleted on disk while being typed is kept where the notice says
   await expect(sidebar(b.page)).toBeVisible();
   await b.page.waitForTimeout(3000);
   await expect(notice).toHaveCount(0);
+});
+
+test('deleting and undoing a document keeps the way back to its other version', async () => {
+  test.setTimeout(90_000);
+  const b = await withDocs('undo-kept', 2);
+  changeOnDisk(b.dir, 'docs/doc-0.md', 'fim', 'fim do disco');
+  await b.page.keyboard.press('ControlOrMeta+ArrowUp');
+  await b.page.keyboard.press('ControlOrMeta+End');
+  await b.page.keyboard.press('ArrowUp');
+  await b.page.keyboard.type(' da tela');
+  const back = b.page.getByRole('button', { name: 'Voltar para a outra versão' });
+  await expect(back).toBeVisible({ timeout: 20_000 });
+  await itemAction(b.page, 'Documento 0', 'Excluir');
+  await expect(back).toHaveCount(0);
+  await expect.poll(() => disk(b.dir, 'strukt.json')).not.toContain('doc-0');
+  await b.page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await expect(back).toBeVisible({ timeout: 10_000 });
 });

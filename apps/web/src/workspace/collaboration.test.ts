@@ -67,6 +67,14 @@ describe('CollaborationClient', () => {
     client.retire();
   });
 
+  it('gives up on a connection that never opens and tries again', async () => {
+    make();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.all).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(FakeSocket.all.length).toBeGreaterThan(1);
+  });
+
   it('caps the backoff at 30 s', async () => {
     const { client } = make();
     let socket = await connectedSocket();
@@ -123,9 +131,9 @@ describe('CollaborationClient', () => {
     const { client } = make();
     let socket = await connectedSocket();
     uiStore.setState({ toast: null });
-    for (let i = 0; i < 2; i++) { socket.serverClose(1006); await vi.advanceTimersByTimeAsync(30_000); socket = FakeSocket.all.at(-1)!; socket.open(); }
+    for (let i = 0; i < 2; i++) { socket.serverClose(1006); await vi.advanceTimersByTimeAsync(10_000); socket = FakeSocket.all.at(-1)!; socket.open(); }
     expect(uiStore.getState().toast).toBeNull(); // a network failure is not a refusal
-    for (let i = 0; i < 2; i++) { socket.serverClose(COLLAB_CLOSE_NOT_FOUND); await vi.advanceTimersByTimeAsync(30_000); socket = FakeSocket.all.at(-1)!; socket.open(); }
+    for (let i = 0; i < 2; i++) { socket.serverClose(COLLAB_CLOSE_NOT_FOUND); await vi.advanceTimersByTimeAsync(10_000); socket = FakeSocket.all.at(-1)!; socket.open(); }
     expect(uiStore.getState().toast).toBeNull();
     socket.serverClose(COLLAB_CLOSE_NOT_FOUND);
     expect(uiStore.getState().toast).toContain('Salve o novo item');
