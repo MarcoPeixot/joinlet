@@ -1,6 +1,6 @@
 import { serve, file } from 'bun';
 import { existsSync, watch } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { say, NO_CODE } from './terminal';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -11,7 +11,7 @@ import { localRepositoryAi } from './localRepositoryAi';
 import { createFsAdapter } from '@strukt/workspace/fs';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
-import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
+import { REPOSITORY_STATE, RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
 import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, readConnectorStatus, loadSentMemory, saveSentMemory, type ConnectorCredentials, type ConnectorStatus, type SentMemory } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
 import { command } from '@strukt/workspace/repository-reader';
@@ -75,14 +75,28 @@ const gitPosition=async(dir:string):Promise<{head:string|null;moves:number}>=>{
   if(head.code)return {head:null,moves:0};
   return {head:head.stdout.trim(),moves:Number((await command('git',['rev-list','--walk-reflogs','--count','HEAD'],dir)).stdout)||0};
 };
+/** Which `.arch` folder this is: one created again (wiped, generated anew, cloned over) is another, and says nothing about what was deleted. */
+const archIdentity=async(root:string)=>{try{const info=await stat(join(root,'.arch'));return `${info.ino}:${info.birthtimeMs}`;}catch{return '';}};
+/** Items Joinlet writes by itself: a `.arch` made again has them again, so they prove nothing survived. */
+const generatedItems=async(dir:string):Promise<Set<string>>=>{
+  try{
+    const state=JSON.parse(await readFile(join(dir,'.arch',REPOSITORY_STATE),'utf8'));
+    const docs=[state.document,...Object.values<{slug:string}>(state.knowledge?.documents??{})];
+    return new Set([`diagrams/${state.diagram}.strukt.json`,...docs.map(doc=>`docs/${doc?.slug}.md`)]);
+  }catch{return new Set();}
+};
 /**
  * The files sent before that the person deleted while the connector was off. With HEAD untouched (or without Git)
  * whatever is missing was deleted; on the same or a newer commit after moving, what the new commits or the working tree deleted. An older
- * commit or another branch deletes nothing: those files were never there.
+ * commit or another branch deletes nothing: those files were never there. Every item of the person gone at once deletes nothing either:
+ * that reads as a lost folder, whatever the cause.
  */
 async function deletedWhileOff(dir:string,memory:SentMemory,{head,moves}:{head:string|null;moves:number}):Promise<string[]> {
   const gone=memory.paths.filter(path=>!existsSync(join(dir,'.arch',path)));
-  if(!gone.length||(head===memory.head&&moves===memory.moves))return gone;
+  const generated=await generatedItems(dir);
+  const item=(path:string)=>/^(diagrams\/[^/]+\.strukt\.json$|docs\/|sketches\/)/.test(path)&&!generated.has(path);
+  if(!gone.length||(gone.some(item)&&gone.filter(item).length===memory.paths.filter(item).length))return [];
+  if(head===memory.head&&moves===memory.moves)return gone;
   const git=(...args:string[])=>command('git',['-c','core.quotepath=false',...args],dir);
   if(!head||!memory.head||(await git('merge-base','--is-ancestor',memory.head,head)).code)return [];
   const list=['--no-renames','--diff-filter=D','--name-only','--relative'];
@@ -138,14 +152,18 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
   let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
   /** Loaded when a folder is selected and used by its first complete upload. */
-  let remembered:SentMemory|null=null, sentAt='';
-  const remember=async(root:string,at:{head:string|null;moves:number})=>{sentAt=`${at.head}:${at.moves}`;await saveSentMemory(origin.origin,credentials.id,{root,...at,paths:[...uploaded.keys()]}).catch(()=>{});};
+  let remembered:SentMemory|null=null;
+  /** Git appends to this file on every move of HEAD: looking at it costs no process while nothing happens. */
+  let headLog:string|null=null, seenHeadLog='';
+  const remember=async(root:string,at:{head:string|null;moves:number})=>{await saveSentMemory(origin.origin,credentials.id,{root,arch:await archIdentity(root),...at,paths:[...uploaded.keys()]}).catch(()=>{});};
   /** A commit that touches no diagram uploads nothing, but the memory has to follow it. */
   const followCommit=()=>{uploading=uploading.catch(()=>{}).then(async()=>{
-    if(!current||remembered||!uploaded.size)return;
-    const at=await gitPosition(current);
+    if(!current||remembered||!uploaded.size||!headLog)return;
+    const info=await stat(headLog).catch(()=>null),stamp=info?`${info.mtimeMs}:${info.size}`:'';
+    if(stamp===seenHeadLog)return;
+    seenHeadLog=stamp;
     // Missing files are for the upload to report first: the new commit alone must not hide them.
-    if(`${at.head}:${at.moves}`!==sentAt&&[...uploaded.keys()].every(path=>existsSync(join(current!,'.arch',path))))await remember(current,at);
+    if([...uploaded.keys()].every(path=>existsSync(join(current!,'.arch',path))))await remember(current,await gitPosition(current));
   });return uploading;};
   /** `recheck`: files whose real state the Joinlet must learn now, missing ones included, to redo a write that failed. */
   const upload=(ack?:string,recheck:string[]=[])=>{
@@ -174,7 +192,11 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
     if(current)for(const job of service.list())service.disconnect(job.id);
     archStop?.();uploaded.clear();current=resolve(dir);credentials.root=current;await saveCredentials();
     const memory=await loadSentMemory(origin.origin,credentials.id);
-    remembered=memory?.root===current?memory:null;
+    // Read before connecting, which creates a `.arch` when there is none.
+    const arch=await archIdentity(current);
+    remembered=arch&&memory?.root===current&&memory.arch===arch?memory:null;
+    const log=await command('git',['rev-parse','--git-path','logs/HEAD'],current);
+    headLog=log.code?null:resolve(current,log.stdout.trim());seenHeadLog='';
     const job=await service.connect(current,repositoryLocale(credentials.locale ?? Intl.DateTimeFormat().resolvedOptions().locale));
     service.subscribe(job.id,status=>{lastStatus=status;scheduleUpload();});
     let timer:ReturnType<typeof setTimeout>;
