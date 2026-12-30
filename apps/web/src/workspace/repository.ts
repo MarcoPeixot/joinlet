@@ -10,6 +10,9 @@ type Change = { path: string; text: string | null; expected: string | null };
 export function createRepositoryAdapter(root: string): StorageAdapter {
   const endpoint = `/api/workspace?dir=${encodeURIComponent(root)}`;
   const baseline = new Map<string, string | null>();
+  /** What this app last sent, which a merge makes differ from what it holds. */
+  const wrote = new Map<string, string | null>();
+  const sending = (changes: { path: string; text?: unknown }[]) => { for (const { path, text } of changes) wrote.set(path, typeof text === 'string' ? text : null); };
   async function response(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
     const result = await fetch(url, init);
     const data = await result.json() as Record<string, unknown>;
@@ -19,11 +22,11 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     }
     return data;
   }
-  const update = (body: Record<string, unknown>) => response('/api/workspace', {
+  const update = (body: { path: string } & Record<string, unknown>) => { sending([body]); return response('/api/workspace', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, ...body }),
-  });
+  }); };
   const read = async (path: string) => (await response(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
-  const post = (changes: Change[]) => response('/api/workspace/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, changes }) });
+  const post = (changes: Change[]) => { sending(changes); return response('/api/workspace/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, changes }) }); };
   const put = async (path: string, text: string) => void await update({ path, text });
   const { keepCopy, settle, tell, retell } = keptVersions({
     stored: read,
@@ -100,6 +103,7 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     async read(path) {
       const text = await read(path);
       baseline.set(path, text);
+      wrote.delete(path);
       return text;
     },
     async write(path, text) {
@@ -149,6 +153,10 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     async list() { return (await response(endpoint)).files as string[]; },
     async trashFiles() { return (await response(`${endpoint}&trash=1`)).files as string[]; },
     async stamps() { return (await response(endpoint)).stamps as Record<string, number>; },
+    async outside(paths) {
+      const texts = await Promise.all(paths.map(read));
+      return paths.filter((path, i) => texts[i] !== baseline.get(path) && texts[i] !== wrote.get(path));
+    },
   };
   retellKept.set(adapter, retell);
   return identifyNavigation(adapter, `repository:${root}`);

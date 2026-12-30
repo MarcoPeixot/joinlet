@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { diagramJson, portugueseContext } from './support/collabHost';
 import { startShareStack } from './support/shareStack';
 import type { ShareStack, StackInvite, StackStatus } from './support/shareStack';
+import { realFolder } from './support/realFolder';
 
 // The owner keeps the shared folder open from disk while a guest edits through the host. Needs the web build.
 let stack: ShareStack;
@@ -17,33 +18,6 @@ test.beforeEach(async () => {
   expect((await stack.api('/api/share/start', { dir: stack.root })).status).toBe(200);
 });
 test.afterEach(async () => { await stack?.dispose(); });
-
-/** A directory picker over the real folder on disk (methods on the prototype, so the handle can be stored). */
-async function realFolder(page: Page) {
-  await page.exposeFunction('__fs', async (op: string, path: string, data?: string) => {
-    const full = join(stack.root, path);
-    try {
-      if (op === 'read') return { text: await readFile(full, 'utf8'), lastModified: Math.round((await stat(full)).mtimeMs) };
-      if (op === 'write') return await writeFile(full, data!);
-      if (op === 'kind') return void await stat(full);
-      if (op === 'mkdir') return void await mkdir(full, { recursive: true });
-      if (op === 'rm') return await rm(full);
-      return (await readdir(full, { withFileTypes: true })).map((entry) => [entry.name, entry.isDirectory()]);
-    } catch (error) { if ((error as { code?: string }).code === 'ENOENT') return 'ENOENT'; throw error; }
-  });
-  await page.addInitScript(() => {
-    const call = async (...args: unknown[]) => { const result = await (window as never as { __fs(...a: unknown[]): Promise<unknown> }).__fs(...args); if (result === 'ENOENT') throw new DOMException('x', 'NotFoundError'); return result as never; };
-    class FileHandle { kind = 'file'; constructor(public path: string, public name: string) {}
-      async getFile() { const file: { text: string; lastModified: number } = await call('read', this.path); return { text: async () => file.text, lastModified: file.lastModified, size: file.text.length }; }
-      async createWritable() { let text = ''; const path = this.path; return { write: async (data: string) => { text = data; }, close: async () => { await call('write', path, text); } }; } }
-    class Dir { kind = 'directory'; constructor(public path: string, public name: string) {}
-      async getDirectoryHandle(name: string, options?: { create?: boolean }) { const path = `${this.path}${name}`; await call(options?.create ? 'mkdir' : 'kind', path); return new Dir(`${path}/`, name); }
-      async getFileHandle(name: string, options?: { create?: boolean }) { const path = `${this.path}${name}`; if (!options?.create) await call('kind', path); return new FileHandle(path, name); }
-      async removeEntry(name: string) { await call('rm', `${this.path}${name}`); }
-      async *values() { for (const [name, isDir] of await call('list', this.path || '.') as [string, boolean][]) yield isDir ? new Dir(`${this.path}${name}/`, name) : new FileHandle(`${this.path}${name}`, name); } }
-    Object.assign(window, { showDirectoryPicker: async () => new Dir('', 'repo') });
-  });
-}
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Workspace' });
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
@@ -69,7 +43,7 @@ async function openMap(page: Page) {
 async function people(browser: Browser) {
   const ownerContext = await portugueseContext(browser);
   const owner = await ownerContext.newPage();
-  await realFolder(owner);
+  await realFolder(owner, stack.root);
   await owner.goto(`http://localhost:${new URL(test.info().project.use.baseURL!).port}/app/?lang=pt-BR`);
   await nav(owner).getByRole('button', { name: 'Menu do workspace' }).click();
   await owner.getByRole('menuitem', { name: /Abrir pasta/ }).click();
@@ -126,7 +100,8 @@ test('what an agent writes in between stays too', async ({ browser }) => {
   const two = await position(pages.owner, 'Banco');
   await kept(pages, 'API', moved);
   await kept(pages, 'Banco', two);
-  // Not asserted on the owner's screen: with a save of theirs in between, the folder watcher may not show it until a reload.
+  // On the owner's screen by itself, or the banner that brings it, when it crossed their save.
+  await expect(node(pages.owner, 'Agente').or(pages.owner.getByRole('button', { name: 'Recarregar', exact: true })).first()).toBeVisible({ timeout: 10_000 });
   await expect(node(pages.guest, 'Agente')).toBeVisible();
   expect(await readFile(at('diagrams/mapa.strukt.json'), 'utf8')).toContain('Agente');
   await pages.done();
@@ -164,6 +139,6 @@ test('text the two type in a document stays', async ({ browser }) => {
   await pages.owner.waitForTimeout(1000);
   await type(pages.guest, 'ControlOrMeta+ArrowUp', 'segundo. ');
   await expect.poll(() => readFile(at('docs/notas.md'), 'utf8'), { timeout: 20_000 }).toBe('segundo. Olá primeiro.');
-  for (const page of [pages.owner, pages.guest]) await expect(editor(page)).toHaveText('segundo. Olá primeiro.');
+  for (const page of [pages.owner, pages.guest]) await expect(editor(page)).toHaveText('segundo. Olá primeiro.', { timeout: 10_000 });
   await pages.done();
 });
