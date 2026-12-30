@@ -531,6 +531,16 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       }
       return [...found.values()].sort((a, b) => (b.usedAt ?? b.authorizedAt ?? 0) - (a.usedAt ?? a.authorizedAt ?? 0));
     },
+    /** Forgets what was kept about an agent once nothing of its access still works. */
+    forgetEndedAgents() {
+      db.transaction(() => {
+        const live = new Set(grantRows('access', 'refresh').flatMap(({ grant }) => {
+          const owner = grantOwner(grant);
+          return owner === null ? [] : [agentId(owner, grant)];
+        }));
+        for (const { id } of db.query("SELECT id FROM records WHERE kind = 'agent'").all() as { id: string }[]) if (!live.has(id)) drop('agent', id);
+      }).immediate();
+    },
     /** Ends one of the account's agents; false when the account has none by that id. */
     disconnectAgent(userId: number, id: string): boolean {
       return db.transaction(() => {

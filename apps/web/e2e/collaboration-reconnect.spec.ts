@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { startCollabHost } from './support/collabHost';
+import { portugueseContext, startCollabHost } from './support/collabHost';
 
 test('an editor reconnects after a local host restart without losing Markdown', async ({ browser }) => {
   test.setTimeout(60_000);
   const host = await startCollabHost({ name: 'Reconnect', docs: { notes: { title: 'Notes', text: 'start' } } });
   try {
-    const context = await browser.newContext();
+    const context = await portugueseContext(browser);
     const page = await context.newPage();
     await page.goto(host.invite);
     await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notes' }).click();
@@ -27,7 +27,7 @@ test('an editor reconnects after a local host restart without losing Markdown', 
     await host.start();
     await expect(reconnecting).toHaveCount(0, { timeout: 15_000 });
     await expect(editor).toContainText('start saved');
-    const newcomer = await browser.newContext();
+    const newcomer = await portugueseContext(browser);
     const other = await newcomer.newPage();
     await other.goto(host.invite);
     await other.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notes' }).click();

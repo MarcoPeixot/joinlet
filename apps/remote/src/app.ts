@@ -27,6 +27,9 @@ const html = (text: string) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;
 const cookie = (header: string | undefined, name: string) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
 
 /** The workspace as a read-only agent gets it: whatever tries to save fails, whichever tool asked. */
+/** A read-only agent cannot create the workspace, so its tools have to say what is missing. */
+const NO_ARCHITECTURE = 'Este repositório ainda não tem arquitetura no Joinlet. Abra o repositório no Joinlet ou autorize o agente com permissão de ler e escrever para criá-la. / This repository has no architecture in Joinlet yet. Open the repository in Joinlet or authorize the agent to read and write to create it.';
+
 function refusingWrites<T extends StorageAdapter>(adapter: T): T {
   const refuse = async (): Promise<never> => { throw new Error('Este agente só tem acesso de leitura. / This agent has read-only access.'); };
   return { ...adapter, readOnly: true, write: refuse, remove: refuse, batch: refuse, writeBatch: refuse };
@@ -293,13 +296,13 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const account = await agentAccount(req);
     if (!account) return res.status(401).json({ error: 'sign_in_again' });
     const names = new Map(hosted.store.listWorkspaces(account.userId, false).map((w) => [w.id, w.name]));
-    const agents = auth.connectedAgents(account.userId).map((agent) => ({ ...agent, target: (agent.cloud ? names.get(agent.target) : null) ?? agent.target }));
+    const agents = [...auth.connectedAgents(account.userId), ...repositories.agentTokens(account.userId)].map((agent) => ({ ...agent, target: (agent.cloud ? names.get(agent.target) : null) ?? agent.target }));
     return res.json({ csrf: account.csrf, agents });
   });
   app.post('/api/agents/disconnect', async (req, res) => {
     const account = await agentAccount(req);
     if (!account || req.header('x-strukt-csrf') !== account.csrf || !sameOrigin(req) || !req.is('application/json')) return res.status(401).json({ error: 'sign_in_again' });
-    if (typeof req.body?.id !== 'string' || !auth.disconnectAgent(account.userId, req.body.id)) return res.status(404).json({ error: 'not_found' });
+    if (typeof req.body?.id !== 'string' || !(auth.disconnectAgent(account.userId, req.body.id) || repositories.revokeAgentToken(account.userId, req.body.id))) return res.status(404).json({ error: 'not_found' });
     return res.json({ ok: true });
   });
 
@@ -362,6 +365,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         root: `https://github.com/${grant.repo}`, archDir: `${grant.repo}/.arch`, adapter,
         data, warnings: loaded?.warnings ?? [], disk,
         agent: (req as { auth?: { clientId?: string } }).auth?.clientId, scope: `${grant.userId}:${grant.repo}`,
+        ...(!loaded && readOnly ? { missing: NO_ARCHITECTURE } : {}),
       };
       const server = createStruktServer(ws, { githubTools: false, readOnly });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

@@ -171,6 +171,16 @@ try {
   assert.equal((await disconnect(owner, old.id)).status, 200);
   assert.equal(await reaches(narrow.access_token), false);
 
+  // What is kept about an agent goes away once its access has expired, and only then.
+  const agentRows = () => (remote.auth.database.query("SELECT count(*) AS n FROM records WHERE kind='agent'").get() as { n: number }).n;
+  await connect(owner, reader);
+  remote.auth.forgetEndedAgents();
+  assert.ok((await agentsOf(owner)).find(agent => agent.name === 'Reader agent')!.authorizedAt);
+  assert.ok(agentRows() > 0);
+  remote.auth.database.query("UPDATE records SET expires=1 WHERE kind IN ('access','refresh')").run();
+  remote.auth.forgetEndedAgents();
+  assert.equal(agentRows(), 0);
+
   // Deleting the account leaves none of this behind.
   const last = await connect(owner, writer);
   await renew(writer, last.refresh_token);

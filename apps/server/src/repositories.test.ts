@@ -20,7 +20,21 @@ describe('local repository connection',()=>{
    await expect.poll(()=>service.get(job.id)?.persistedRevision??initial,{timeout:10000}).not.toBe(initial);
    expect(await readFile(join(root,'.arch','diagrams','repository.strukt.json'),'utf8')).toContain('redis');
    service.disconnect(job.id);expect(service.get(job.id)).toBeNull();
-  }finally{service.close();await rm(root,{recursive:true,force:true});}
+  }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});}
+ },20000);
+ it('does not analyze twice when a file event arrives during a run that changed nothing',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'joinlet-slow-'));
+  // A provider that answers slowly keeps the run going well past the watcher's 750 ms debounce.
+  const service=createRepositoryService(()=>({analyze:async()=>{await new Promise(done=>setTimeout(done,2500));throw Error('unavailable');}}));
+  try{
+   await mkdir(join(root,'src'));await writeFile(join(root,'src','api.ts'),'export const api=true;\n');
+   const job=await service.connect(root);let runs=1,last='git';
+   service.subscribe(job.id,next=>{if(next.phase==='git'&&last!=='git')runs++;last=next.phase;});
+   await writeFile(join(root,'src','api.ts'),'export const api=true;\n');
+   await expect.poll(()=>service.get(job.id)?.persistedRevision,{timeout:10000}).toBeTruthy();
+   await new Promise(done=>setTimeout(done,2000));
+   expect(runs).toBe(1);
+  }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});}
  },20000);
  it('accepts folders without Git and refuses an .arch symlink escaping the selected root',async()=>{
   const root=await mkdtemp(join(tmpdir(),'joinlet-no-git-')),outside=await mkdtemp(join(tmpdir(),'joinlet-outside-')),service=createRepositoryService();
@@ -28,7 +42,7 @@ describe('local repository connection',()=>{
    await writeFile(join(root,'service.py'),'from redis import Redis\nservice=Redis()\n');const job=await service.connect(root);await expect.poll(()=>service.get(job.id)?.persistedRevision,{timeout:10000}).toBeTruthy();
    service.disconnect(job.id);await rm(join(root,'.arch'),{recursive:true,force:true});await symlink(outside,join(root,'.arch'));
    await expect(service.connect(root)).rejects.toThrow('symbolic link');
-  }finally{service.close();await rm(root,{recursive:true,force:true});await rm(outside,{recursive:true,force:true});}
+  }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});await rm(outside,{recursive:true,force:true});}
  });
 });
 it('reconciles Git renames, deletions and branch switches through the same watched connection',async()=>{
@@ -43,5 +57,5 @@ it('reconciles Git renames, deletions and branch switches through the same watch
   await git(['checkout','-qb','other']);await rm(join(root,'src','client.ts'));await writeFile(join(root,'src','worker.ts'),'import pg from "pg";\nexport const worker=pg;\n');await git(['add','src']);await git(['commit','-qm','other branch']);
   await expect.poll(model,{timeout:10000}).toContain('pg');expect(await model()).not.toContain('redis');
   await git(['checkout','-q','initial']);await expect.poll(model,{timeout:10000}).toContain('redis');expect(await model()).not.toContain('pg');expect(service.get(job.id)?.phase).not.toBe('error');
- }finally{service.close();await rm(root,{recursive:true,force:true});}
+ }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});}
 },30000);
