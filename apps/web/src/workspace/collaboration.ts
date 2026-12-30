@@ -2,7 +2,7 @@ import { BETA_PLAN } from '@strukt/workspace';
 import { uiText } from '../i18n';
 import { printDiagramJson } from '@strukt/json';
 import * as Y from 'yjs';
-import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
+import { COLLAB_ACK, COLLAB_CLOSE_BUSY, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
 import type { PresenceState } from '@strukt/workspace/collaboration';
 import { showToast } from '../ui/uiStore';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
@@ -65,6 +65,7 @@ export class CollaborationClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private attempt = 0;
+  private saidBusy = false;
   private openedAt = 0;
   private refused = 0;
   /** True once the session gave up (too many discards): no reconnect, the banner offers "Recarregar". */
@@ -341,6 +342,11 @@ export class CollaborationClient {
         return;
       }
       if (event?.code === 1011 && this.error) return this.discard(this.error);
+      // No room on the server for now: what was typed stays here and the retries go on.
+      if (event?.code === COLLAB_CLOSE_BUSY && !this.saidBusy) {
+        this.saidBusy = true;
+        showToast(uiText("Sem espaço no servidor agora (há diagramas grandes ou abas demais abertos). Nada foi perdido: a conexão volta sozinha quando houver espaço."));
+      }
       if (event?.code === COLLAB_CLOSE_NOT_FOUND && ++this.refused === 3) showToast(uiText("Salve o novo item antes de iniciar a colaboração."));
       if (this.status !== 'error') this.status = 'disconnected';
       this.emit();

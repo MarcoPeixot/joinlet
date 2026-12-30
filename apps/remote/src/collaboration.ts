@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Database } from 'bun:sqlite';
-import { CollaborationRefusal, collaborationRoomName, createCollaborationRooms, createCollaborationStore } from '@strukt/workspace/collaboration';
+import { COLLAB_CLOSE_BUSY, COLLAB_ERROR, CollaborationBusy, CollaborationRefusal, ROOM_LIMITS, collaborationPacket, collaborationRoomName, createCollaborationRooms, createCollaborationStore } from '@strukt/workspace/collaboration';
 import { createSqliteCollaborationPersistence } from '@strukt/workspace/collaboration-sqlite';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
@@ -15,6 +15,10 @@ import { HostedError } from './hostedStore';
 import type { createRemoteAuth } from './auth';
 import type { HostedBackend } from './hosted';
 import { errorInfo, logEvent } from './requestLog';
+
+/** Live connections of one account at once: each may hold a whole room's state in its send buffer. */
+export const ACCOUNT_SOCKETS = 100;
+const TOO_MANY_TABS = 'Há abas e convidados demais conectados nesta conta. Feche algumas: a conexão volta sozinha. Nada foi perdido. / Too many tabs and guests are connected on this account. Close some: the connection comes back by itself. Nothing was lost.';
 
 const vanishedWorkspace = (repo: string): StorageAdapter => ({
   kind: 'folder', label: `Joinlet: ${repo}`, read: async () => null, list: async () => [],
@@ -33,6 +37,15 @@ export function createRemoteCollaboration(
   const persistence = createSqliteCollaborationPersistence(db);
   const grants = new Map<string, NonNullable<ReturnType<typeof auth.browserGrant>>>();
   let publishingProjection=false;
+  const githubAccounts = new Map<string, string>();
+  const sessions = new Map<string, number>();
+  /** Rooms and connections of a Cloud workspace count for its owner, whoever is in it. */
+  const accountOf = (scope: string): string => {
+    if (scope.startsWith('cloud:') && hosted) {
+      try { return `account:${hosted.store.owner(scope)}`; } catch { return scope; }
+    }
+    return githubAccounts.get(scope) ?? scope;
+  };
   const watchedRooms=new Map<string,{workspace:string;revision:number;peers:number;lastActive:number}>();
   let rooms: ReturnType<typeof createCollaborationRooms>;
   // The room hands over the same error the store just reported: one line for it.
@@ -68,6 +81,7 @@ export function createRemoteCollaboration(
     // Room and element ids carry titles: only how many and of which kind.
     onRepair: (_room, repairs) => logEvent('repair', { event: 'collaboration_repair', repairs: repairs.length, kinds: [...new Set(repairs.map((repair) => repair.kind))] }),
     delayMs: 2500,
+    limits: { ...ROOM_LIMITS, owner: accountOf },
   });
   rooms = createCollaborationRooms(store, (error) => saveFailed(error, 'edit'));
   const projectExternal = (workspace: string, path: string) => {
@@ -122,7 +136,7 @@ export function createRemoteCollaboration(
       const presence = auth.beta.presence(scope);
       if(cloud)hosted!.store.touch(cloud);else presence.touch(member);
       const room = collaborationRoomName(scope, `${url.searchParams.get('kind')}:${url.searchParams.get('slug')}`);
-      if (grant && !cloud) grants.set(scope, grant);
+      if (grant && !cloud) { grants.set(scope, grant); githubAccounts.set(scope, `github:${github!.userId}`); }
       sockets.handleUpgrade(request, socket, head, (websocket) => {
         accessChecks.set(websocket,valid);
         if(cloud&&hosted){const current=watchedRooms.get(room);if(current)current.peers++;else watchedRooms.set(room,{workspace:scope,revision:hosted.store.revision(scope),peers:1,lastActive:Date.now()});}
@@ -133,14 +147,20 @@ export function createRemoteCollaboration(
         heartbeat.unref();
         const opened = performance.now();
         let failure: unknown;
-        const failed = (error: unknown) => { failure = error; websocket.close(1011); };
+        const failed = (error: unknown) => { failure = error; websocket.close(error instanceof CollaborationBusy ? COLLAB_CLOSE_BUSY : 1011); };
         const peer = {
           id: randomUUID(),
           readOnly: cloud ? cloud.role !== 'edit' : false,
           send: (packet: Uint8Array) => { if (websocket.bufferedAmount > 2_000_000) websocket.close(1013); else websocket.send(packet); },
           close: (code: number) => websocket.close(code),
         };
-        void rooms.join(room, peer).then(() => {
+        const account = accountOf(scope), open = (sessions.get(account) ?? 0) + 1;
+        sessions.set(account, open);
+        websocket.once('close', () => { const left = sessions.get(account)! - 1; if (left) sessions.set(account, left); else sessions.delete(account); });
+        const joined = open > ACCOUNT_SOCKETS
+          ? (peer.send(collaborationPacket(COLLAB_ERROR, new TextEncoder().encode(TOO_MANY_TABS))), Promise.reject(new CollaborationBusy(TOO_MANY_TABS)))
+          : rooms.join(room, peer);
+        void joined.then(() => {
           websocket.on('message', (data: RawData, isBinary: boolean) => {
             if (!valid()) return websocket.close(4401);
             if (!isBinary) return websocket.close(1003);
