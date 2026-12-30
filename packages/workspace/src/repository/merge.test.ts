@@ -35,3 +35,29 @@ describe('mergeFile', () => {
     expect(mergeFile('diagrams/a.layout.json', at(0), at(1), at(2), 'folder').conflict).toBe(false);
   });
 });
+
+describe('mergeFile never loses something without saying so', () => {
+  const diagram = (nodes: unknown[], connections: unknown[] = []) => JSON.stringify({ version: 1, nodes, connections }, null, 2) + '\n';
+
+  it('asks when one side removes a node and the other connects to it', () => {
+    const base = diagram([{ id: 'a' }, { id: 'b' }]);
+    const result = mergeFile('diagrams/x.strukt.json', base, diagram([{ id: 'a' }]), diagram([{ id: 'a' }, { id: 'b' }], [{ from: 'a', to: 'b' }]), 'cloud');
+    expect(result).toMatchObject({ conflict: true, whole: true });
+  });
+
+  it('asks, keeping each version whole, when both move the same node into different groups', () => {
+    const base = diagram([{ id: 'n' }, { id: 'g', nodes: [] }, { id: 'h', nodes: [] }]);
+    const result = mergeFile('diagrams/x.strukt.json', base,
+      diagram([{ id: 'g', nodes: [{ id: 'n' }] }, { id: 'h', nodes: [] }]),
+      diagram([{ id: 'g', nodes: [] }, { id: 'h', nodes: [{ id: 'n' }] }, { id: 'only-on-disk' }]), 'cloud');
+    expect(result).toMatchObject({ conflict: true, whole: true });
+  });
+
+  it.each([
+    ['evidence.json', (refs: unknown[]) => ({ d: { n: refs } }), [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }]],
+    ['strukt.json', (names: unknown[]) => ({ version: 1, folders: { docs: names } }), ['a', 'b', 'c']],
+  ])('joins what both sides only added to %s', (path, wrap, [a, b, c]) => {
+    const text = (...items: unknown[]) => JSON.stringify(wrap(items), null, 2) + '\n';
+    expect(mergeFile(path, text(a), text(a, b), text(a, c), 'cloud')).toEqual({ text: text(a, b, c), conflict: false });
+  });
+});

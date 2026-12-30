@@ -227,25 +227,30 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   // `joinlet connect`: the person signed in here lets the computer that opened this page sync one folder with one
   // workspace. The code can only go to 127.0.0.1 of the same machine and needs the process's PKCE verifier.
   const computerRequest = (input: Record<string, unknown>) => {
-    const { port, state, challenge, name, locale } = input;
+    const { port, state, challenge, name, locale, remote } = input;
     if (typeof port !== 'string' || !/^[1-9]\d{3,4}$/.test(port) || Number(port) > 65535) return null;
     if (typeof state !== 'string' || !/^[\w-]{16,128}$/.test(state) || typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) return null;
     if (typeof name !== 'string' || !name.trim() || name.length > 120 || /[\x00-\x1f]/.test(name)) return null;
-    return { port, state, challenge, name: name.trim(), locale: locale === 'pt-BR' ? 'pt-BR' : 'en' };
+    return { port, state, challenge, name: name.trim(), locale: locale === 'pt-BR' ? 'pt-BR' : 'en', ...(typeof remote === 'string' && /^[a-f0-9]{64}$/.test(remote) ? { remote } : {}) };
   };
   const COMPUTER_TITLE = 'Conectar este computador';
   const invalidComputer = `<p class="${TEXT}">Rode joinlet connect de novo no terminal.</p>`;
-  /** The workspace already drawn from this folder in the browser, so that connecting it continues the same project. */
-  const drawnFrom = async (workspaces: { id: string; name: string }[], folder: string) => {
-    const matches: { id: string; rank: number }[] = [];
+  /**
+   * Which workspaces were drawn from a folder in the browser, and which of them from this same Git repository. Only the
+   * repository proves it is the same project; a folder name alone never preselects anything.
+   */
+  const drawnFrom = async (workspaces: { id: string; name: string }[], remote: string | undefined) => {
+    const drawn = new Set<string>();
+    let same: string | undefined;
     for (const w of workspaces) {
       const storage = hosted.store.adapter(w.id);
       if ((await storage.read('repository-state.json')) === null) continue;
+      drawn.add(w.id);
       let recorded: unknown;
-      try { recorded = JSON.parse((await storage.read('repository.json')) ?? '{}').folder; } catch { continue; }
-      if (recorded === folder || w.name === folder) matches.push({ id: w.id, rank: recorded === folder ? 0 : 1 });
+      try { recorded = JSON.parse((await storage.read('repository.json')) ?? '{}').remote; } catch { continue; }
+      if (remote && recorded === remote) same ??= w.id;
     }
-    return matches.sort((a, b) => a.rank - b.rank)[0]?.id;
+    return { drawn, same };
   };
   app.get('/connect', async (req, res) => {
     const request = computerRequest(req.query as Record<string, unknown>);
@@ -255,14 +260,20 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const intro = `<p class="${TEXT}">O <code>joinlet</code> neste computador quer sincronizar a pasta <strong class="text-ink">${html(request.name)}</strong> com um workspace. A arquitetura e os documentos da pasta vão para o workspace; com um provedor de IA configurado na conta, arquivos do código também são enviados para análise. Autorize apenas se você acabou de rodar <code>joinlet connect</code>.</p>`;
     if (!session) return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="${html(req.originalUrl)}">Já entrei, continuar</a></div>`);
     const all = hosted.store.listWorkspaces(session.userId, false);
-    const same = await drawnFrom(all.filter((w) => !repositories.queue.forWorkspace(w.id)), request.name);
+    const { drawn, same } = await drawnFrom(all.filter((w) => !repositories.queue.forWorkspace(w.id)), request.remote);
+    const t = (pt: string, en: string) => (request.locale === 'pt-BR' ? pt : en);
     const existing = all
       .map((w) => repositories.queue.forWorkspace(w.id)
         ? `<option value="${html(w.id)}" disabled>${html(w.name)} (já conectado)</option>`
-        : `<option value="${html(w.id)}"${w.id === same ? ' selected' : ''}>${html(w.name)}</option>`).join('');
-    const kept = same ? `<p class="text-caption text-muted">${request.locale === 'pt-BR' ? 'O workspace escolhido já foi desenhado desta pasta: o que está nele é mantido.' : 'The selected workspace was already drawn from this folder: what is in it is kept.'}</p>` : '';
+        : `<option value="${html(w.id)}"${w.id === same ? ' selected' : ''}>${html(w.name)}${drawn.has(w.id) ? t(' (desenhado de uma pasta)', ' (drawn from a folder)') : ''}</option>`).join('');
+    const effects = [
+      ...(same ? [t('O workspace marcado foi desenhado a partir deste mesmo repositório Git.', 'The selected workspace was drawn from this same Git repository.')] : []),
+      t('Novo workspace: recebe a arquitetura e os documentos desta pasta. Nada de outro workspace é gravado nela.', 'New workspace: receives this folder\u2019s architecture and documents. Nothing from another workspace is written into it.'),
+      t('Workspace “desenhado de uma pasta”: os dois se juntam. Os documentos e diagramas dele são gravados em .arch/ nesta pasta, e os da pasta vão para a nuvem. Onde os dois mudaram o mesmo ponto, você escolhe na tela (se a pasta ainda não tem .arch/, vale o do workspace).', 'A workspace “drawn from a folder”: the two are joined. Its documents and diagrams are written into .arch/ in this folder, and the folder\u2019s go to the cloud. Where both changed the same place, you choose on screen (if the folder has no .arch/ yet, the workspace\u2019s wins).'),
+      t('Outro workspace existente: os arquivos desta pasta substituem os de mesmo nome na nuvem, inclusive a lista de diagramas e documentos.', 'Any other existing workspace: this folder\u2019s files replace the ones with the same name in the cloud, including the list of diagrams and documents.'),
+    ].map((text) => `<p class="text-caption text-muted">${text}</p>`).join('');
     const hidden = Object.entries({ ...request, csrf: session.csrf }).map(([key, value]) => `<input type="hidden" name="${key}" value="${html(value)}">`).join('');
-    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label>${kept || '<p class="text-caption text-muted">Em um workspace existente, o conteúdo passa a ser o da pasta.</p>'}<button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
+    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label>${effects}<button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
   });
   app.post('/connect', (req, res) => {
     const token = cookie(req.headers.cookie, 'joinlet_session');

@@ -69,6 +69,8 @@ describe('findArchDir', () => {
     await mkdir(join(root, '.arch'), { recursive: true });
     await writeFile(join(root, '.arch', 'strukt.json'), '{}', 'utf8');
     expect(await findArchDir(join(root, 'mistyped'))).toBeNull();
+    await writeFile(join(root, 'flow.mmd'), 'flowchart LR\n', 'utf8');
+    expect(await findArchDir(join(root, 'flow.mmd'))).toBeNull();
   });
 
   it('returns null without a workspace', async () => {

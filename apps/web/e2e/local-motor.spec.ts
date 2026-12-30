@@ -56,3 +56,26 @@ test('says that an empty folder has no code to read', async ({ page }) => {
   await expect(page.getByText('Pasta sem código para ler', { exact: false })).toBeVisible({ timeout: 30_000 });
   await server.stop();
 });
+
+test('keeps what two windows of the same folder add, without either being reloaded by hand', async ({ page, context }) => {
+  const dir = await project('windows', { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
+  const server = await open(dir);
+  const other = await context.newPage();
+  for (const window of [page, other]) {
+    await visit(window, server.url);
+    await window.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: /^(Visão geral|Overview) —/ }).click();
+    await expect(window.locator('.react-flow__node').first()).toBeVisible({ timeout: 20_000 });
+  }
+  const saved = () => readFile(join(dir, '.arch/diagrams/repository.strukt.json'), 'utf8');
+  // Long enough that nothing the second window does while opening can fetch what the first one adds.
+  await other.waitForTimeout(8000);
+  for (const [window, name] of [[page, 'Da janela um'], [other, 'Da janela dois']] as const) {
+    await window.bringToFront();
+    await window.getByRole('button', { name: 'Adicionar nó (N)' }).click();
+    await window.keyboard.type(name);
+    await window.keyboard.press('Enter');
+    await expect.poll(saved, { timeout: 20_000 }).toContain(name);
+  }
+  expect(await saved()).toContain('Da janela um');
+  await server.stop();
+});

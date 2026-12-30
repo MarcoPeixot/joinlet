@@ -63,7 +63,11 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const now=options.now ?? Date.now;
   const githubConfigured=!!options.githubClientId&&!!options.githubClientSecret;
   const conflicts=(id:string)=>(db.query('SELECT path FROM repository_conflicts WHERE connection=? ORDER BY path').all(id) as {path:string}[]).map(row=>row.path);
-  const view=(c:RepositoryConnection)=>{const shown=publicConnection(c);return {...shown,conflicts:conflicts(c.id),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)||(shown.problem?1:0)};};
+  /** Versions set aside by a choice, offered back for a day. */
+  const discarded=(id:string)=>(db.query('SELECT path FROM repository_discarded WHERE connection=? AND created>? ORDER BY path').all(id,now()-86400_000) as {path:string}[]).map(row=>row.path);
+  /** A write the computer has had half a minute to apply and has not: something there needs the person. */
+  const stuck=(id:string)=>!!db.query("SELECT 1 FROM repository_commands WHERE connection=? AND acknowledged=0 AND created<? AND data LIKE '{\"type\":\"apply\"%'").get(id,now()-30_000);
+  const view=(c:RepositoryConnection)=>{const shown=publicConnection(c);return {...shown,conflicts:conflicts(c.id),discarded:discarded(c.id),stuck:c.kind==='local'&&stuck(c.id),pendingWrites:c.kind==='local'?queue.commands(c.id).filter(command=>JSON.parse(command.data).type==='apply').length:queue.pending(c.id)||(shown.problem?1:0)};};
   const patch=(id:string,change:Record<string,unknown>)=>{const c=queue.get(id);if(c)db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),...change}),id);};
   /** Records why a publication failed; the edits stay in the cloud and the reconcile loop tries again. */
   const failed=(id:string,error:unknown)=>{
@@ -105,6 +109,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     CREATE TABLE IF NOT EXISTS repository_oauth(state TEXT PRIMARY KEY,owner INTEGER NOT NULL,session TEXT NOT NULL,expires INTEGER NOT NULL,workspace TEXT);
     CREATE TABLE IF NOT EXISTS repository_baseline(connection TEXT NOT NULL,path TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(connection,path));
     CREATE TABLE IF NOT EXISTS repository_conflicts(connection TEXT NOT NULL,path TEXT NOT NULL,folder TEXT,PRIMARY KEY(connection,path));
+    CREATE TABLE IF NOT EXISTS repository_discarded(connection TEXT NOT NULL,path TEXT NOT NULL,kept TEXT,lost TEXT,created INTEGER NOT NULL,PRIMARY KEY(connection,path));
+    -- A trigger, so that a previous version of the server (disconnect, account deletion) also leaves nothing behind.
+    CREATE TRIGGER IF NOT EXISTS repository_conflicts_cleanup AFTER DELETE ON repository_connections BEGIN
+      DELETE FROM repository_conflicts WHERE connection=OLD.id; DELETE FROM repository_discarded WHERE connection=OLD.id; END;
     CREATE TABLE IF NOT EXISTS repository_archives(workspace TEXT PRIMARY KEY,files TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_replies(id TEXT PRIMARY KEY,connection TEXT NOT NULL,value TEXT NOT NULL,created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_analysis_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,created INTEGER NOT NULL);
@@ -192,7 +200,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       if(cloud===text||generated(path)){take();continue;}
       if(!merging){
         // The folder did not change: what the Joinlet has is newer and still has to reach it.
-        if(base!==null&&text===base){later.push(()=>{clear();if(applies(c.id,path).at(-1)?.text!==cloud)deliver(c.id,path,cloud,text);});continue;}
+        if(base!==null&&text===base){later.push(()=>{clear();const waiting=applies(c.id,path).at(-1);if(waiting?.text!==cloud||waiting.expected!==text)deliver(c.id,path,cloud,text);});continue;}
         if(cloud===base||!Object.keys(baseline).length){take();continue;}
         // The computer just wrote what the Joinlet sent; a newer edit may be waiting behind it.
         if(applies(c.id,path).some(change=>change.text===text)){settled.push([path,text]);continue;}
@@ -352,21 +360,39 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     }else if(req.body.action==='dismiss'){if(c.kind==='local')queue.command(c.id,{type:'review',proposal:proposal.id,action:'dismiss'});else {await discardRepositoryProposal(hosted.store.adapter(c.workspace),proposal.id);queue.enqueue(c.id);}}else throw Error('Invalid review action.');
     queue.update(c.id,{proposals:status.proposals.filter(p=>p.id!==proposal.id)});res.json(view(queue.get(c.id)!));
   }));
-  router.get('/api/repositories/:id/conflicts',protect(async(req,res)=>{
-    const {c}=owned(req),path=String(req.query.path);
+  /** What the person is shown before choosing; `version` changes whenever either side does. */
+  const conflictOf=async(c:RepositoryConnection,path:string)=>{
     const row=db.query('SELECT folder FROM repository_conflicts WHERE connection=? AND path=?').get(c.id,path) as {folder:string|null}|null;
     if(!row)throw Object.assign(Error('Conflict not found.'),{status:404});
-    res.json({path,cloud:await hosted.store.adapter(c.workspace).read(path),folder:row.folder});
-  }));
+    const cloud=await hosted.store.adapter(c.workspace).read(path),folder=row.folder;
+    return {path,cloud,folder,version:digest(JSON.stringify([cloud,folder])),whole:!!mergeFile(path,baselineOf(c.id)[path]??null,cloud,folder,'cloud').whole};
+  };
+  router.get('/api/repositories/:id/conflicts',protect(async(req,res)=>{const {c}=owned(req);res.json(await conflictOf(c,String(req.query.path)));}));
   router.post('/api/repositories/:id/conflicts',protect(async(req,res)=>{
-    const {c}=owned(req),{path,choice}=req.body??{};
+    const {c}=owned(req),{path,choice,version}=req.body??{};
     if(typeof path!=='string'||(choice!=='cloud'&&choice!=='folder'))throw Error('Invalid conflict choice.');
-    const row=db.query('SELECT folder FROM repository_conflicts WHERE connection=? AND path=?').get(c.id,path) as {folder:string|null}|null;
-    if(!row)throw Object.assign(Error('Conflict not found.'),{status:404});
-    const storage=hosted.store.adapter(c.workspace),cloud=await storage.read(path);
-    const merged=mergeFile(path,baselineOf(c.id)[path]??null,cloud,row.folder,choice);
-    await writeBatch(storage,[{path,text:merged.text,expected:cloud}]);
-    db.transaction(()=>{if(c.kind==='local'){if(merged.text!==row.folder)deliver(c.id,path,merged.text,row.folder);else dropApplies(c.id,path);}setBaseline(c.id,path,row.folder);db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);})();
+    const seen=await conflictOf(c,path);
+    // Something changed since the person looked: they choose again, between what is there now.
+    if(version!==seen.version)return res.status(409).json(seen);
+    const merged=mergeFile(path,baselineOf(c.id)[path]??null,seen.cloud,seen.folder,choice);
+    await writeBatch(hosted.store.adapter(c.workspace),[{path,text:merged.text,expected:seen.cloud}]);
+    db.transaction(()=>{
+      if(c.kind==='local'){if(merged.text!==seen.folder)deliver(c.id,path,merged.text,seen.folder);else dropApplies(c.id,path);}
+      setBaseline(c.id,path,seen.folder);
+      db.query('INSERT OR REPLACE INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run(c.id,path,merged.text,choice==='cloud'?seen.folder:seen.cloud,now());
+      db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
+    })();
+    notify(c.workspace,[path]);if(c.kind==='github')queue.enqueue(c.id);res.json(view(queue.get(c.id)!));
+  }));
+  /** Puts back the version a choice set aside, unless the file changed after the choice. */
+  router.post('/api/repositories/:id/conflicts/undo',protect(async(req,res)=>{
+    const {c}=owned(req),path=req.body?.path;
+    const row=typeof path==='string'?db.query('SELECT kept,lost FROM repository_discarded WHERE connection=? AND path=?').get(c.id,path) as {kept:string|null;lost:string|null}|null:null;
+    if(!row)throw Object.assign(Error('Nothing to undo.'),{status:404});
+    const storage=hosted.store.adapter(c.workspace);
+    if(await storage.read(path)!==row.kept)return res.status(409).json({error:'The file changed after that choice.'});
+    await writeBatch(storage,[{path,text:row.lost,expected:row.kept}]);
+    db.transaction(()=>{if(c.kind==='local'){const waiting=applies(c.id,path).at(-1);deliver(c.id,path,row.lost,waiting?waiting.expected:row.kept);}db.query('DELETE FROM repository_discarded WHERE connection=? AND path=?').run(c.id,path);})();
     notify(c.workspace,[path]);if(c.kind==='github')queue.enqueue(c.id);res.json(view(queue.get(c.id)!));
   }));
   router.post('/api/repositories/:id/disconnect',protect((req,res)=>{const {c}=owned(req);queue.remove(c.id);db.query('DELETE FROM repository_conflicts WHERE connection=?').run(c.id);db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);db.query('DELETE FROM repository_replies WHERE connection=?').run(c.id);res.json({ok:true});}));
