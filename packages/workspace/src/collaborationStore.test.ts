@@ -74,6 +74,23 @@ describe('collaboration file projection', () => {
     expect(replay.getText('content').toString()).toBe('external!');
   });
 
+  it('a write elsewhere in the workspace does not put off the projection of what was just typed', async () => {
+    vi.useFakeTimers();
+    const adapter = createMemoryAdapter({ 'docs/notes.md': 'base' });
+    const store = createCollaborationStore({
+      adapter: async () => adapter, delayMs: 1000,
+      persistence: { load: async () => null, append: async () => {}, replace: async () => {}, baseline: async () => {} },
+    });
+    const room = collaborationRoomName('scope', 'doc:notes');
+    const doc = await store.load(room);
+    doc.getText('content').insert(4, ' typed');
+    store.project(room, doc);
+    await vi.advanceTimersByTimeAsync(900);
+    store.project(room); // the host saw the workspace change (another item)
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await adapter.read('docs/notes.md')).toBe('base typed');
+  });
+
   it('projects at least every maxWait while edits keep coming faster than the debounce', async () => {
     vi.useFakeTimers();
     const adapter = createMemoryAdapter({ 'docs/notes.md': '' });
