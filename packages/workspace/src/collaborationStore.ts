@@ -157,7 +157,7 @@ export function createCollaborationStore(options: {
     if (update) await persist(name, update);
   };
 
-  const project = async (name: string): Promise<void> => {
+  const project = async (name: string, leaving = false): Promise<void> => {
     const entry = active.get(name);
     if (!entry) return;
     if (entry.projection) return entry.projection;
@@ -181,7 +181,12 @@ export function createCollaborationStore(options: {
       const base = Y.encodeStateAsUpdate(entry.doc);
       const mutations=Object.entries(files).filter(([path,text])=>disk[path]!==text).map(([path,text])=>({path,text,expected:disk[path]??null}));
       await writeBatch(adapter,mutations);
-      await refreshGeneratedContext(adapter);
+      // The context is derived, and can pass the file limit: once the files are saved it must not keep a room that
+      // is being let go in memory for ever.
+      await refreshGeneratedContext(adapter).catch((error) => {
+        if (!leaving) throw error;
+        options.onError?.(name, error);
+      });
       await adapter.flush?.();
       entry.baseline = files;
       entry.base = base;
@@ -302,7 +307,7 @@ export function createCollaborationStore(options: {
       // A projection in flight may miss what changed after it started: wait for it, then project the final state.
       await entry.projection?.catch(() => {});
       clearTimeout(entry.timer);
-      await project(name);
+      await project(name, true);
       clearTimeout(entry.timer);
       if (entry.gone && options.persistence.drop) await options.persistence.drop(name);
       else await compact(name, entry);
