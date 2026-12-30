@@ -183,3 +183,54 @@ describe('the manifest is shared by every guest (P1: a second guest\'s new item 
     expect(await guest.pollManifest()).toBeNull();
   });
 });
+
+describe('a cloud batch that meets another writer', () => {
+  /** A host that stores files and refuses a batch whose `expected` is not what is stored, as the Cloud does. */
+  function cloud(files: Record<string, string>) {
+    const posts: number[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return json({ text: files[new URL(url, 'http://x').searchParams.get('path')!] ?? null });
+      const { changes } = JSON.parse(String(init.body)) as { changes: { path: string; text: string | null; expected: string | null }[] };
+      const refused = changes.some((c) => (files[c.path] ?? null) !== c.expected && !(c.text === null && !(c.path in files)));
+      posts.push(refused ? 409 : 200);
+      if (refused) return json({ error: 'changed' }, 409);
+      for (const c of changes) if (c.text === null) delete files[c.path]; else files[c.path] = c.text;
+      return json({ ok: true });
+    });
+    const adapter = createRemoteAdapter({ repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'cloud' });
+    const save = (path: string, text: string, expected: string | null) => adapter.batch!([{ path, text, expected }]);
+    return { files, posts, adapter, save };
+  }
+  const board = (...notes: [string, string][]) => JSON.stringify({ cards: notes.map(([id, text]) => ({ id, text })) });
+  const notes = (text: string) => Object.fromEntries((JSON.parse(text) as { cards: { id: string; text: string }[] }).cards.map((c) => [c.id, c.text]));
+
+  it('goes back to one request per save after a merge, without writing the merge away', async () => {
+    const host = cloud({ 'board.json': board(['a', '1']) });
+    await host.adapter.read('board.json');
+    host.files['board.json'] = board(['a', '1'], ['b', 'theirs']);
+    await host.save('board.json', board(['a', '2']), board(['a', '1']));
+    host.posts.length = 0;
+    await host.save('board.json', board(['a', '3']), board(['a', '2']));
+    await host.save('board.json', board(['a', '4']), board(['a', '3']));
+    expect(host.posts).toEqual([200, 200]);
+    expect(notes(host.files['board.json']!)).toEqual({ a: '4', b: 'theirs' });
+  });
+
+  it('keeps the stored text when both changed it, says so, and still saves the other files', async () => {
+    const host = cloud({ 'board.json': board(['a', 'start']) });
+    await host.adapter.read('board.json');
+    host.files['board.json'] = board(['a', 'theirs']);
+    const save = () => host.adapter.batch!([{ path: 'board.json', text: board(['a', 'mine']), expected: board(['a', 'start']) }, { path: 'sketches/s.excalidraw', text: '{}', expected: null }]);
+    await expect(save()).rejects.toBeInstanceOf(StorageConflict);
+    await expect(save()).rejects.toBeInstanceOf(StorageConflict);
+    expect(notes(host.files['board.json']!)).toEqual({ a: 'theirs' });
+    expect(host.files['sketches/s.excalidraw']).toBe('{}');
+  });
+
+  it('never merges into a file another tab created under the same name', async () => {
+    const host = cloud({ 'sketches/s.excalidraw': '{"elements":[{"id":"theirs"}]}' });
+    await expect(host.save('sketches/s.excalidraw', '{"elements":[{"id":"mine"}]}', null)).rejects.toBeInstanceOf(StorageConflict);
+    expect(host.files['sketches/s.excalidraw']).toContain('theirs');
+    expect(host.files['sketches/s.excalidraw']).not.toContain('mine');
+  });
+});
