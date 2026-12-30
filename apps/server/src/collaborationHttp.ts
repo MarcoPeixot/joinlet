@@ -166,6 +166,13 @@ export function guestWriteRule(path: string): Rule | null {
   return null;
 }
 
+/** Every name the Joinlet keeps in `.arch`. */
+export const isArchPath = (path: string): boolean =>
+  ['repository.json', 'repository-state.json', 'sources.json', 'sync.json'].includes(path) || !!guestWriteRule(path) ||
+  /^diagrams\/[a-z0-9][a-z0-9-]*\.strukt(?:\.bak)?$/.test(path) || /^context\/[A-Za-z0-9_./-]+\.(md|txt|json)$/.test(path);
+/** What a connected folder sends: hidden files (`.DS_Store`, editor swaps) and other names stay on the computer. */
+export const isSyncedPath = (path: string): boolean => !/(^|\/)\./.test(path) && isArchPath(path);
+
 export interface CollaborationHandlerOptions {
   accessPlan?: AccessPlan;
   root: string;

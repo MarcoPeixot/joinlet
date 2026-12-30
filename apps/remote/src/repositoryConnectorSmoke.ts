@@ -61,6 +61,9 @@ try{
  await wait(async()=>doc.getText('content').toString()==='# Cloud edit\n');
  const update=await new Promise<Uint8Array>(resolve=>{doc.once('update',resolve);doc.getText('content').insert(doc.getText('content').length,'Collaboration edit\n');});socket.send(collaborationPacket(COLLAB_UPDATE,update));
  await wait(async()=>await readFile(join(root,'.arch',path),'utf8').catch(()=>'')==='# Cloud edit\nCollaboration edit\n');
+ // What Finder and editors leave in the folder stays there: it never stops the folder from being sent.
+ const junk=['.DS_Store','docs/.DS_Store','docs/.a.md.icloud','docs/._repository-architecture.md','docs/repository-architecture.md~'];
+ for(const file of junk)await writeFile(join(root,'.arch',file),'junk');
  // Both sides edit while the connector is off: different places are both kept, the same place is the person's choice.
  const diagram='diagrams/repository.strukt.json',disk=async(file:string)=>readFile(join(root,'.arch',file),'utf8').catch(()=>'');
  const cloud=async(file:string)=>await storage.read(file)??'';
@@ -103,6 +106,7 @@ try{
  await wait(async()=>(await disk(note)).includes('# Disk title'));
  await wait(async()=>(await cloud(note)).includes('# Disk title')&&(await connections())[0]!.conflicts.length===0&&(await connections())[0]!.pendingWrites===0);
  assert.match(await disk(note),/# Disk title/);
+ assert.deepEqual((await storage.list()).filter(file=>junk.includes(file)),[]);
  await save(note,'# Cloud edit\nCollaboration edit\n');
  await wait(async()=>await disk(note)==='# Cloud edit\nCollaboration edit\n');
  await stop();start();
