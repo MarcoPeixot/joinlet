@@ -271,8 +271,11 @@ export function createCollaborationStore(options: {
       if (repairs.length) report(name)(repairs);
       return update;
     },
-    project(name) {
+    project(name, doc) {
       const entry = active.get(name);
+      // Without a doc it is the host noticing an outside write: a pending projection reads the files anyway, and
+      // restarting its debounce would only hold back what was typed.
+      if (!doc && entry?.since !== undefined) return;
       if (entry) entry.since ??= Date.now();
       schedule(name);
     },
