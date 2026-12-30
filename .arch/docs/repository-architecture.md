@@ -47,7 +47,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 ### @strukt/remote — `apps/remote`
 
 - **Express** (ícone): `apps/remote/package.json:17`, `apps/remote/src/app.ts:4`
-- **MCP**: `apps/remote/package.json:13`, `apps/remote/src/app.ts:9`
+- **MCP**: `apps/remote/package.json:13`, `apps/remote/src/agentAccessSmoke.ts:3`
 - **TypeScript**: `apps/remote/src/accountDeletion.ts:1`, `apps/remote/src/accountDeletionSmoke.ts:1`, `apps/remote/src/accountDirectory.ts:1`, `apps/remote/src/accountLinkSmoke.ts:1`, `apps/remote/src/accounts.ts:1`
 - **Bun**: `apps/remote/src/auth.ts:7`, `apps/remote/src/backup.ts:1`, `apps/remote/src/collaboration.ts:7`, `apps/remote/src/deploymentSmoke.ts:6`, `apps/remote/src/hostedStore.ts:1`
 - **Node.js**: `apps/remote/src/accountDeletionSmoke.ts:1`, `apps/remote/src/accountDeletionSmoke.ts:2`, `apps/remote/src/accountDeletionSmoke.ts:3`, `apps/remote/src/accountDeletionSmoke.ts:4`, `apps/remote/src/accountDeletionSmoke.ts:5`
@@ -194,10 +194,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Produção (imports estáticos)
 
 - @anthropic-ai/sdk — `apps/remote/src/hostedAi.ts:1`
-- @modelcontextprotocol/sdk — `apps/remote/src/app.ts:9`
+- @modelcontextprotocol/sdk — `apps/remote/src/agentAccessSmoke.ts:3`
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
-- @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:12`
+- @strukt/mcp — `apps/mcp` — `apps/remote/src/agentAccessSmoke.ts:5`
 - @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:5`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
@@ -209,7 +209,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @modelcontextprotocol/sdk — `apps/remote/src/auth.ts:9`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:13`
 - @strukt/server — `apps/server` — `apps/remote/src/hostedAi.ts:28`
-- @strukt/workspace — `packages/workspace` — `apps/remote/src/betaAccounts.ts:2`
+- @strukt/workspace — `packages/workspace` — `apps/remote/src/app.ts:15`
 - express — `apps/remote/src/accountDirectory.ts:1`
 - ws — `apps/remote/src/collaboration.ts:11`
 
@@ -352,7 +352,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.test.ts:2`
 - @codemirror/lang-markdown — `apps/web/src/docs/commands.test.ts:3`
 - @codemirror/state — `apps/web/src/docs/commands.test.ts:4`
-- @modelcontextprotocol/sdk — `apps/web/e2e/cloud-agent-real.spec.ts:9`
+- @modelcontextprotocol/sdk — `apps/web/e2e/cloud-agent-real.spec.ts:10`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:1`
 - @strukt/core — `packages/core` — `apps/web/e2e/group-composition.spec.ts:4`

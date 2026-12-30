@@ -54,6 +54,20 @@ try {
   const verifier = 'test-only-verifier-'.repeat(4);
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const query = new URLSearchParams({ client_id: client.client_id, redirect_uri: 'http://localhost:43210/callback', response_type: 'code', code_challenge_method: 'S256', code_challenge: challenge, scope: 'strukt', resource: remote.auth.resource });
+  // A read-only agent on a repository without a workspace yet writes nothing: no setup, branch or pull request.
+  const readState = new URL((await request(`/authorize?${query}`)).headers.get('location')!).searchParams.get('state')!;
+  assert.equal((await request(`/github/callback?code=test&state=${readState}`)).status, 200);
+  const readCode = (await agentRedirect(await request('/github/select', json({ state: readState, repo: 'org/project', access: 'read' })))).searchParams.get('code')!;
+  const readTokens = await (await request('/token', json({ grant_type: 'authorization_code', client_id: client.client_id, code: readCode, redirect_uri: 'http://localhost:43210/callback', code_verifier: verifier }))).json();
+  assert.equal(readTokens.scope, 'strukt:read');
+  const rpc = (method: string, params: unknown) => request('/mcp', { ...json({ jsonrpc: '2.0', id: 1, method, params }), headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${readTokens.access_token}` } });
+  const tools = await rpc('tools/list', {});
+  assert.equal(tools.status, 200);
+  assert.doesNotMatch(await tools.text(), /"name":"(write_doc|apply_ops|create_diagram|request_repository_sync)"/);
+  assert.match(await (await rpc('tools/call', { name: 'write_doc', arguments: { title: 'x', markdown: 'x' } })).text(), /not found/);
+  assert.match(await (await rpc('tools/call', { name: 'list_diagrams', arguments: {} })).text(), /"text"/);
+  assert.equal(branchCreated || pullCreated, false);
+
   const authorize = await request(`/authorize?${query}`);
   assert.equal(authorize.status, 302);
   const state = new URL(authorize.headers.get('location')!).searchParams.get('state')!;
@@ -75,7 +89,10 @@ try {
   assert.equal(sessionBody.repo, 'org/project');
   assert.equal(sessionResponse.headers.get('cache-control'), 'no-store');
   const refreshBody = { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: tokens.refresh_token };
-  assert.equal((await request('/token', json(refreshBody))).status, 200);
+  const renewed = await (await request('/token', json(refreshBody))).json();
+  // A second window renewing at the same moment gets the same pair; once that pair moves on, the old token is dead.
+  assert.equal((await (await request('/token', json(refreshBody))).json()).refresh_token, renewed.refresh_token);
+  assert.equal((await request('/token', json({ ...refreshBody, refresh_token: renewed.refresh_token }))).status, 200);
   assert.equal((await request('/token', json(refreshBody))).status, 400);
   const forbidden = await request('/api/remote/disconnect', { ...json({}), headers: { 'content-type': 'application/json', cookie: session } });
   assert.equal(forbidden.status, 401);
@@ -83,6 +100,13 @@ try {
   assert.equal(logout.status, 200);
   assert.equal((await request('/api/remote/session', { headers: { cookie: session } })).status, 401);
   await assert.rejects(() => remote.auth.provider.verifyAccessToken(tokens.access_token));
+  // Signing in with GitHub from the agent's page returns to that authorization, and only to it.
+  for (const [agent, destination] of [['b'.repeat(43), `/mcp/consent?state=${'b'.repeat(43)}`], ['https%3A%2F%2Fevil.test', '/app/']] as const) {
+    const start = await request(`/auth/login?agent=${agent}`);
+    const oauthState = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const oauthCookie = start.headers.getSetCookie().find(value => value.startsWith('joinlet_oauth='))!.split(';')[0]!;
+    assert.equal((await request(`/github/callback?state=${oauthState}&code=test`, { headers: { cookie: oauthCookie } })).headers.get('location'), destination);
+  }
   // An existing repository owner signs in from the website without starting a new MCP authorization.
   const webLogin = await request('/auth/login');
   const webState = new URL(webLogin.headers.get('location')!).searchParams.get('state')!;

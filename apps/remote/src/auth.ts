@@ -2,7 +2,7 @@ import { configureRuntimeDatabase } from './database';
 import { CLOUD_BETA_PLAN, SELF_HOSTED_PLAN } from '@strukt/workspace';
 import { createBetaAccounts } from './betaAccounts';
 import { createAccounts, authToken, tokenHash } from './accounts';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import type { Response } from 'express';
@@ -15,6 +15,11 @@ import { heldCookie } from './cookies';
 const GH_HEADERS = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
+/** A read-only agent holds its own scope, so a server that does not know it refuses the token instead of letting it write. */
+const READ_SCOPE = 'strukt:read';
+/** Two windows of one agent can renew together: the just-used refresh token answers the same new pair this long. */
+const ROTATION_GRACE_MS = 10_000;
+const WEB_STATE = /^[\w-]{43}$/;
 
 interface GithubCredentials {
   accessToken: string;
@@ -58,6 +63,10 @@ interface Grant extends CloudScope {
   githubSession: string;
   expiresAt?: number;
 }
+
+/** What the account sees about one agent: one client on one workspace or repository. */
+interface AgentRecord { userId: number; authorizedAt: number | null; usedAt: number | null }
+export interface ConnectedAgent { id: string; name: string; target: string; cloud: boolean; readOnly: boolean; authorizedAt: number | null; usedAt: number | null }
 
 interface BrowserGrant extends Grant { csrf: string; webToken?: string; }
 
@@ -157,12 +166,37 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
 
   // Signing out everywhere (a new session version) also ends the agents' access to Cloud workspaces.
   const staleCloud = (grant: Grant) => !!grant.workspace && (grant.userId === undefined || accounts.get(grant.userId)?.session_version !== grant.accountVersion);
-  const issue = (grant: Grant): OAuthTokens => {
-    const access = secret();
-    const refresh = secret();
+  // Renewals derive the new pair from the used token, so a repeat inside the grace period gets it again without it being stored.
+  const derived = (kind: string, seed: string) => createHmac('sha256', key).update(`${kind}:${seed}`).digest('base64url');
+  const tokens = (grant: Grant, access: string, refresh: string, expiresIn = 3600): OAuthTokens =>
+    ({ access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: expiresIn, scope: grant.scopes.join(' ') });
+  const issue = (grant: Grant, seed?: string): OAuthTokens => {
+    const access = seed ? derived('access', seed) : secret();
+    const refresh = seed ? derived('refresh', seed) : secret();
     put('access', hash(access), { ...grant, expiresAt: Math.floor((now() + 60 * 60_000) / 1000) }, now() + 60 * 60_000);
     put('refresh', hash(refresh), grant, now() + 30 * 24 * 60 * 60_000);
-    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: 3600, scope: grant.scopes.join(' ') };
+    return tokens(grant, access, refresh);
+  };
+  /** The account behind a grant that still works, or null. */
+  const grantOwner = (grant: Grant): number | null => {
+    if (grant.workspace) return staleCloud(grant) ? null : grant.userId!;
+    const encrypted = get<string>('github', grant.githubSession);
+    if (!encrypted) return null;
+    try {
+      const credentials = decrypt(encrypted);
+      const account = db.query('SELECT id, session_version AS version FROM accounts WHERE github_id = ?').get(credentials.userId) as { id: number; version: number } | null;
+      return account && (credentials.accountVersion ?? 0) === account.version ? account.id : null;
+    } catch { return null; }
+  };
+  const target = (grant: Grant) => grant.workspace ?? grant.repo;
+  const agentId = (userId: number, grant: Grant) => hash(JSON.stringify([userId, grant.clientId, target(grant)]));
+  const grantRows = (...kinds: string[]) => (db.query(`SELECT kind, id, value FROM records WHERE kind IN (SELECT value FROM json_each(?)) AND (expires IS NULL OR expires > ?)`)
+    .all(JSON.stringify(kinds), now()) as { kind: string; id: string; value: string }[]).map((row) => ({ ...row, grant: JSON.parse(row.value) as Grant }));
+  const dropAgent = (id: string) => {
+    for (const row of grantRows('access', 'refresh', 'code')) {
+      const owner = grantOwner(row.grant);
+      if (owner !== null && agentId(owner, row.grant) === id) drop(row.kind, row.id);
+    }
   };
 
   const provider: OAuthServerProvider = {
@@ -171,15 +205,13 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       if (params.resource && params.resource.href !== resource) throw new InvalidRequestError('Recurso MCP diferente do Joinlet.');
       const scopes = params.scopes?.length ? params.scopes : ['strukt'];
       if (scopes.some((scope) => scope !== 'strukt')) throw new InvalidRequestError('Escopo MCP desconhecido.');
-      const signedIn = !!webSession(heldCookie(res.req.headers.cookie, 'joinlet_session') ?? '');
-      if (!signedIn && !githubEnabled) throw new InvalidRequestError('GitHub sign-in is not enabled.');
       const state = secret();
       put('flow', hash(state), {
         clientId: client.client_id, redirectUri: params.redirectUri, state: params.state,
         codeChallenge: params.codeChallenge, resource, scopes,
       } satisfies Flow, now() + 15 * 60_000);
-      // Signed in to Joinlet in this browser: choose a Cloud workspace (or a GitHub repository) on the consent page.
-      res.redirect(signedIn ? `${publicUrl}/mcp/consent?state=${encodeURIComponent(state)}` : githubAuthorizeUrl(state));
+      // The consent page signs the person in when needed, then offers a Cloud workspace or a GitHub repository.
+      res.redirect(`${publicUrl}/mcp/consent?state=${encodeURIComponent(state)}`);
     },
     async challengeForAuthorizationCode(client, code) {
       const grant = get<Code>('code', hash(code));
@@ -191,18 +223,37 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       if (!pending || pending.clientId !== client.client_id || (redirectUri && redirectUri !== pending.redirectUri) || (requestedResource && requestedResource.href !== pending.resource)) {
         throw new InvalidGrantError('Código expirado ou associado a outro cliente.');
       }
-      const grant = take<Code>('code', hash(code));
-      if (!grant) throw new InvalidGrantError('Código já utilizado.');
-      return issue(grant);
+      return db.transaction(() => {
+        const grant = take<Code>('code', hash(code));
+        if (!grant) throw new InvalidGrantError('Código já utilizado.');
+        const owner = grantOwner(grant);
+        if (owner !== null) {
+          // Authorizing the same agent on the same workspace again replaces what it held, permission included.
+          dropAgent(agentId(owner, grant));
+          put('agent', agentId(owner, grant), { userId: owner, authorizedAt: now(), usedAt: null } satisfies AgentRecord);
+        }
+        return issue(grant);
+      }).immediate();
     },
     async exchangeRefreshToken(client, token, scopes, requestedResource) {
-      const pending = get<Grant>('refresh', hash(token));
-      if (!pending || staleCloud(pending) || pending.clientId !== client.client_id || (requestedResource && requestedResource.href !== pending.resource) || (scopes && scopes.some((scope) => !pending.scopes.includes(scope)))) {
-        throw new InvalidGrantError('Refresh token expirado ou inválido.');
-      }
-      const grant = take<Grant>('refresh', hash(token));
-      if (!grant) throw new InvalidGrantError('Refresh token já utilizado.');
-      return issue({ ...grant, scopes: scopes ?? grant.scopes });
+      const valid = (grant: Grant | null): grant is Grant => !!grant && !staleCloud(grant) && grant.clientId === client.client_id
+        && (!requestedResource || requestedResource.href === grant.resource) && (!scopes || scopes.every((scope) => grant.scopes.includes(scope)));
+      return db.transaction(() => {
+        const rotated = get<Grant>('rotated', hash(token));
+        if (rotated) {
+          // Only while the pair it produced is still untouched: renewing or revoking it ends the grace.
+          const refresh = derived('refresh', token);
+          const access = derived('access', token);
+          const expiresAt = get<Grant>('access', hash(access))?.expiresAt;
+          if (!valid(rotated) || !get('refresh', hash(refresh)) || !expiresAt) throw new InvalidGrantError('Refresh token expirado ou inválido.');
+          return tokens(rotated, access, refresh, Math.max(0, expiresAt - Math.floor(now() / 1000)));
+        }
+        if (!valid(get<Grant>('refresh', hash(token)))) throw new InvalidGrantError('Refresh token expirado ou inválido.');
+        const grant = take<Grant>('refresh', hash(token))!;
+        const next = { ...grant, scopes: scopes?.length ? scopes : grant.scopes };
+        put('rotated', hash(token), next, now() + ROTATION_GRACE_MS);
+        return issue(next, token);
+      }).immediate();
     },
     async verifyAccessToken(token): Promise<AuthInfo> {
       const grant = get<Grant>('access', hash(token));
@@ -213,6 +264,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       const id = hash(request.token);
       if (get<Grant>('access', id)?.clientId === client.client_id) drop('access', id);
       if (get<Grant>('refresh', id)?.clientId === client.client_id) drop('refresh', id);
+      if (get<Grant>('rotated', id)?.clientId === client.client_id) drop('rotated', id);
     },
   };
 
@@ -278,7 +330,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
 
   /** `at`: when the person last signed in (absent on older sessions), so sensitive actions can ask for a recent entry. */
   type WebSession = { userId: number; login: string; csrf: string; repo?: string; githubSession?: string; version?: number; at?: number };
-  type WebFlow = { verifier: string; connection?: string };
+  type WebFlow = { verifier: string; connection?: string; agent?: string };
   const browserGrant = (token: string) => get<BrowserGrant>('browser', hash(token));
   const webGrant = (token: string, session: WebSession, repo: string): BrowserGrant => ({
     clientId: 'joinlet-web', resource, scopes: ['strukt'], repo, githubSession: session.githubSession!, csrf: session.csrf, webToken: token,
@@ -305,11 +357,12 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
     beta,
     publicUrl,
     resource,
-    startWebLogin(connection?: string) {
+    /** `agent`: the pending agent authorization to return to after signing in (never an address). */
+    startWebLogin(connection?: string, agent?: unknown) {
       if (!options.githubClientId || !options.githubClientSecret) throw new InvalidRequestError('GitHub sign-in is not enabled.');
       const state = secret();
       const verifier = secret();
-      put('web-flow', hash(state), { verifier: hash(verifier), ...(connection ? { connection: hash(connection) } : {}) } satisfies WebFlow, now() + 10 * 60_000);
+      put('web-flow', hash(state), { verifier: hash(verifier), ...(connection ? { connection: hash(connection) } : {}), ...(typeof agent === 'string' && WEB_STATE.test(agent) ? { agent } : {}) } satisfies WebFlow, now() + 10 * 60_000);
       const url = new URL('https://github.com/login/oauth/authorize');
       url.searchParams.set('client_id', options.githubClientId);
       url.searchParams.set('redirect_uri', `${publicUrl}/github/callback`);
@@ -351,7 +404,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
         put('github', githubSession, credentials, now() + 30 * 24 * 60 * 60_000);
         put('web-session', hash(token), session, now() + 30 * 24 * 60 * 60_000);
         if (current?.githubSession) drop('github', current.githubSession);
-        return { token, ...session };
+        return { token, ...session, agent: flow.agent };
       })();
     },
     webGithubGrant(token: string) {
@@ -410,7 +463,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       const credentials = decrypt(flow.github);
       return { token: credentials.accessToken, repo, userId: accounts.github(credentials.userId, credentials.login).id };
     },
-    selectRepo(state: string, repo: string): { redirect: string; browserToken: string } {
+    selectRepo(state: string, repo: string, readOnly = false): { redirect: string; browserToken: string } {
       const pending = get<Flow>('flow', hash(state));
       if (!pending?.github || !pending.repos?.includes(repo)) throw new InvalidGrantError('Repositório não autorizado ou sessão expirada.');
       const flow = take<Flow>('flow', hash(state));
@@ -420,7 +473,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       const code = secret();
       put('code', hash(code), {
         clientId: flow.clientId, redirectUri: flow.redirectUri, codeChallenge: flow.codeChallenge,
-        resource: flow.resource, scopes: flow.scopes, repo, githubSession,
+        resource: flow.resource, scopes: readOnly ? [READ_SCOPE] : flow.scopes, repo, githubSession,
       } satisfies Code, now() + 5 * 60_000);
       const browserToken = secret();
       put('browser', hash(browserToken), {
@@ -440,7 +493,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       return githubEnabled && flow && !flow.github ? githubAuthorizeUrl(state) : null;
     },
     /** Finishes an MCP authorization with Cloud workspace `workspace`, which `ownerOf` says the signed-in account owns. */
-    selectCloudWorkspace(state: string, sessionToken: string, workspace: string, ownerOf: (workspace: string) => number): string {
+    selectCloudWorkspace(state: string, sessionToken: string, workspace: string, ownerOf: (workspace: string) => number, readOnly = false): string {
       const session = webSession(sessionToken);
       if (!session) throw new InvalidGrantError('Entre novamente no Joinlet.');
       if (ownerOf(workspace) !== session.userId) throw new InvalidGrantError('Workspace não autorizado.');
@@ -449,10 +502,43 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       const code = secret();
       put('code', hash(code), {
         clientId: flow.clientId, redirectUri: flow.redirectUri, codeChallenge: flow.codeChallenge,
-        resource: flow.resource, scopes: flow.scopes, repo: workspace, githubSession: '',
+        resource: flow.resource, scopes: readOnly ? [READ_SCOPE] : flow.scopes, repo: workspace, githubSession: '',
         workspace, userId: session.userId, accountVersion: accounts.get(session.userId)!.session_version,
       } satisfies Code, now() + 5 * 60_000);
       return clientRedirect(flow, code);
+    },
+    /** The person refused: ends the pending authorization and returns where to tell the agent. */
+    denyFlow(state: string): string {
+      const flow = take<Flow>('flow', hash(state));
+      if (!flow) throw new InvalidGrantError('Autorização expirada ou já utilizada.');
+      const redirect = new URL(flow.redirectUri);
+      redirect.searchParams.set('error', 'access_denied');
+      if (flow.state) redirect.searchParams.set('state', flow.state);
+      redirect.searchParams.set('iss', `${publicUrl}/`);
+      return redirect.href;
+    },
+    connectedAgents(userId: number): ConnectedAgent[] {
+      const found = new Map<string, ConnectedAgent>();
+      for (const { grant } of grantRows('access', 'refresh')) {
+        if (grantOwner(grant) !== userId) continue;
+        const id = agentId(userId, grant);
+        const record = get<AgentRecord>('agent', id);
+        found.set(id, {
+          id, name: clientsStore.getClient(grant.clientId)?.client_name ?? 'Agente MCP', target: target(grant), cloud: !!grant.workspace,
+          readOnly: !grant.scopes.includes('strukt') && (found.get(id)?.readOnly ?? true),
+          authorizedAt: record?.authorizedAt ?? null, usedAt: record?.usedAt ?? null,
+        });
+      }
+      return [...found.values()].sort((a, b) => (b.usedAt ?? b.authorizedAt ?? 0) - (a.usedAt ?? a.authorizedAt ?? 0));
+    },
+    /** Ends one of the account's agents; false when the account has none by that id. */
+    disconnectAgent(userId: number, id: string): boolean {
+      return db.transaction(() => {
+        if (!this.connectedAgents(userId).some((agent) => agent.id === id)) return false;
+        dropAgent(id);
+        drop('agent', id);
+        return true;
+      }).immediate();
     },
     browserGrant,
     browserAccess(cookies: string | undefined): BrowserGrant | null {
@@ -482,7 +568,7 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
      */
     forgetAccountRecords(id: number): void {
       const subject = accounts.get(id)?.github_id ?? null;
-      const rows = (db.query("SELECT kind, id, value FROM records WHERE kind IN ('web-session', 'github', 'access', 'refresh', 'code', 'browser', 'flow')").all() as { kind: string; id: string; value: string }[])
+      const rows = (db.query("SELECT kind, id, value FROM records WHERE kind IN ('web-session', 'github', 'access', 'refresh', 'rotated', 'agent', 'code', 'browser', 'flow')").all() as { kind: string; id: string; value: string }[])
         .flatMap(row => { try { return [{ ...row, data: JSON.parse(row.value) as unknown }]; } catch { return []; } });
       const field = (data: unknown, name: string) => (data && typeof data === 'object' ? (data as Record<string, unknown>)[name] : undefined);
       const subjectOf = (blob: unknown) => { try { return typeof blob === 'string' ? decrypt(blob).userId : null; } catch { return null; } };
@@ -508,12 +594,20 @@ export function createRemoteAuth(options: RemoteAuthOptions) {
       return githubForGrant(grant);
     },
     /** What an MCP access token reaches: a Cloud workspace of its account, or a GitHub repository. */
-    async mcpGrant(accessToken: string): Promise<{ kind: 'cloud'; workspace: string; userId: number } | ({ kind: 'github' } & Awaited<ReturnType<typeof githubForGrant>>)> {
+    async mcpGrant(accessToken: string): Promise<{ readOnly: boolean } & ({ kind: 'cloud'; workspace: string; userId: number } | ({ kind: 'github' } & Awaited<ReturnType<typeof githubForGrant>>))> {
       const grant = get<Grant>('access', hash(accessToken));
       if (!grant) throw new InvalidGrantError('Token MCP inválido.');
-      if (!grant.workspace) return { kind: 'github', ...(await githubForGrant(grant)) };
-      if (staleCloud(grant)) throw new InvalidGrantError('Entre novamente no Joinlet.');
-      return { kind: 'cloud', workspace: grant.workspace, userId: grant.userId! };
+      if (grant.workspace && staleCloud(grant)) throw new InvalidGrantError('Entre novamente no Joinlet.');
+      const reached = grant.workspace
+        ? { kind: 'cloud' as const, workspace: grant.workspace, userId: grant.userId! }
+        : { kind: 'github' as const, ...(await githubForGrant(grant)) };
+      const id = agentId(reached.userId, grant);
+      const record = get<AgentRecord>('agent', id);
+      // One write a minute is enough for "last used". Grants from before this record have no authorization date.
+      if ((record?.usedAt ?? 0) < now() - 60_000 && get('access', hash(accessToken))) {
+        put('agent', id, { userId: reached.userId, authorizedAt: record?.authorizedAt ?? null, usedAt: now() } satisfies AgentRecord);
+      }
+      return { ...reached, readOnly: !grant.scopes.includes('strukt') };
     },
     healthy: () => { db.query('SELECT 1').get(); },
     close: () => db.close(),
