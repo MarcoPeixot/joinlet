@@ -87,6 +87,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const pinned = new Map<string, { text: string; group: readonly string[] }>();
   const refusedListeners = new Set<(paths: string[]) => void>();
   const copiedListeners = new Set<(update: { sent: string; stored: string; copies: NoteCopy[] }) => void>();
+  /** The last batch that got no answer: the host may have applied it. `own` is what this tab had, `sent` what went. */
+  let unconfirmed: { path: string; own: string | null; sent: string | null; before: string | null }[] | null = null;
   async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
     const offline = () => { throw new Error(uiText("Sem conexão com o servidor. Tente de novo quando a internet voltar.")); };
     const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}}).catch(offline);
@@ -174,6 +176,16 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[]) {
       const writable = changes.filter(change => !(session.mode === 'cloud' && change.path.startsWith('context/')) && !blocked(change.path));
       if (!writable.length) return;
+      if (unconfirmed) {
+        // A batch is applied whole or not at all, so one file holding what was sent means all of them were.
+        for (const { path, sent, before } of unconfirmed) {
+          if (sent === before || (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text !== sent) continue;
+          // What this tab had becomes the base: what others did since still merges in, and nothing reads as removed by them.
+          for (const item of unconfirmed) { baseline.set(item.path, item.own); pinned.delete(item.path); }
+          break;
+        }
+        unconfirmed = null;
+      }
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
       let mergedBase: string | null | undefined;
       /** Both sides changed the same thing: that file is left as stored and the rest of the batch goes on. */
@@ -202,6 +214,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             await post('/api/remote/workspace', {changes:sent, merges:true});
             break;
           } catch(error) {
+            if(!(error instanceof StorageConflict))unconfirmed=sent.map(change=>({path:change.path,own:writable.find(item=>item.path===change.path)!.text,sent:change.text,before:change.expected}));
             if(!(error instanceof StorageConflict)||attempt>=MANIFEST_RETRIES)throw error;
             // Someone else wrote: merge what they did into what we send.
             let moved=false;
