@@ -79,6 +79,9 @@ const lineChanges = (from: string[], to: string[]) => changes(from, to, true).fl
 /** Lines and `;`-ended statements: what counts as already there when the base may be old. */
 const pieces = (text: string): string[] => text.match(/[^\n;]*[\n;]|[^\n;]+$/g) ?? [];
 
+/** Whole words, not letters: `b` is not inside `banana`. */
+const inside = (whole: string, part: string) => `\0${words(whole).join('\0')}\0`.includes(`\0${words(part).join('\0')}\0`);
+
 /**
  * Two texts for the same place: both stay, ours first, once if they are equal. `behind` (the base may be older than what
  * was written), a whole piece of theirs that ours has does not come a second time.
@@ -88,9 +91,9 @@ function join(ours: string, theirs: string, behind: boolean, between: string): s
   if (!ours) return theirs;
   let extra = theirs;
   if (behind) {
-    if (theirs.includes(ours)) return theirs;
+    if (inside(theirs, ours)) return theirs;
     const have = new Set(pieces(ours));
-    extra = ours.includes(theirs) ? '' : pieces(theirs).filter((piece) => !piece.trim() || !have.has(piece)).join('');
+    extra = inside(ours, theirs) ? '' : pieces(theirs).filter((piece) => !piece.trim() || !have.has(piece)).join('');
     if (!extra.trim()) return ours;
   }
   return ours + between + extra;

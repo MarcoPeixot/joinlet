@@ -31,6 +31,10 @@ describe('mergeTexts', () => {
     expect(mergeTexts(base, ours, theirs)).toBe(expected);
   });
 
+  it('keeps what was typed when it is only part of a word of the other side, behind', () => {
+    expect(mergeTexts('- a\n', '- a\n- b', '- a\n- banana\n', true)).toBe('- a\n- b\n- banana\n');
+    expect(mergeTexts('um dois', 'um tres', 'um tresentos', true)).toBe('um tres\num tresentos');
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
