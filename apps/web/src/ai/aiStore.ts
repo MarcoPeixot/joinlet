@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { printDiagramJson } from '@strukt/json';
 import type { EdgeRouter } from '@strukt/layout';
 import { createStore } from 'zustand/vanilla';
@@ -166,7 +167,7 @@ export function createAiStore(diagram: DiagramStore, deps: AiDeps) {
           diagram.getState().setReadOnly(DRAFT_LOCK);
           set({ status: 'idle', offlineReason, notice: null, draft: made.draft });
         } catch (err) {
-          if (!cancelled()) fail(err instanceof Error ? err.message : String(err));
+          if (!cancelled()) fail(errorText(err));
         }
       },
 
