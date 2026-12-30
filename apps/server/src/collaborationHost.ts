@@ -195,6 +195,8 @@ export async function startCollaborationHost(options: {
   return {
     server, stop, audit,
     people: () => rooms.people(),
+    /** See `rooms.seal`: `item` is `doc:<slug>` or `diagram:<slug>`. */
+    seal: (item: string) => rooms.seal(collaborationRoomName(opened.root, item)),
     setOwnerInvite(id: string) { ownerInviteId = id; },
     /** The two default links (`Link para editar`, `Link só para ver`), kept for the standalone host's console. */
     inviteUrl: link(origin, edit),

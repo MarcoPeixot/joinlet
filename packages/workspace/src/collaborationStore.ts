@@ -9,6 +9,7 @@ import { CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
 import { MANIFEST_PATH, diagramPath, parseManifest } from './manifest';
 import type { StorageAdapter } from './storage';
+import { TRASH_DIR, listTrash } from './trash';
 
 export interface PersistedCollaborationRoom {
   updates: Uint8Array[];
@@ -79,6 +80,8 @@ export function createCollaborationStore(options: {
     projection?: Promise<void>; since?: number; stored: number; live: number;
     /** The item was deleted (see `deletedItem`): nothing is written until its files are back (an undone delete). */
     gone?: boolean;
+    /** When the item's files were last seen. */
+    present?: number;
   };
   const active = new Map<string, Entry>();
   const delay = options.delayMs ?? 1500;
@@ -152,6 +155,30 @@ export function createCollaborationStore(options: {
     if (update) await persist(name, update);
   };
 
+  /**
+   * An agent deleted the item without sealing this room (the stdio MCP is another process): what the room has and the
+   * files never got goes into the trash copy, so restoring brings it back.
+   */
+  const rescue = async (name: string, entry: Entry, item: CollaborationItem, adapter: StorageAdapter) => {
+    if (adapter.trash === false) return;
+    const found = (await listTrash(adapter)).find((each) => each.kind === item.kind && each.slug === item.slug);
+    if (!found) return;
+    const root = `${TRASH_DIR}/${found.id}/`;
+    const copy = Object.fromEntries(await Promise.all(Object.keys(entry.baseline).map(async (path) => [path, await adapter.read(root + path)] as const)));
+    if (!Object.values(copy).some((text) => text !== null)) return;
+    if (JSON.stringify(copy) !== JSON.stringify(entry.baseline)) {
+      // An older copy under the same slug is another item's: never written over.
+      if (!(Date.parse(found.deletedAt) >= (entry.present ?? Infinity) - 60_000)) return;
+      // The agent changed the file before deleting it and the room had not read it yet.
+      await merge(name, entry, item, copy);
+    }
+    const files = projectedCollaborationFiles(entry.doc, item, report(name));
+    for (const [path, text] of Object.entries(files)) if (text !== null && text !== copy[path]) await adapter.write(root + path, text);
+    entry.baseline = files;
+    entry.base = Y.encodeStateAsUpdate(entry.doc);
+    await options.persistence.baseline(name, files);
+  };
+
   const project = async (name: string): Promise<void> => {
     const entry = active.get(name);
     if (!entry) return;
@@ -159,13 +186,16 @@ export function createCollaborationStore(options: {
     const work = async () => {
       const { scope, item } = parts(name);
       const adapter = await options.adapter(scope);
+      const seen = Date.now();
       const disk = await readCollaborationFiles(adapter, item);
       if (await deletedItem(adapter, item, entry.baseline, disk)) {
+        await rescue(name, entry, item, adapter);
         if (!entry.gone) options.onGone?.(name);
         entry.gone = true;
         return;
       }
       entry.gone = false;
+      entry.present = seen;
       if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
       const vector = Y.encodeStateVector(entry.doc);
       const files = projectedCollaborationFiles(entry.doc, item, report(name));
@@ -239,7 +269,7 @@ export function createCollaborationStore(options: {
       }
       const state = Y.encodeStateAsUpdate(doc);
       const stored = (saved?.updates ?? []).reduce((sum, update) => sum + update.length, 0);
-      const entry: Entry = { doc, baseline, stored, live: state.length };
+      const entry: Entry = { doc, baseline, stored, live: state.length, present: Date.now() };
       active.set(name, entry);
       if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
       if (broken !== null) return doc;

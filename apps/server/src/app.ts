@@ -234,6 +234,7 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     const repositoryAi=provider(); if(repositoryAi) ws.repositoryAnalyzer=repositoryAnalyzer(repositoryAi.client,repositoryAi.models.edit);
     if (integrations) ws.notify = (event) => void integrations.notify(event);
+    if (share) ws.sealItem = async (kind, slug) => (await share.seal(dir, `${kind}:${slug}`)) ?? (async () => {});
     const server = createStruktServer(ws, { runner: withGithubToken(runner, token, oauthConfigured()) });
     await server.connect(transport);
     return transport.handleRequest(c.req.raw);

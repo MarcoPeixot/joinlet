@@ -445,3 +445,34 @@ describe('an item deleted while its room is live', () => {
     expect(b.kinds).toContain(COLLAB_GONE);
   });
 });
+
+describe('an item an agent deleted without sealing its room', () => {
+  const open = async (deletedAt: string, copy = '# Ata\n') => {
+    vi.useFakeTimers();
+    let data = addItem(newWorkspace('Team'), 'doc', 'Notes').data;
+    data.docs.notes = '# Ata\n';
+    const adapter = createMemoryAdapter(workspaceFiles(data));
+    const store = createCollaborationStore({
+      adapter: async () => adapter,
+      persistence: { load: async () => null, append: async () => {}, replace: async () => {}, baseline: async () => {} }, delayMs: 10,
+    });
+    const room = collaborationRoomName('team', 'doc:notes');
+    const doc = await store.load(room);
+    doc.getText('content').insert(doc.getText('content').length, 'typed');
+    await adapter.write('.joinlet-trash/abc/docs/notes.md', copy);
+    await adapter.write('.joinlet-trash/abc/item.json', JSON.stringify({ kind: 'doc', slug: 'notes', title: 'Notes', deletedAt }));
+    await adapter.remove('docs/notes.md');
+    store.project(room, doc);
+    await vi.advanceTimersByTimeAsync(10);
+    return adapter.read('.joinlet-trash/abc/docs/notes.md');
+  };
+
+  it('puts what the room has into the trash copy, keeping what the agent wrote last', async () => {
+    expect(await open(new Date().toISOString())).toBe('# Ata\ntyped');
+    expect(await open(new Date().toISOString(), '# Ata do agente\n')).toBe('# Ata do agente\ntyped');
+  });
+
+  it('never writes over an older copy left under the same name', async () => {
+    expect(await open(new Date(Date.now() - 86_400_000).toISOString(), '# Outro item\n')).toBe('# Outro item\n');
+  });
+});
