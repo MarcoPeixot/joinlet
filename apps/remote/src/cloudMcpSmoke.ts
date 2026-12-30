@@ -28,8 +28,8 @@ try {
   const verifier = 'cloud-mcp-verifier-'.repeat(4);
   const query = new URLSearchParams({ client_id: client.client_id, redirect_uri: 'http://localhost:43210/callback', response_type: 'code', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'strukt', resource: remote.auth.resource, state: 'agent-state' });
 
-  // Without GitHub sign-in configured, only a signed-in browser can authorize.
-  assert.equal(new URL((await request(`/authorize?${query}`)).headers.get('location')!).searchParams.get('error'), 'invalid_request');
+  // Signed out, without GitHub sign-in configured, the request still ends on the Joinlet page.
+  assert.equal(new URL((await request(`/authorize?${query}`)).headers.get('location')!).pathname, '/mcp/consent');
   const authorize = await request(`/authorize?${query}`, { headers: { cookie } });
   assert.equal(authorize.status, 302);
   const consent = new URL(authorize.headers.get('location')!);
