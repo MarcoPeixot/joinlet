@@ -15,6 +15,7 @@ import type { DiagramPart, DiagramOp } from '@strukt/core';
 import { printDiagramJson, printDiagramJsonSchema } from '@strukt/json';
 import { createStore } from 'zustand/vanilla';
 import type { DiagramStore } from '../state/diagramStore';
+import { isSeeding } from '../state/seedPositions';
 import { COLLAB_WAITING_LOCK, VIEW_LOCK, switchLockedMessage } from '../state/locks';
 import { isCollaborativeSource } from './collaborativeSource';
 import { shareWithPrevious } from './collabShare';
@@ -345,6 +346,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // While a gesture is pending, `moveLive` frames are not mirrored (no per-frame copy of the workspace
       // data); the gesture end persists the positions against the layout the gesture started from.
       if (state.pending && !modelChanged) return;
+      // Positions filled in on open are not an edit: nothing is written until the person changes something.
+      if (!modelChanged && isSeeding(prev.layout.nodes, state.layout.nodes)) return;
       const layoutBase = prev.pending && !state.pending ? prev.pending.layout : prev.layout;
       const nodesChanged = state.layout.nodes !== layoutBase.nodes;
       if (!modelChanged && !nodesChanged) return;

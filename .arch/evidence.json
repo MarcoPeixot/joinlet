@@ -215,7 +215,7 @@
     "Web": [
       {
         "contains": "export interface WorkspaceState {",
-        "line": 29,
+        "line": 30,
         "path": "apps/web/src/workspace/workspace.ts",
         "snippet": "14ff4c74"
       },
@@ -2305,7 +2305,7 @@
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 37,
+        "line": 38,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 114,
+        "line": 115,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
