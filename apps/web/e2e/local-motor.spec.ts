@@ -205,7 +205,10 @@ test('a sketch changed outside with the same versions is redrawn, and an echo le
   const scene = async () => JSON.parse(await readFile(file, 'utf8').catch(() => '{"elements":[]}')) as { elements: { x: number; version: number }[] };
   const count = async () => (await scene()).elements.length;
   const start = async (x: number) => {
-    await page.keyboard.press('r');
+    // Picked on the toolbar, not with the `r` key: the key is lost while the canvas does not have the keyboard yet.
+    const rectangle = page.locator('.excalidraw [data-testid="toolbar-rectangle"]');
+    await rectangle.click({ force: true });
+    await expect(rectangle).toBeChecked();
     await page.mouse.move(x, 300);
     await page.mouse.down();
     await page.mouse.move(x + 60, 360, { steps: 5 });
