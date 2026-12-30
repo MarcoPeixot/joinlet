@@ -2625,7 +2625,7 @@
       },
       {
         "contains": "configureRuntimeDatabase(db)",
-        "line": 37,
+        "line": 40,
         "path": "apps/remote/src/collaboration.ts",
         "snippet": "e6cd1d54"
       },

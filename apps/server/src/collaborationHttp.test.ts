@@ -169,6 +169,17 @@ describe('the read-only link', () => {
   });
 });
 
+describe('what a guest reads', () => {
+  it('reads only the names the Joinlet keeps, so no other spelling reaches the trash', async () => {
+    await mkdir(join(arch, '.joinlet-trash/item/docs'), { recursive: true });
+    await writeFile(join(arch, '.joinlet-trash/item/docs/x.md'), 'apagado');
+    const read = async (path: string) => (await (await call(`/api/remote/workspace?repo=${name}&path=${encodeURIComponent(path)}`))!.json()) as { text: string | null };
+    // The long s is the same letter to a macOS disk, not to the pattern that guards the trash.
+    for (const path of ['.joinlet-trash/item/docs/x.md', '.joinlet-traſh/item/docs/x.md']) expect((await read(path)).text).toBeNull();
+    expect((await read('strukt.json')).text).not.toBeNull();
+  });
+});
+
 describe('guest writes', () => {
   it('writes the workspace files a guest edits, each checked by its own parser', async () => {
     const version = createVersion({ model: emptyModel(), layout: { nodes: {}, edges: {} } }, { id: 'v1', createdAt: '2026-09-29T12:00:00.000Z', message: 'm', author: 'human' });
