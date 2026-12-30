@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { startCollabHost } from './support/collabHost';
+import { portugueseContext, startCollabHost } from './support/collabHost';
 import type { CollabHost } from './support/collabHost';
 
 let host: CollabHost;
@@ -15,12 +15,6 @@ test.beforeEach(async () => {
 });
 test.afterEach(async () => { await host?.dispose(); });
 
-// Custom contexts do not inherit Playwright's configured Portuguese storage state.
-async function portugueseContext(browser: Browser) {
-  const context = await browser.newContext();
-  await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
-  return context;
-}
 const invite = () => host.invite;
 const nodes = (page: Page) => page.locator('.react-flow__node');
 async function rename(page: Page, id: string, to: string) {
@@ -64,8 +58,8 @@ test('two guests coedit Markdown and see diagram changes', async ({ browser }) =
   await expect.poll(() => editorA.textContent()).toBe(await editorB.textContent());
 
   await Promise.all([
-    sidebarA.getByRole('button', { name: 'Mapa' }).click(),
-    sidebarB.getByRole('button', { name: 'Mapa' }).click(),
+    sidebarA.getByRole('button', { name: 'Mapa', exact: true }).click(),
+    sidebarB.getByRole('button', { name: 'Mapa', exact: true }).click(),
   ]);
   await expect(a.getByRole('button', { name: 'Adicionar nó (N)' })).toBeEnabled();
   const before = await b.locator('.react-flow__node').count();
@@ -97,7 +91,7 @@ for (const delay of [0, 1000]) test(`two guests converge on add, rename and dele
   // before would be saved around the room and reverted by it).
   if (delay) await a.route(/CollaborationBridge-.*\.js$/, async (route) => { await new Promise((r) => setTimeout(r, delay)); await route.continue(); });
   await Promise.all([a.goto(invite()), b.goto(invite())]);
-  await Promise.all([a, b].map((page) => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Mapa' }).click()));
+  await Promise.all([a, b].map((page) => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Mapa', exact: true }).click()));
   await expect(nodes(a)).toHaveCount(3);
   await expect(nodes(b)).toHaveCount(3);
   // The seed is a valid diagram (Web → API → Banco), not "a file with errors": both guests draw its connections.
@@ -188,7 +182,7 @@ test('the read-only link shows the live workspace but changes nothing', async ({
   await expect(owner.getByRole('note').filter({ hasText: 'Somente leitura' })).toHaveCount(0);
 
   // Diagram: the viewer sees the owner's change, and cannot add a node.
-  await Promise.all([sidebarOwner.getByRole('button', { name: 'Mapa' }).click(), sidebarViewer.getByRole('button', { name: 'Mapa' }).click()]);
+  await Promise.all([sidebarOwner.getByRole('button', { name: 'Mapa', exact: true }).click(), sidebarViewer.getByRole('button', { name: 'Mapa', exact: true }).click()]);
   await expect(nodes(viewer)).toHaveCount(3);
   await expect(owner.getByRole('button', { name: 'Adicionar nó (N)' })).toBeEnabled();
   await expect(viewer.getByRole('button', { name: 'Adicionar nó (N)' })).toBeDisabled();
@@ -203,6 +197,10 @@ test('the read-only link shows the live workspace but changes nothing', async ({
   await Promise.all([sidebarOwner.getByRole('button', { name: 'Notas' }).click(), sidebarViewer.getByRole('button', { name: 'Notas' }).click()]);
   const editorOwner = owner.getByLabel('Editor do documento').locator('.cm-content');
   const editorViewer = viewer.getByLabel('Editor do documento').locator('.cm-content');
+  // A read-only link opens the document in its visual form; the text is one click away.
+  const viewerMode = viewer.getByRole('group', { name: 'Modo do documento' });
+  await expect(viewerMode.getByRole('button', { name: 'Visual' })).toHaveAttribute('aria-pressed', 'true');
+  await viewerMode.getByRole('button', { name: 'Texto' }).click();
   await expect(editorViewer).toContainText('Olá');
   await editorOwner.click();
   await owner.keyboard.press('End');
