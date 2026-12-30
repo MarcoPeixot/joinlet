@@ -216,7 +216,7 @@
 - `Domain`: `packages/core/src/model.ts#L127` — trecho esperado: `export interface DiagramModel`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
 - `Extension`: `apps/vscode/src/extension.ts#L22` — trecho esperado: `export function activate`
-- `GitHub`: `apps/remote/src/githubWorkspace.ts#L130` — trecho esperado: `export async function openGithubWorkspace`
+- `GitHub`: `apps/remote/src/githubWorkspace.ts#L175` — trecho esperado: `export async function openGithubWorkspace`
 - `GitHub`: `apps/remote/src/githubWorkspace.ts` — trecho esperado: `export async function githubReview`
 - `GitHub`: `apps/server/src/git.ts` — trecho esperado: `export async function updateGitWorktree`
 - `Local`: `apps/server/src/app.ts#L173` — trecho esperado: `export function createApp`

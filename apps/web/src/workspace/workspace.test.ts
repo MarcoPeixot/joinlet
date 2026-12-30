@@ -3,7 +3,7 @@ import type { DiagramOp } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import type { EdgeRouter } from '@strukt/layout';
 import { createMemoryAdapter, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles } from '@strukt/workspace';
-import type { Manifest } from '@strukt/workspace';
+import type { Manifest, StorageAdapter } from '@strukt/workspace';
 import { readCollaborativeDiagram, seedCollaborativeDiagram } from '@strukt/workspace/collaboration';
 import type { Saver } from '@strukt/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
