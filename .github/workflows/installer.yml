@@ -10,7 +10,11 @@ permissions: {}
 jobs:
   installer:
     name: Installer on a clean machine
-    if: github.event.workflow_run.conclusion == 'success'
+    # Only this repository's release: a fork's pull request can carry a workflow with the same name.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event != 'pull_request'
     strategy:
       fail-fast: false
       matrix:

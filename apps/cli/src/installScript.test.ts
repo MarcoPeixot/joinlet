@@ -99,7 +99,7 @@ describe.skipIf(process.platform === 'win32')('install.sh', () => {
     expect(readdirSync(shared).filter((name) => name.startsWith('v4')).map((name) => name.slice(0, 6)).sort()).toEqual(['v4.0.1', 'v4.0.2']);
   });
 
-  it.each(['John Smith', "O'Brien", 'a "b" $c'])('works from a home folder called %s', async (name) => {
+  it.each(['John Smith', "O'Brien", 'a "b" $c', 'back\\slash'])('works from a home folder called %s', async (name) => {
     const home = join(mkdtempSync(join(root, 'odd-')), name);
     mkdirSync(home);
     publish('v5.0.0');
@@ -110,15 +110,60 @@ describe.skipIf(process.platform === 'win32')('install.sh', () => {
     expect(newTerminal(home)).toBe('v5.0.0');
   });
 
-  it.skipIf(process.getuid?.() === 0)('does not claim success when a new terminal cannot find the command', async () => {
+  it.skipIf(process.getuid?.() === 0)('counts as installed, without claiming the short name, when the PATH cannot be written', async () => {
     const home = newHome();
     for (const file of ['.bashrc', '.profile']) writeFileSync(join(home, file), '', { mode: 0o444 });
     publish('v6.0.0');
     const result = await install(home);
-    expect(result.code).toBe(1);
-    expect(result.out).toContain('a new terminal still does not find');
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('A new terminal still does not find');
+    expect(result.out).toContain(`'${join(home, '.local/bin/joinlet')}' connect`);
     expect(result.out).not.toContain('Permission denied');
     expect(result.out).not.toContain('Open a new terminal');
+  });
+
+  /** The settings a new bash reads here: macOS opens login shells, Linux interactive ones. */
+  const startup = process.platform === 'darwin' ? '.profile' : '.bashrc';
+
+  it.each([
+    ['wait forever', 'sleep 60'],
+    ['replace the shell, like exec tmux', 'exec true'],
+    ['leave when there is no terminal', '[ -t 0 ] || exit 0'],
+  ])('installs and says it could not check when the shell settings %s', async (_, line) => {
+    const home = newHome();
+    writeFileSync(join(home, startup), `${line}\n`);
+    publish('v6.1.0');
+    const started = Date.now();
+    const result = await install(home);
+    expect(Date.now() - started).toBeLessThan(12_000);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Checking that a new terminal');
+    expect(result.out).toContain('Could not check');
+    expect(result.out).toContain(`'${join(home, '.local/bin/joinlet')}' connect`);
+    // The PATH line was written before the check.
+    expect(readFileSync(join(home, startup), 'utf8')).toContain('joinlet-installer');
+    expect(run(home)).toBe('v6.1.0');
+  }, 30_000);
+
+  it('does not wait for a process the shell settings leave running', async () => {
+    const home = newHome();
+    writeFileSync(join(home, startup), 'sleep 20 &\n');
+    publish('v6.2.0');
+    const started = Date.now();
+    const result = await install(home);
+    expect(Date.now() - started).toBeLessThan(8_000);
+    expect(result.out).toContain('Open a new terminal');
+  }, 30_000);
+
+  it('puts joinlet on the PATH of fish, and shows the command when it cannot check', async () => {
+    const home = newHome(), fish = join(mkdtempSync(join(root, 'fish-')), 'fish');
+    writeFileSync(fish, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    publish('v6.3.0');
+    const result = await install(home, { SHELL: fish });
+    const bin = join(home, '.local/bin');
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(`fish_add_path '${bin}'`);
+    expect(readFileSync(join(home, '.config/fish/conf.d/joinlet.fish'), 'utf8')).toBe(`# joinlet-installer\ncontains -- '${bin}' $PATH; or set -gx PATH '${bin}' $PATH\n`);
   });
 
   it('installs a chosen version', async () => {
