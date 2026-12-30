@@ -79,6 +79,8 @@ export function createCollaborationStore(options: {
     projection?: Promise<void>; since?: number; stored: number; live: number;
     /** The item was deleted (see `deletedItem`): nothing is written until its files are back (an undone delete). */
     gone?: boolean;
+    /** The last projection sent to storage: a write that failed after storing it must not read back as an outside one. */
+    attempted?: { files: Record<string, string | null>; base: Uint8Array };
   };
   const active = new Map<string, Entry>();
   const delay = options.delayMs ?? 1500;
@@ -166,17 +168,26 @@ export function createCollaborationStore(options: {
         return;
       }
       entry.gone = false;
+      // Merging our own write into a doc that already holds it would type everything again.
+      const sent = entry.attempted;
+      if (sent && JSON.stringify(disk) === JSON.stringify(sent.files)) { entry.baseline = sent.files; entry.base = sent.base; }
       if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
       const vector = Y.encodeStateVector(entry.doc);
       const files = projectedCollaborationFiles(entry.doc, item, report(name));
       const base = Y.encodeStateAsUpdate(entry.doc);
       const mutations=Object.entries(files).filter(([path,text])=>disk[path]!==text).map(([path,text])=>({path,text,expected:disk[path]??null}));
+      entry.attempted = { files, base };
+      // What is stored is the baseline from then on: recorded before anything else that may fail or kill the host.
+      const stored = async () => {
+        entry.baseline = files;
+        entry.base = base;
+        await options.persistence.baseline(name, files);
+      };
       await writeBatch(adapter,mutations);
+      // A flushing adapter (GitHub) only stages until `flush`, which commits the context along with the files.
+      if (!adapter.flush) await stored();
       await refreshGeneratedContext(adapter);
-      await adapter.flush?.();
-      entry.baseline = files;
-      entry.base = base;
-      await options.persistence.baseline(name, files);
+      if (adapter.flush) { await adapter.flush(); await stored(); }
       options.onProjected?.(name,mutations.map(change=>change.path));
       const now = Y.encodeStateVector(entry.doc);
       if (now.length !== vector.length || now.some((byte, index) => byte !== vector[index])) schedule(name, 0);
