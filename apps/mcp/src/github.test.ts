@@ -1,3 +1,6 @@
+import { cpSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { publishRepo } from '@strukt/git/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanupDirs, connectClient, fakeRunner, isErrorOf, openTestWorkspace, textOf } from './testing';
 
@@ -7,38 +10,32 @@ const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
 const isGit = (first: string, includes?: string) => (cmd: string, args: readonly string[]) =>
   cmd === 'git' && args[0] === first && (includes === undefined || args.includes(includes));
 
-function publishRunner() {
-  return fakeRunner({
-    files: { main: { 'strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}' } },
-    responses: [
-      { when: isGit('rev-parse', '--is-inside-work-tree'), result: ok('true\n') },
-      { when: isGit('rev-parse'), result: { code: 128, stdout: '', stderr: 'not found' } },
-      { when: isGit('status'), result: ok(' M .arch/diagrams/a.strukt.json\n') },
-      { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
-      { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('main\n') },
-      { when: (cmd, args) => cmd === 'gh' && args[0] === 'pr', result: ok('https://github.com/x/y/pull/9\n') },
-      { when: () => true, result: ok() },
-    ],
-  });
+/** The MCP workspace in a real repository with a real remote; only `gh` is simulated. */
+async function publishable() {
+  const ws = await openTestWorkspace();
+  const repo = publishRepo();
+  cpSync(join(ws.root, '.arch'), join(repo.dir, '.arch'), { recursive: true });
+  return { ws: { ...ws, root: repo.dir }, runner: repo.runner, home: repo.home };
 }
 
-describe('MCP GitHub tools', () => {
+describe('MCP GitHub tools', { timeout: 30_000 }, () => {
   it('publishes through the injected runner', async () => {
-    const ws = await openTestWorkspace();
-    const { client, close } = await connectClient(ws, { runner: publishRunner() });
+    const { ws, runner, home } = await publishable();
+    const { client, close } = await connectClient(ws, { runner });
     const result = await client.callTool({ name: 'publish', arguments: { title: 'Fila de pedidos', body: 'Adiciona a fila.' } });
     expect(isErrorOf(result)).toBe(false);
-    expect(textOf(result)).toContain('PR aberto: https://github.com/x/y/pull/9');
+    expect(textOf(result)).toContain('PR aberto: https://github.com/x/y/pull/1');
     await close();
+    rmSync(home, { recursive: true, force: true });
   });
 
   it('reports the opened PR to the server hook, and not a failed one', async () => {
-    const ws = await openTestWorkspace();
+    const { ws, runner, home } = await publishable();
     const events: unknown[] = [];
     ws.notify = (event) => void events.push(event);
-    const { client, close } = await connectClient(ws, { runner: publishRunner() });
+    const { client, close } = await connectClient(ws, { runner });
     await client.callTool({ name: 'publish', arguments: { title: 'Fila de pedidos' } });
-    expect(events).toEqual([{ event: 'pr', title: 'Fila de pedidos', url: 'https://github.com/x/y/pull/9', branch: expect.stringContaining('strukt/fila-de-pedidos-') }]);
+    expect(events).toEqual([{ event: 'pr', title: 'Fila de pedidos', url: 'https://github.com/x/y/pull/1', branch: expect.stringContaining('strukt/fila-de-pedidos-') }]);
     await close();
     const failing = await openTestWorkspace();
     failing.notify = (event) => void events.push(event);
@@ -46,6 +43,7 @@ describe('MCP GitHub tools', () => {
     await other.client.callTool({ name: 'publish', arguments: { title: 'x' } });
     expect(events).toHaveLength(1);
     await other.close();
+    rmSync(home, { recursive: true, force: true });
   });
 
   it('explains a missing gh instead of failing silently', async () => {
