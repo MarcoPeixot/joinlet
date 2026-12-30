@@ -180,7 +180,7 @@ describe('the manifest is shared by every guest (P1: a second guest\'s new item 
     const cris = createRemoteAdapter(session);
     await cris.read('strukt.json'); // Cris loads the list: only Mapa
     const merged: { base: string | null; theirs: string }[] = [];
-    cris.onManifestMerged((update) => merged.push(update));
+    cris.onManifestMerged((update) => { merged.push(update); update.accept?.(); }); // the app applies it
     remote.state.text = printManifest(manifest('mapa', 'do-ana')); // Ana saved her item meanwhile
     await cris.write('strukt.json', printManifest(manifest('mapa', 'do-cris')));
     expect((JSON.parse(remote.state.text) as Manifest).diagrams.map((d) => d.slug)).toEqual(['mapa', 'do-ana', 'do-cris']);
@@ -212,7 +212,11 @@ describe('the manifest is shared by every guest (P1: a second guest\'s new item 
     const first = await guest.read('strukt.json');
     expect(await guest.pollManifest()).toBeNull();
     remote.state.text = printManifest(manifest('mapa', 'novo'));
-    expect(await guest.pollManifest()).toEqual({ base: first, theirs: remote.state.text });
+    const update = await guest.pollManifest();
+    expect(update).toMatchObject({ base: first, theirs: remote.state.text });
+    // Offered again until the app says it holds it.
+    expect(await guest.pollManifest()).toMatchObject({ theirs: remote.state.text });
+    update!.accept!();
     expect(await guest.pollManifest()).toBeNull();
   });
 
