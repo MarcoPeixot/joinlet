@@ -4,7 +4,7 @@ import { systemMessage, uiText } from '../i18n';
 import { BOARD_PATH, MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
-import { forgetRemoved, mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
+import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
 
 export interface RemoteSession {
@@ -107,11 +107,17 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   }
   /** A read-only link sends no write; a `comment` link still writes comments (the host holds it to its own rule). */
   const blocked = (path: string) => session.readOnly === true && !(session.role === 'comment' && path.startsWith('comments/'));
+  /** Bytes being sent with `keepalive`: the browser allows 64 KB at a time. */
+  let leaving = 0;
   const post = async (path: string, body: Record<string, unknown>) => {
+    const text = JSON.stringify({ repo: session.repo, ...body });
+    // A save still on its way when the tab closes or reloads is delivered anyway. A larger one only has the warning.
+    const size = new TextEncoder().encode(text).length, keepalive = leaving + size <= 60_000;
+    if (keepalive) leaving += size;
     const data = await request(path, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': session.csrf },
-      body: JSON.stringify({ repo: session.repo, ...body }),
-    });
+      body: text, keepalive,
+    }).finally(() => { if (keepalive) leaving -= size; });
     if (typeof data.revision === 'number') {
       revision = data.revision;
       revisionCheckedAt = Date.now();
@@ -148,20 +154,73 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     // The app does not hold the merge yet: its own text stays the base until it does.
     baseline.set(MANIFEST_PATH, text);
     seenManifest = text;
-    const update = listUpdate(merged.base, mine, mine);
+    const update = listUpdate(merged.base, mine);
     for (const listener of [...mergedListeners]) listener(update);
   };
   /** Files whose stored text is a merge this tab's data does not have: what the tab has, and what is stored. */
   const diverged = new Map<string, { app: string; server: string }>();
   const warned = new Set<string>();
-  /** An update of the list for the app; `next` becomes the base only if nothing moved it while the app applied. */
-  const listUpdate = (base: string | null, theirs: string, next: string): ManifestUpdate => {
+  /**
+   * An update of the list for the app. Once the app holds it, it is the base, additions too (else what another person
+   * deletes later reads as added here and comes back); not if a save moved the base while the app was applying.
+   */
+  const listUpdate = (base: string | null, theirs: string): ManifestUpdate => {
     const at = baseline.get(MANIFEST_PATH) ?? null;
     return { base, theirs, accept: () => {
       if ((baseline.get(MANIFEST_PATH) ?? null) !== at) return;
       seenManifest = theirs;
-      baseline.set(MANIFEST_PATH, next);
+      baseline.set(MANIFEST_PATH, theirs);
     } };
+  };
+  /**
+   * A new item, its file and the list in one request. Apart from `batch`: a taken file refuses all of it (the caller
+   * picks another name), and nothing is remembered when there is no answer, as the caller renames and saves again.
+   */
+  const claim = async (changes: { path: string; text: string | null; expected: string | null }[], path: string) => {
+    const sent = changes.map((change) => ({ ...change, expected: change.path === MANIFEST_PATH ? baseline.get(MANIFEST_PATH) ?? null : null }));
+    const manifest = sent.find((change) => change.path === MANIFEST_PATH)!;
+    const stored = async (file: string) => (await request(`${endpoint}&path=${encodeURIComponent(file)}`)).text as string | null;
+    let merged: { base: string | null } | undefined;
+    // The host adds the item to its list as it is now, and applies one id once: a lost answer is simply asked again.
+    const create = { path, id: crypto.randomUUID() };
+    let lost = 0;
+    manifestWrites++;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const answer = await post('/api/remote/workspace', { changes: sent, merges: true, create });
+          if (typeof answer.manifest === 'string' && answer.manifest !== manifest.text) {
+            merged ??= { base: manifest.expected };
+            manifest.text = answer.manifest;
+          }
+          break;
+        } catch (error) {
+          if (!(error instanceof StorageConflict)) {
+            if (lost++ < 2) { attempt--; continue; }
+            throw error;
+          }
+          if (attempt >= MANIFEST_RETRIES) throw error;
+          const theirs = await stored(MANIFEST_PATH);
+          if (theirs === manifest.expected || await stored(path) !== null) throw error;
+          merged ??= { base: manifest.expected };
+          if (theirs !== null) manifest.text = mergeManifestTexts(manifest.expected, manifest.text!, theirs);
+          manifest.expected = theirs;
+        }
+      }
+    } finally { manifestWrites++; }
+    for (const change of sent) {
+      baseline.set(change.path, change.text);
+      if (!knownFiles.includes(change.path)) knownFiles.push(change.path);
+    }
+    seenManifest = manifest.text;
+    if (merged) {
+      // As in `batch`: the text this tab sent stays the base until the app holds the merge.
+      const mine = changes.find((change) => change.path === MANIFEST_PATH)!.text;
+      baseline.set(MANIFEST_PATH, mine);
+      seenManifest = mine;
+      const update = listUpdate(merged.base, manifest.text!);
+      for (const listener of [...mergedListeners]) listener(update);
+    }
   };
   /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
   const remember = (path: string, text: string | null) => {
@@ -192,9 +251,10 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       baseline.set(path, text);
       if (!knownFiles.includes(path)) knownFiles.push(path);
     },
-    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[]) {
+    ...(session.mode === 'cloud' && !session.readOnly ? { async batch(changes: {path:string;text:string|null;expected:string|null}[], options?: {claim?:string}) {
       const writable = changes.filter(change => !(session.mode === 'cloud' && change.path.startsWith('context/')) && !blocked(change.path));
       if (!writable.length) return;
+      if (options?.claim) return claim(writable, options.claim);
       const manifest = writable.find(change => change.path === MANIFEST_PATH);
       let mergedBase: string | null | undefined;
       /** Both sides changed the same thing: that file is left as stored and the rest of the batch goes on. */
@@ -294,7 +354,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
         }
       } finally {if(manifest)manifestWrites++;}
       if(mergedBase!==undefined && manifest?.text) {
-        const update=listUpdate(mergedBase,manifest.text,manifest.text);
+        const update=listUpdate(mergedBase,manifest.text);
         for(const listener of [...mergedListeners])listener(update);
       }
       if(conflicted.length) {
@@ -350,7 +410,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (theirs === null || mark !== manifestWrites || theirs === seenManifest) return null;
       const base = baseline.get(MANIFEST_PATH) ?? null;
       if (theirs === base) { seenManifest = theirs; return null; }
-      return listUpdate(base, theirs, base === null ? theirs : forgetRemoved(base, theirs));
+      return listUpdate(base, theirs);
     },
     onManifestMerged(listener) {
       mergedListeners.add(listener);
