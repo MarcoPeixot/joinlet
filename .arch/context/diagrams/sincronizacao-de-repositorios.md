@@ -266,7 +266,7 @@
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L42` — trecho esperado: `new RepositoryEngine(reader, adapter, analyzer)`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L44` — trecho esperado: `const instructions=args.check?`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L45` — trecho esperado: `locale: repositoryLocale(Intl.DateTimeFormat()`
-- `edge:Connector→Hub`: `apps/server/src/connector.ts#L182` — trecho esperado: `post('/api/repository-connector/update'`
+- `edge:Connector→Hub`: `apps/server/src/connector.ts#L197` — trecho esperado: `post('/api/repository-connector/update'`
 - `edge:Connector→Local`: `apps/server/src/connector.ts#L153` — trecho esperado: `service=createRepositoryService`
 - `edge:Editor→Hub`: `apps/web/src/panels/RepositoryConnection.tsx#L110` — trecho esperado: `request('/api/repositories/github',{repo,branch,locale:getLocale()})`
 - `edge:Editor→Local`: `apps/web/src/panels/RepositoryConnection.tsx#L47` — trecho esperado: `request('/api/repositories',{dir,locale:getLocale()})`

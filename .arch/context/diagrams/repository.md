@@ -595,10 +595,10 @@
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSanitize.ts#L1` — trecho esperado: `import { CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DEFAULT_STYLE, DIRECTIONS, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, own, validParents } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSqlite.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationStore.ts#L1` — trecho esperado: `import { writeBatch } from './repository/transaction';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L3` — trecho esperado: `'node:fs/promises'`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L4` — trecho esperado: `'node:path'`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L3` — trecho esperado: `'node:fs'`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L4` — trecho esperado: `'node:fs/promises'`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L5` — trecho esperado: `'node:path'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/health.ts#L1` — trecho esperado: `import { open, readFile, realpath, stat } from 'node:fs/promises';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/health.ts#L2` — trecho esperado: `'node:path'`
 - `repo_d5a16586640c40`: `packages/ops/package.json#L2` — trecho esperado: `"name": "@strukt/ops",`
 - `repo_d5a16586640c40`: `packages/ops/src/check.ts#L1` — trecho esperado: `import { applyOps, emptyModel } from '@strukt/core';`
 - `repo_d5a16586640c40`: `packages/ops/src/index.ts#L1` — trecho esperado: `export {`
