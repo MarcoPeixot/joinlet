@@ -1,13 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { uiText } from '../i18n';
 import { Button } from '../ui/Button';
-import { keptStore, otherAccount, unsentEntries } from '../workspace/unsent';
+import { authorOf, hasSavedText, textsOf } from '../workspace/unsent';
 
-/** What was typed here and never reached the workspace, to be copied by someone who can no longer get in. */
-export function SavedTexts({ repo, member }: { repo: string; member?: string }) {
+/**
+ * What was typed here and never reached the workspace, to be copied by who typed it. Only the server says who that is,
+ * asked now: the tab may have changed hands. Signed out, it only says that there is something.
+ */
+export function SavedTexts({ apiBase = '/api' }: { apiBase?: string }) {
   const [copied, setCopied] = useState<string | null>(null);
-  const texts = [...unsentEntries(repo, member), ...keptStore.getState().kept.filter((kept) => kept.repo === repo && !otherAccount(kept.member, member))].filter((entry) => entry.text);
-  return texts.map(({ key, item, text, title }) => {
+  const [asked, setAsked] = useState<{ author?: string } | null>(null);
+  const waiting = hasSavedText();
+  useEffect(() => {
+    if (!waiting) return;
+    let on = true;
+    void fetch(`${apiBase}/remote/session`)
+      .then((response) => response.json())
+      .then((body: { member?: string; account?: string }) => authorOf(body), () => undefined)
+      .then((author) => { if (on) setAsked({ author }); });
+    return () => { on = false; };
+  }, [apiBase, waiting]);
+  if (!asked) return null;
+  if (!asked.author) return <p>{uiText("Há texto não enviado guardado neste navegador. Entre com a mesma conta que o digitou para recuperá-lo.")}</p>;
+  return textsOf(asked.author).map(({ key, item, text, title }) => {
     const label = uiText("Texto de \"{0}\" que não foi enviado", [title ?? item.slice(item.indexOf(':') + 1)]);
     return (
       <div key={key} className="flex w-full flex-col gap-2 text-left">

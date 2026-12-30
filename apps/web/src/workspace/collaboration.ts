@@ -2,7 +2,7 @@ import { BETA_PLAN } from '@strukt/workspace';
 import { uiText } from '../i18n';
 import { printDiagramJson } from '@strukt/json';
 import * as Y from 'yjs';
-import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
+import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, COLLAB_WORKSPACE_FULL, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
 import type { PresenceState } from '@strukt/workspace/collaboration';
 import { showToast } from '../ui/uiStore';
 import { ACCESS_ENDED, accessEnded, accessStore, checkSession } from './accessEnded';
@@ -10,7 +10,7 @@ import { bumpCollaborationEpoch } from './collaborationView';
 import { nudgeManifestSync } from './manifestSync';
 import { deletedHere } from './navigation';
 import type { RemoteSession } from './remote';
-import { keepText, keptStore, quarantined, readUnsent, removeUnsent, titleOf, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { authorOf, keepText, keptStore, quarantined, readUnsent, removeUnsent, titleOf, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
 
 /** The host refuses updates above ~1 MB; stay under it so a big paste is never sent (and never loops). */
 export const MAX_UPDATE_BYTES = 900_000;
@@ -63,6 +63,10 @@ export class CollaborationClient {
   private stored = true;
   /** True after the host said it could not write the room to its file, until it does. */
   unwritten = false;
+  /** ...because the workspace is full. */
+  full = false;
+  /** This tab changed the room, so what it shows may hold what a restored copy of the room lacks. */
+  private typed = false;
   /** The doc is past what the file can hold. */
   oversize = false;
   /** Acknowledged, but the host has not said it wrote the file yet. */
@@ -108,9 +112,10 @@ export class CollaborationClient {
       this.title = titleOf(this.item) ?? this.title;
       this.measure();
       if (origin === this) return;
+      this.typed = true;
       this.unsent = this.unsent ? Y.mergeUpdates([this.unsent, update]) : update;
       this.text = this.content() || this.text;
-      this.stored = writeUnsent(this.unsentKey, this.unsent, this.text, this.session.member, this.title);
+      this.stored = writeUnsent(this.unsentKey, this.unsent, this.text, authorOf(this.session), this.title);
       if (this.synced && this.socket?.readyState === WebSocket.OPEN) this.send(update);
       // Left out of this connection: a later ACK must not count it as confirmed.
       else this.synced = false;
@@ -125,7 +130,7 @@ export class CollaborationClient {
     // A viewer's updates are never accepted, so there is nothing it could deliver.
     if (this.session.readOnly) return null;
     const taken: { key: string; update: Uint8Array }[] = [];
-    for (const { key, update, text } of readUnsent(this.room, this.session.member)) {
+    for (const { key, update, text } of readUnsent(this.room, authorOf(this.session))) {
       if (key === this.unsentKey || quarantined.has(key)) continue;
       try { Y.applyUpdate(this.doc, update, this); } catch { removeUnsent(key); continue; }
       this.text = !this.text || this.text === text ? text : `${this.text}\n\n---\n\n${text}`;
@@ -134,7 +139,7 @@ export class CollaborationClient {
     if (!taken.length) return null;
     const added = Y.mergeUpdates(taken.map((copy) => copy.update));
     this.unsent = this.unsent ? Y.mergeUpdates([this.unsent, added]) : added;
-    if (writeUnsent(this.unsentKey, this.unsent, this.content() || this.text, this.session.member, this.title)) for (const { key } of taken) removeUnsent(key);
+    if (writeUnsent(this.unsentKey, this.unsent, this.content() || this.text, authorOf(this.session), this.title)) for (const { key } of taken) removeUnsent(key);
     return added;
   }
 
@@ -170,7 +175,7 @@ export class CollaborationClient {
 
   /** Puts what was not sent where the person can copy it; false leaves this browser's copy where it is. */
   private keep(text: string): boolean {
-    const stored = keepText({ repo: this.session.repo, item: this.item, text, title: this.title, member: this.session.member });
+    const stored = keepText({ repo: this.session.repo, item: this.item, text, title: this.title, member: authorOf(this.session) });
     if (!stored) quarantined.add(this.unsentKey);
     return stored;
   }
@@ -325,6 +330,7 @@ export class CollaborationClient {
       this.synced = false;
       this.serverVector = null;
       this.error = null;
+      this.full = false;
       this.unwritten = false; // the host says so again on join if the file is still behind
       this.unprojected = false;
       this.expect(JOIN_TIMEOUT_MS);
@@ -342,7 +348,11 @@ export class CollaborationClient {
         if (!this.synced && this.serverVector) {
           // Before applying: sending a recreated room what the old one gave us would write it all twice.
           const now = Y.decodeStateVector(this.serverVector);
-          if (this.seen && [...this.seen].some(([writer, clock]) => (now.get(writer) ?? 0) < clock)) return this.discard(this.dirty ? ROOM_REPLACED : ROOM_RESET);
+          if (this.seen && [...this.seen].some(([writer, clock]) => (now.get(writer) ?? 0) < clock)) {
+            // Confirmed text leaves the screen too when the room went back: what this tab typed goes to the box.
+            if (!this.dirty && this.typed) this.keep(this.content() || this.text);
+            return this.discard(this.dirty ? ROOM_REPLACED : ROOM_RESET);
+          }
           this.seen = now;
         }
         try { Y.applyUpdate(this.doc, data, this); this.ready = true; } catch { return this.discard(uiText("Não foi possível ler a atualização recebida. A sessão foi recarregada.")); }
@@ -370,7 +380,9 @@ export class CollaborationClient {
         // A projection failure only shows; a refused update is followed by a 1011 close (see onclose), which rebuilds.
         this.status = 'error';
         this.unwritten = true;
-        this.error = new TextDecoder().decode(data) || uiText("O servidor recusou a alteração.");
+        const said = new TextDecoder().decode(data);
+        this.full = said === COLLAB_WORKSPACE_FULL;
+        this.error = said || uiText("O servidor recusou a alteração.");
       } else if (packet[0] === COLLAB_GONE) {
         // Deleted by someone (or `git rm`): the host no longer writes it; never keep editing or reconnecting.
         this.retire();
@@ -383,6 +395,7 @@ export class CollaborationClient {
         this.status = 'connected';
         this.error = null;
         this.unwritten = false;
+        this.full = false;
         this.unprojected = false;
       }
       this.emit();
@@ -465,7 +478,7 @@ function publishSync(): void {
   const sync = dirty.some((client) => client.status !== 'connected' && !client.unwritten) ? 'offline'
     : [...live].some((client) => client.unwritten || client.oversize) ? 'unwritten'
     : dirty.length || elsewhere || [...live].some((client) => client.unprojected) ? 'saving' : 'saved';
-  unsentStore.setState({ sync, volatile: dirty.some((client) => client.volatile) || keptStore.getState().kept.some((entry) => entry.unstored) });
+  unsentStore.setState({ sync, full: [...live].some((client) => client.full), volatile: dirty.some((client) => client.volatile) || keptStore.getState().kept.some((entry) => entry.unstored) });
 }
 keptStore.subscribe(publishSync);
 
@@ -479,7 +492,7 @@ async function sweepUnsent(session: RemoteSession, exists: Exists): Promise<void
   // Without Web Locks (plain http on a LAN) every copy is taken over; applying one twice changes nothing.
   const held = new Set((await globalThis.navigator?.locks?.query())?.held?.map((lock) => lock.name));
   if (watched?.repo !== session.repo) return;
-  for (const { key, item } of unsentEntries(session.repo, session.member)) {
+  for (const { key, item } of unsentEntries(session.repo, authorOf(session))) {
     if (held.has(key) || quarantined.has(key) || deletedHere.has(item)) continue;
     if (!present(exists, item)) { bury(session, key); continue; }
     const client = clients.get(JSON.stringify([session.repo, item]));
@@ -490,15 +503,15 @@ async function sweepUnsent(session: RemoteSession, exists: Exists): Promise<void
 
 /** A copy of an item somebody else deleted: it can no longer be delivered, so it is offered back. */
 function bury(session: RemoteSession, key: string): void {
-  const copy = unsentEntries(session.repo, session.member).find((entry) => entry.key === key);
+  const copy = unsentEntries(session.repo, authorOf(session)).find((entry) => entry.key === key);
   if (!copy || [...live].some((client) => client.unsentKey === key)) return;
-  if (keepText({ repo: session.repo, item: copy.item, text: copy.text, title: copy.title ?? titleOf(copy.item), member: session.member })) removeUnsent(key);
+  if (keepText({ repo: session.repo, item: copy.item, text: copy.text, title: copy.title ?? titleOf(copy.item), member: authorOf(session) })) removeUnsent(key);
   else quarantined.add(key);
 }
 
 export function watchUnsentEdits(session: RemoteSession, exists: Exists): () => void {
   if (session.readOnly) return () => {};
-  watched = { repo: session.repo, member: session.member, exists };
+  watched = { repo: session.repo, member: authorOf(session), exists };
   const sweep = () => void sweepUnsent(session, exists);
   const timer = setInterval(sweep, SWEEP_MS);
   window.addEventListener?.('storage', publishSync);

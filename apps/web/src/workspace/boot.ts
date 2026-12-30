@@ -269,8 +269,8 @@ export async function bootWorkspace(): Promise<void> {
     }
     if (remote?.kind === 'ready') {
       opening = remote.session;
-      // For a failed reload of this tab: whose unsent text it may offer to copy.
-      writePlace('session', { repo: remote.session.repo, member: remote.session.member });
+      // For a reload after the session expired: this tab was signed in.
+      writePlace('session', true);
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       // The session already carries the plan; only a host that sends none (a shared link) is asked.
       if (remote.session.beta) acceptAccessPlan(remote.session.beta);

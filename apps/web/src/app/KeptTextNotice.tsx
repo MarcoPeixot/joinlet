@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { useStore } from 'zustand';
 import { uiText } from '../i18n';
 import { Button } from '../ui/Button';
+import { accessStore } from '../workspace/accessEnded';
 import { dropKept, keptStore, otherAccount } from '../workspace/unsent';
 
 /** What the server refused stays on screen (and across reloads) until the person has taken it. */
 export function KeptTextNotice({ repo, member }: { repo: string | undefined; member?: string }) {
   const entry = useStore(keptStore, (state) => state.kept.find((kept) => kept.repo === repo && !otherAccount(kept.member, member)));
   const [copied, setCopied] = useState<string | null>(null);
-  if (!entry) return null;
+  // Once the access ended this tab no longer knows who is signed in: `LiveNotices` asks before showing anything.
+  const ended = useStore(accessStore, (state) => state.ended !== null);
+  if (!entry || ended) return null;
   return (
     <div role="alertdialog" aria-label={uiText("Texto não aceito")} className="sk-float fixed bottom-20 left-1/2 z-50 flex w-[min(560px,92vw)] -translate-x-1/2 flex-col gap-2 p-3 text-caption text-ink">
       <p>{uiText("O servidor não aceitou o que foi escrito em \"{0}\". O texto está abaixo, para copiar.", [entry.title ?? entry.item.slice(entry.item.indexOf(':') + 1)])}</p>

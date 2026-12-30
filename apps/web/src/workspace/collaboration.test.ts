@@ -6,7 +6,7 @@ import { uiStore } from '../ui/uiStore';
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
 import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator, watchUnsentEdits } from './collaboration';
-import { dropKept, keptStore, readUnsent, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
+import { authorOf, textsOf, dropKept, keptStore, readUnsent, unsentEntries, unsentRoom, unsentStore, writeUnsent } from './unsent';
 import { deletedHere } from './navigation';
 
 class FakeSocket {
@@ -529,5 +529,20 @@ describe('copies of another account', () => {
     expect(readUnsent(unsentRoom('cloud:a', 'doc:x'), 'u:2')).toEqual([]);
     expect(unsentEntries('cloud:a', 'u:2')).toEqual([]);
     expect(unsentEntries('cloud:a', 'u:1')).toHaveLength(1);
+  });
+});
+
+describe('a GitHub repository session (no `member`)', () => {
+  it('keeps one account\'s text from another', () => {
+    expect(authorOf({ account: 'gh:1' })).toBe('gh:1');
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', new Proxy({
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    }, { ownKeys: () => [...saved.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }));
+    writeUnsent(`${unsentRoom('org/repo', 'doc:x')}tab`, new Uint8Array([0, 0]), 'de quem digitou', authorOf({ account: 'gh:1' }));
+    expect(readUnsent(unsentRoom('org/repo', 'doc:x'), authorOf({ account: 'gh:2' }))).toEqual([]);
+    expect(textsOf('gh:2')).toEqual([]);
+    expect(textsOf('gh:1')).toHaveLength(1);
   });
 });

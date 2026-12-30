@@ -144,6 +144,7 @@ export function createHostedStore(
             throw new HostedError(
               413,
               "Workspace storage limit reached (25 MB). Export or remove unused files.",
+              "workspace_full",
             );
           db.query(
             "INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)",
@@ -163,7 +164,7 @@ export function createHostedStore(
             if(change.path===MANIFEST_PATH && change.text!==null) assertBetaManifest(before,change.text,auth.beta.accountPlan(ownerId));
             bytes += Buffer.byteLength(change.text??'')-Buffer.byteLength(before??'');
           }
-          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES) throw new HostedError(413,'Workspace storage limit reached.');
+          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES) throw new HostedError(413,'Workspace storage limit reached.','workspace_full');
           for(const change of changes) {
             if(change.text===null) db.query('DELETE FROM hosted_files WHERE workspace=? AND path=?').run(workspace,change.path);
             else db.query('INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(workspace,change.path,change.text);
@@ -262,7 +263,9 @@ export function createHostedStore(
       login?: string;
     }, requestedWorkspace?: string): HostedAccess {
       const workspace = requestedWorkspace ?? workspaceFor(user.userId);
-      if(owner(workspace)!==user.userId)throw new HostedError(403,'This account cannot access that workspace.');
+      // A workspace that does not exist answers like somebody else's: an id says nothing by itself.
+      const held = db.query("SELECT owner FROM hosted_workspaces WHERE id=?").get(workspace) as { owner: number } | null;
+      if(held?.owner!==user.userId)throw new HostedError(403,'This account cannot access that workspace.');
       return {
         workspace,
         ownerId: user.userId,
@@ -414,6 +417,7 @@ export function createHostedStore(
       });
       return cookie;
     },
+    guestMember: (cookie: string) => `g:${hash(cookie)}`,
     guest(cookie: string): HostedAccess | null {
       const id = hash(cookie),
         row = db

@@ -66,16 +66,17 @@ export function signInAgain(workspace: string | null): void {
 
 /** A link this account cannot open: signs out and asks for another one, on the same link. */
 export async function switchAccount(): Promise<void> {
+  await dropEndedInvite();
   const session = await fetch('/api/remote/session').then((response) => response.json()) as { csrf?: string };
   if (session.csrf) await signOut(session.csrf);
   signInAgain(null);
 }
 
-/** Out of a share that ended: asking once more makes the host drop the dead invite cookie before the page reloads. */
+/** The host keeps the cookie of an invite that ended until its holder moves on (it still says who they were). */
+const dropEndedInvite = () => fetch('/api/remote/session?leave=1').catch(() => null);
+
+/** Out of a share that ended, or of a link this account cannot open, back to this account's own workspace. */
 export async function leaveShare(): Promise<void> {
-  await fetch('/api/remote/session').catch(() => null);
+  await dropEndedInvite();
   location.assign(appUrl());
 }
-
-/** Back to this account's own workspace. */
-export const leaveLink = (): void => location.assign(appUrl());

@@ -55,7 +55,7 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const LOOPBACK_ADDRESS = /^(127\.|::1$|::ffff:127\.)/;
 const DENIAL_GAP_MS = 60_000;
 /** Who owns a guest's comments for the write rule (`checkCommentWrite`); the session hands it to the app as `member`. */
-const inviteOwner = (invite: Invite): string => `i:${invite.id}`;
+const inviteOwner = (invite: { id: string }): string => `i:${invite.id}`;
 const INVITE_ENDED = 'Este convite foi revogado ou expirou. Peça um novo link a quem compartilhou.';
 const COOKIE_SECONDS = 86_400;
 /** Writes one invite may make in a window (an editor's saves come in bursts; a flood is not). */
@@ -278,7 +278,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (found.status === 'live') return { invite: found.invite };
     if (found.status === 'dead') {
       denied(null, ip, 'ended_invite');
-      return refuse(request, 401, INVITE_ENDED, { code: 'invite_ended' });
+      return refuse(request, 401, INVITE_ENDED, { code: 'invite_ended', member: inviteOwner(found) });
     }
     // Past the limit, tokens that open nothing are refused without counting; the same token is counted once.
     const wait = limiter.blocked(ip);

@@ -16,6 +16,8 @@ export interface RemoteSession {
   readOnly?: boolean;
   /** Who owns this guest's comments for the host's write rule (the invite's id): see `checkCommentWrite`. */
   member?: string;
+  /** A GitHub repository session's account: only says whose unsent text is whose (`authorOf`). */
+  account?: string;
   /** The plan as `/api/remote/plan` would answer it. */
   beta?: { plan?: unknown; accountPlan?: unknown };
 }
