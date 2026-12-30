@@ -198,7 +198,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:12`
-- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:6`
+- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:5`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
 - ws — `apps/remote/src/accountDeletionSmoke.ts:6`
