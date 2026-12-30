@@ -86,9 +86,13 @@ const waits = (op: CommentOp, file: CommentsFile, kept: readonly CommentOp[]): b
   if (op.op !== 'edit' && op.op !== 'remove') return false;
   return !thread.messages.some((entry) => entry.id === op.message) && kept.some((other) => other.op === 'reply' && other.message.id === op.message);
 };
-/** Someone else wrote in the conversation after this removal of it was asked for. */
-const answered = (op: Extract<CommentOp, { op: 'delete' }>, file: CommentsFile, me: string): boolean =>
-  !!file.threads.find((thread) => thread.id === op.thread)?.messages.some((entry) => entry.deleted === undefined && entry.owner !== me && !op.seen?.includes(entry.id));
+/**
+ * Whoever answers after asking for a removal has changed their mind, the asker included: the conversation holds a
+ * message the removal had not seen, or a reply written after it is still waiting.
+ */
+const answered = (op: Extract<CommentOp, { op: 'delete' }>, file: CommentsFile, later: readonly CommentOp[]): boolean =>
+  later.some((other) => other.op === 'reply' && other.thread === op.thread)
+  || !!file.threads.find((thread) => thread.id === op.thread)?.messages.some((entry) => entry.deleted === undefined && !op.seen?.includes(entry.id));
 const tryApply = (file: CommentsFile, op: CommentOp): CommentsFile => { try { return applyCommentOp(file, op); } catch { return file; } };
 
 /**
@@ -143,10 +147,11 @@ export function createCommentsStore(deps: CommentsDeps) {
     resend = false;
     const slot = deps.outbox?.slot(target);
     // One at a time: a change that no longer fits (its conversation is gone) does not hold the others back.
-    for (const op of slot ? deps.outbox!.list(slot) : []) {
-      if (op.op === 'delete' && answered(op, base, deps.who().owner)) {
+    const kept = slot ? deps.outbox!.list(slot) : [];
+    for (const [index, op] of kept.entries()) {
+      if (op.op === 'delete' && answered(op, base, kept.slice(index + 1))) {
         deps.outbox!.remove(slot!, [op]);
-        deps.notify(uiText("Alguém respondeu depois que você pediu para excluir a conversa: ela não foi excluída."));
+        deps.notify(uiText("A conversa recebeu uma resposta depois que você pediu para excluí-la: ela não foi excluída."));
       } else void submit([op]);
     }
   };
@@ -216,7 +221,7 @@ export function createCommentsStore(deps: CommentsDeps) {
           const said = error instanceof TypeError || error instanceof SyntaxError ? uiText("Não foi possível salvar o comentário.") : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
           const message = error instanceof CommentError ? error.message
             : refused || !job.slot ? said
-            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo.")}`;
+            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.")}`;
           if (job.epoch === epoch) set({ error: message });
           deps.notify(message);
         }
