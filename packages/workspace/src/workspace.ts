@@ -164,7 +164,7 @@ export async function snapshotFiles(adapter: Pick<StorageAdapter, 'read' | 'list
  * `diagrams/<slug>.strukt` is converted to `.strukt.json` on the spot, keeping the original as
  * `<slug>.strukt.bak`.
  */
-export async function loadWorkspace(adapter: StorageAdapter, read = (path: string) => adapter.read(path)): Promise<{ data: WorkspaceData; warnings: string[] } | null> {
+export async function loadWorkspace(adapter: StorageAdapter, read = (path: string) => adapter.read(path)): Promise<{ data: WorkspaceData; warnings: string[]; missing?: string[] } | null> {
   const manifestText = await read(MANIFEST_PATH);
   if (manifestText === null) return null;
   const { manifest, warnings } = parseManifest(manifestText);
@@ -236,9 +236,12 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
   });
   // Merged in manifest order, so results and warnings are the same as a serial read.
   /** Listed in the manifest, content gone. */
-  const lost: string[] = [];
+  const lost: string[] = [], missingPaths: string[] = [];
   for (const { slug, flows, perspectives, notes, snapshot, missing } of loadedDiagrams) {
-    if (missing) lost.push(`“${manifest.diagrams.find((entry) => entry.slug === slug)!.title}” (${diagramPath(slug)})`);
+    if (missing) {
+      lost.push(`“${manifest.diagrams.find((entry) => entry.slug === slug)!.title}” (${diagramPath(slug)})`);
+      missingPaths.push(diagramPath(slug));
+    }
     if (flows) {
       data.flows ??= {};
       data.flows[slug] = flows;
@@ -271,11 +274,11 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
     data.diagrams[slug] = { ...snapshot, model };
   }
   const docTexts = await mapLimit(manifest.docs, READ_CONCURRENCY, ({ slug }) => read(docPath(slug)));
-  manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) lost.push(`“${title}” (${docPath(slug)})`); });
+  manifest.docs.forEach(({ slug, title }, index) => { data.docs[slug] = docTexts[index] ?? ''; if (docTexts[index] === null) { lost.push(`“${title}” (${docPath(slug)})`); missingPaths.push(docPath(slug)); } });
   const sketchTexts = await mapLimit(manifest.sketches, READ_CONCURRENCY, ({ slug }) => read(sketchPath(slug)));
   manifest.sketches.forEach(({ slug }, index) => { data.sketches[slug] = sketchTexts[index] ?? emptySketch(); });
   data.board = reconcileBoard(parseBoard(await read(BOARD_PATH)), manifest);
   // These items are listed but their content is gone: say which, instead of showing them empty in silence.
   if (lost.length) warnings.push(`Conteúdo não encontrado, o item aparece vazio: ${lost.join(', ')}.`);
-  return { data, warnings };
+  return { data, warnings, missing: missingPaths };
 }

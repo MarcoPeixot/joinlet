@@ -1,0 +1,129 @@
+// What is deleted on the computer while the connector is off stays deleted when it comes back; a checkout of an
+// older commit deletes nothing, and a listed item with no file never stops the rest.
+// `bun apps/remote/src/repositoryOfflineDeleteSmoke.ts`
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRemoteApp } from './app';
+
+const cli = new URL('../../cli/src/main.ts', import.meta.url).pathname;
+
+async function scenario(withGit: boolean) {
+  const root = await mkdtemp(join(tmpdir(), 'joinlet-off-')), config = await mkdtemp(join(tmpdir(), 'joinlet-off-config-'));
+  await mkdir(join(root, 'src'));
+  await writeFile(join(root, 'package.json'), '{"name":"off-project"}');
+  await writeFile(join(root, 'src', 'api.ts'), 'export const api=true;\n');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, stdio: 'ignore' });
+  if (withGit) { git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'code'); }
+  const remote = createRemoteApp({ publicUrl: 'http://127.0.0.1', databasePath: join(config, 'remote.sqlite'), encryptionKey: '3'.repeat(64) });
+  const owner = remote.auth.accounts.register('off@example.test', 'synthetic')!, session = remote.auth.createWebSession(owner.id), workspace = remote.hosted.store.workspaceFor(owner.id);
+  const server = remote.app.listen(0, '127.0.0.1');
+  await new Promise<void>((done) => server.once('listening', done));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const request = (path: string, body?: unknown) => fetch(origin + path, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `joinlet_session=${session.token}`, 'x-strukt-csrf': session.csrf, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const storage = remote.hosted.store.adapter(workspace);
+  const save = async (path: string, text: string) => assert.equal((await request('/api/remote/workspace', { repo: workspace, path, text, expected: await storage.read(path) })).status, 200, path);
+  type State = { id: string; phase: string; pendingWrites: number; conflicts: string[]; error?: string };
+  const state = async () => ((await (await request('/api/repositories')).json()) as { connections: State[] }).connections[0];
+  let child: ReturnType<typeof spawn> | undefined, output = '';
+  const start = (pair?: string) => {
+    child = spawn('bun', [cli, 'connect', '--dir', root, '--cloud-url', origin, ...(pair ? ['--pair', pair] : [])], { env: { ...process.env, NODE_ENV: 'test', LANG: 'pt_BR.UTF-8', LC_ALL: '', STRUKT_CONFIG_DIR: config }, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const stream of [child.stdout!, child.stderr!]) stream.on('data', (chunk) => { output += String(chunk); });
+  };
+  const stop = async () => { if (!child || child.exitCode !== null) return; const exited = new Promise((done) => child!.once('exit', done)); child.kill('SIGTERM'); await exited; };
+  const disk = (path: string) => readFile(join(root, '.arch', path), 'utf8').catch(() => null);
+  const slugs = (text: string | null) => ((JSON.parse(text ?? '{}') as { docs?: { slug: string }[] }).docs ?? []).map((entry) => entry.slug);
+  const wait = async (what: string, check: () => Promise<boolean>) => {
+    const end = Date.now() + 30_000;
+    while (Date.now() < end) { if (await check()) return; await new Promise((done) => setTimeout(done, 200)); }
+    throw Error(`${withGit ? 'git' : 'no git'}: ${what}. State: ${JSON.stringify(await state())}\nCloud: ${await storage.read('strukt.json')}\n${output.slice(-1500)}`);
+  };
+  const settled = async () => { const s = await state(); return !!s && s.pendingWrites === 0 && (s.phase === 'paused' || s.phase === 'review'); };
+  /** Listed and with its file on both sides, or neither. */
+  const is = async (slug: string, there: boolean) => {
+    const path = `docs/${slug}.md`;
+    return slugs(await storage.read('strukt.json')).includes(slug) === there && slugs(await disk('strukt.json')).includes(slug) === there
+      && ((await storage.read(path)) !== null) === there && ((await disk(path)) !== null) === there;
+  };
+  const delist = async (slug: string) => {
+    const manifest = JSON.parse((await disk('strukt.json'))!) as { docs: { slug: string }[] };
+    manifest.docs = manifest.docs.filter((entry) => entry.slug !== slug);
+    await writeFile(join(root, '.arch', 'strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+  };
+  const erase = async (slug: string) => { await delist(slug); await rm(join(root, '.arch', `docs/${slug}.md`)); };
+  /** Stops, lets `change` happen, reconnects and gives the exchange time to finish. */
+  const reconnect = async (what: string, change: () => Promise<void>, check: () => Promise<boolean>) => {
+    await stop(); await change(); start();
+    await wait(what, check);
+    await new Promise((done) => setTimeout(done, 3000));
+    await wait(`${what}, and it stays`, check);
+  };
+  const add = async (...added: string[]) => {
+    const manifest = JSON.parse((await storage.read('strukt.json'))!);
+    for (const slug of added) { manifest.docs.push({ slug, title: slug }); await save(`docs/${slug}.md`, `# ${slug}\n`); }
+    await save('strukt.json', JSON.stringify(manifest, null, 2) + '\n');
+    await wait(`${added.join()} on disk`, async () => (await settled()) && (await is(added.at(-1)!, true)));
+  };
+  try {
+    start(((await (await request('/api/connectors/pairing', {})).json()) as { code: string }).code);
+    await wait('first synchronization', settled);
+    await add('same', 'file-only', 'edited', 'pulled', 'kept', 'late');
+
+    // Same commit, or a folder without Git: what is missing was deleted.
+    await reconnect('deleted while off', () => erase('same'), () => is('same', false));
+    await reconnect('file deleted, entry left', () => rm(join(root, '.arch', 'docs/file-only.md')), () => is('file-only', false));
+
+    // Edited in the Joinlet while it was deleted here: the person chooses.
+    await reconnect('conflict', async () => { await erase('edited'); await save('docs/edited.md', '# edited in the Joinlet\n'); },
+      async () => !!(await state())?.conflicts.includes('docs/edited.md'));
+    assert.equal(await storage.read('docs/edited.md'), '# edited in the Joinlet\n');
+    assert.equal(await disk('docs/edited.md'), null);
+
+    if (withGit) {
+      git('add', '-A'); git('commit', '-qm', 'architecture');
+      await new Promise((done) => setTimeout(done, 3000));
+      // A colleague's deletion, pulled while off.
+      await reconnect('deleted by a newer commit', async () => { await erase('pulled'); git('add', '-A'); git('commit', '-qm', 'colleague'); }, () => is('pulled', false));
+      // An older commit: nothing is deleted.
+      await add('newer');
+      git('add', '-A'); git('commit', '-qm', 'newer');
+      await new Promise((done) => setTimeout(done, 3000));
+      await reconnect('older checkout', async () => { git('checkout', '-qf', 'HEAD~1'); assert.equal(await disk('docs/newer.md'), null); }, async () => (await is('newer', true)) && (await is('kept', true)));
+    }
+
+    // Updating from a connector that kept no memory: as before, the file comes back.
+    await reconnect('no memory', async () => {
+      const folder = join(config, 'connectors');
+      for (const name of await readdir(folder)) if (name.endsWith('.sent')) await rm(join(folder, name));
+      await erase('late');
+    }, () => is('late', true));
+
+    // Entry removed first, file seconds later, connector running: it leaves the list and nothing stops.
+    await delist('kept');
+    await wait('entry back', async () => slugs(await disk('strukt.json')).includes('kept'));
+    await rm(join(root, '.arch', 'docs/kept.md'));
+    await wait('removed in two steps', async () => (await settled()) && (await is('kept', false)));
+
+    // A listed item that never had a file waits; the rest keeps synchronizing.
+    const manifest = JSON.parse((await disk('strukt.json'))!);
+    manifest.docs.push({ slug: 'ghost', title: 'Ghost' });
+    await writeFile(join(root, '.arch', 'strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+    await wait('ghost listed', async () => slugs(await storage.read('strukt.json')).includes('ghost'));
+    await writeFile(join(root, 'src', 'worker.ts'), 'export const worker=true;\n');
+    await writeFile(join(root, '.arch', 'docs', 'late.md'), '# late\n\nStill arriving.\n');
+    await wait('the rest still arrives', async () => (await storage.read('docs/late.md'))?.includes('Still arriving') === true && (await settled()));
+    await new Promise((done) => setTimeout(done, 3000));
+    assert.notEqual((await state())!.phase, 'error');
+    assert.equal(await storage.read('docs/ghost.md'), null);
+    assert.equal(await disk('docs/ghost.md'), null);
+  } finally {
+    await stop(); remote.drain(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done())); remote.auth.close();
+    await rm(root, { recursive: true, force: true }); await rm(config, { recursive: true, force: true });
+  }
+}
+
+await Promise.all([scenario(true), scenario(false)]);
+console.log('Joinlet offline deletion smoke passed.');
+process.exit(0);
