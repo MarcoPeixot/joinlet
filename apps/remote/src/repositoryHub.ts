@@ -24,6 +24,7 @@ import { githubSnapshot } from './repositorySnapshot';
 import type { RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { repositoryLocale } from '@strukt/workspace/repository-contracts';
 import {repositorySourceContext,repositoryPolicy,scopedRepositoryReader} from '@strukt/workspace/repository-source-access';
+import { noteError } from './requestLog';
 
 const emptyStatus = (id: string): RepositoryStatus => ({ id, phase: 'queued', completed: 0, total: 0, analyzedRevision: null, persistedRevision: null, coverage: 'none', pending: [], proposals: [], metrics: { files: 0, reads: 0, aiCalls: 0, written: 0 } });
 const repositoryErrors = {
@@ -151,6 +152,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     return changes.map(change=>change.path);
   };
   const protect=(handler:express.RequestHandler):express.RequestHandler => (req,res,next)=>Promise.resolve().then(()=>handler(req,res,next)).catch(error=>{
+    noteError(res,error);
     if(res.headersSent)return;
     const code=error instanceof GithubHttpError&&error.status===401?'github_authorization_expired':error?.code;
     if(typeof code==='string'&&Object.hasOwn(repositoryErrors,code)){

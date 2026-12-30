@@ -20,6 +20,7 @@ import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from '
 import { createHostedBackend } from './hosted';
 import { webHosting } from './webHosting';
 import { accountDirectory } from './accountDirectory';
+import { noteError, requestLog } from './requestLog';
 
 const html = (text: string) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const cookie = (header: string | undefined, name: string) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
@@ -31,6 +32,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   const dist = fileURLToPath(new URL('../../web/dist/', import.meta.url));
   let draining = false;
   app.disable('x-powered-by');
+  app.use(requestLog);
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'no-referrer');
@@ -55,7 +57,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       auth.healthy();
       await Promise.all(['index.html', 'app/index.html', 'docs/en/index.html'].map(path => access(`${dist}/${path}`)));
       return res.json({ ok: true });
-    } catch { return res.status(503).json({ ok: false }); }
+    } catch (error) { noteError(res, error); return res.status(503).json({ ok: false }); }
   });
 
   const hosted = createHostedBackend(options, auth);
@@ -302,6 +304,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       await transport.handleRequest(req, res, req.body);
       if (touched.size) notifyGithubChanged(grant.repo, touched);
     } catch (error) {
+      noteError(res, error);
       if (error instanceof BetaLimitError && !res.headersSent) return res.status(403).json(error.toJSON());
       if (!res.headersSent) res.status(502).json({ error: error instanceof Error ? error.message : 'Não foi possível acessar o repositório.' });
     }
@@ -351,7 +354,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const revision = Number.parseInt(ref.object.sha.slice(0, 12), 16);
       await readers.keepOnly(grant.repo, revision);
       return res.json({ revision });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.get('/api/remote/pr', async (req, res) => {
@@ -361,7 +364,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const github = await auth.githubForGrant(grant);
       const pull = await openAgentPull(githubApi(github.token, options.fetch), grant.repo, 0);
       return res.json({ url: pull?.html_url ?? null });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.post('/api/remote/disconnect', (req, res) => {
@@ -407,7 +410,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         await writeWorkspace(adapter, newWorkspace(adapter.repo.split('/')[1]!));
       }
       return res.json({ ok: true, setup, pullRequest: await adapter.flush() });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
     finally { if (adapter) readers.forget(adapter.repo); }
   });
 
@@ -422,7 +425,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const files = await adapter.list();
       const stamps = Object.fromEntries(files.map((file) => [file, adapter.revision]));
       return res.json({ files, stamps, repo: adapter.repo });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
   });
 
   app.post('/api/remote/workspace', async (req, res) => {
@@ -455,7 +458,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
       const pullRequest = await adapter.flush();
       notifyGithubChanged(adapter.repo, parsed.map((item) => item.path));
       return res.json({ ok: true, pullRequest, revision: adapter.revision });
-    } catch (error) { if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
+    } catch (error) { noteError(res, error); if (error instanceof BetaLimitError) return res.status(403).json(error.toJSON()); return res.status(502).json({ error: error instanceof Error ? error.message : 'Falha no GitHub.' }); }
     finally { if (adapter) readers.forget(adapter.repo); }
   });
 
@@ -476,10 +479,13 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     try { res.set('Cache-Control', 'no-cache').type('html').send(await hosting.page(dist, hosting.split && hosting.isAppHost(_req.headers.host) ? 'app/index.html' : 'index.html')); }
     catch { res.status(404).send('Frontend não compilado. Rode bun run build.'); }
   });
-  const errors: express.ErrorRequestHandler = (error, _req, res, next) => {
-    if (res.headersSent) return next(error);
-    const status = error?.type === 'entity.too.large' ? 413 : error instanceof SyntaxError ? 400 : 500;
-    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : status === 400 ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
+  const errors: express.ErrorRequestHandler = (error, _req, res, _next) => {
+    noteError(res, error);
+    // Express's own handler would print the message, which may quote what was sent: just cut the response.
+    if (res.headersSent) return void res.destroy();
+    // A body the parser refuses (charset, encoding, upload cut short) is the request's fault and says so.
+    const status = error?.status >= 400 && error.status < 500 ? error.status : error instanceof SyntaxError ? 400 : 500;
+    res.status(status).json({ error: status === 413 ? 'Request body is too large.' : error instanceof SyntaxError ? 'Invalid JSON body.' : 'Joinlet could not complete this request.' });
   };
   app.use(errors);
   return { app, auth, hosted, repositories, onGithubChanged, drain: () => { draining = true; repositories.close(); } };
