@@ -1,8 +1,8 @@
 import { writeBatch } from './repository/transaction';
 import { refreshGeneratedContext } from './contextStorage';
 import * as Y from 'yjs';
-import { COLLAB_EXTERNAL, COLLAB_REPAIR, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram } from './collaboration';
-import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles } from './collaborationFiles';
+import { COLLAB_EXTERNAL, COLLAB_REPAIR, checkCollaborativeDiagramBounds, inspectCollaborativeDiagram, repairCollaborativeDiagram, stripCarriageReturns } from './collaboration';
+import { assertCollaborationFilesFit, brokenDiagramText, importCollaborationFiles, keepLineEndings, parseCollaborationItem, projectedCollaborationFiles, readCollaborationFiles, seedCollaborationFiles } from './collaborationFiles';
 import type { CollaborationItem } from './collaborationFiles';
 import type { CollaborationRoomStore } from './collaborationRoom';
 import { CollaborationRefusal } from './collaborationSanitize';
@@ -130,6 +130,14 @@ export function createCollaborationStore(options: {
     }
     await options.persistence.append(name, update);
   };
+  /** `\r` in a text room is taken out, kept in the database and (for a live room) sent to the peers. */
+  const unixLines = async (name: string, doc: Y.Doc) => {
+    if (parts(name).item.kind !== 'doc' || !doc.getText('content').toString().includes('\r')) return;
+    const vector = Y.encodeStateVector(doc);
+    stripCarriageReturns(doc.getText('content'), COLLAB_EXTERNAL);
+    await persist(name, Y.encodeStateAsUpdate(doc, vector));
+  };
+
   const compact = async (name: string, entry: Entry): Promise<void> => {
     const state = Y.encodeStateAsUpdate(entry.doc);
     await options.persistence.replace(name, state, entry.baseline);
@@ -157,6 +165,8 @@ export function createCollaborationStore(options: {
     if (!entry) return;
     if (entry.projection) return entry.projection;
     const work = async () => {
+      // Before anything compares the room's text with the disk.
+      await unixLines(name, entry.doc);
       const { scope, item } = parts(name);
       const adapter = await options.adapter(scope);
       const disk = await readCollaborationFiles(adapter, item);
@@ -168,7 +178,7 @@ export function createCollaborationStore(options: {
       entry.gone = false;
       if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
       const vector = Y.encodeStateVector(entry.doc);
-      const files = projectedCollaborationFiles(entry.doc, item, report(name));
+      const files = keepLineEndings(projectedCollaborationFiles(entry.doc, item, report(name)), disk);
       const base = Y.encodeStateAsUpdate(entry.doc);
       const mutations=Object.entries(files).filter(([path,text])=>disk[path]!==text).map(([path,text])=>({path,text,expected:disk[path]??null}));
       await writeBatch(adapter,mutations);
@@ -217,6 +227,7 @@ export function createCollaborationStore(options: {
       const doc = new Y.Doc();
       if (saved) for (const update of saved.updates) Y.applyUpdate(doc, update);
       else seedCollaborationFiles(doc, item, disk);
+      await unixLines(name, doc);
       if (saved && await deletedItem(adapter, item, saved.baseline, disk)) {
         // Deleted while the room was closed: it opens as it was (whoever joins is told) and writes nothing.
         const stored = saved.updates.reduce((sum, update) => sum + update.length, 0);
@@ -243,7 +254,7 @@ export function createCollaborationStore(options: {
       active.set(name, entry);
       if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
       if (broken !== null) return doc;
-      if (JSON.stringify(projectedCollaborationFiles(doc, item, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
+      if (JSON.stringify(keepLineEndings(projectedCollaborationFiles(doc, item, report(name)), disk)) !== JSON.stringify(disk)) schedule(name, 0);
       else entry.base = Y.encodeStateAsUpdate(doc);
       return doc;
     },

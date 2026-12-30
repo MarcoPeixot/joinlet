@@ -346,7 +346,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - motion — `apps/web/src/ui/motion.ts:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:6`
 - react — `apps/web/src/app/EmptyCanvas.tsx:5`
-- yjs — `apps/web/src/docs/DocView.tsx:29`
+- yjs — `apps/web/src/docs/DocView.tsx:30`
 
 #### Desenvolvimento
 
