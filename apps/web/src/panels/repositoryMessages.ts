@@ -133,6 +133,8 @@ registerTranslations({
   "Ficou de fora, sem permissão de leitura: {0}. Libere a leitura dele na pasta .arch.": "Left out, no permission to read it: {0}. Allow reading it in the .arch folder.",
   "Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.": "Left out, larger than 1 MB: {0}. Split the file or move it out of .arch.",
   "Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, \"-\" e \"_\".": "Left out, Joinlet does not use this name: {0}. Use unaccented letters, numbers, \"-\" and \"_\".",
+  "Mantido no Joinlet: {0} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.": "Kept in Joinlet: {0} became a file left out. Give it an accepted name (or the old one back), or delete it to remove the document.",
+  "Um arquivo da .arch que o Joinlet não consegue usar parou a atualização do diagrama. Veja a lista abaixo.": "A file in .arch that Joinlet cannot use stopped the diagram update. See the list below.",
   "Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.": "Left out because it is a symbolic link: {0}. Replace the link with a copy of the file.",
   "Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.": "More files were left out and are not shown here: {0}. The terminal lists all of them."
 });
@@ -152,6 +154,7 @@ const LEFT_OUT: Record<string, string> = {
   'larger than 1 MB': 'Ficou de fora, maior que 1 MB: {0}. Divida o arquivo ou tire-o da .arch.',
   'Joinlet does not use this name': 'Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, "-" e "_".',
   'it is a symbolic link': 'Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.',
+  'renamed to a file left out': 'Mantido no Joinlet: {0} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.',
   'more files not listed here': 'Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.',
 };
 /** Why publication stopped and what to do about it. */
@@ -191,8 +194,9 @@ export function repositoryMessage(message: string): string {
   if(message.startsWith('Repository changed during analysis'))return uiText('O código mudou durante a análise. Sincronize novamente para usar a revisão atual.');
   if(message.startsWith('Inventory limit')||message.startsWith('AI analysis budget'))return uiText('O limite da análise foi atingido. Ajuste as regras de inclusão e exclusão.');
   if(message.startsWith('Unreadable, binary or oversized file: '))return uiText('Arquivo ilegível, binário ou grande demais: {0}',[message.split(': ').slice(1).join(': ')]);
-  const out=/^Left out, (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|more files not listed here): ([\s\S]*)$/.exec(message);
+  const out=/^(?:Left out|Kept in Joinlet), (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|renamed to a file left out|more files not listed here): ([\s\S]*)$/.exec(message);
   if(out)return uiText(LEFT_OUT[out[1]!]!,[out[2]!]);
+  if(message==='A file left out of .arch stopped the diagram update.')return uiText('Um arquivo da .arch que o Joinlet não consegue usar parou a atualização do diagrama. Veja a lista abaixo.');
   if(message.startsWith('AI input requires a narrower file: '))return uiText('Divida ou exclua este arquivo para análise de IA: {0}',[message.split(': ').slice(1).join(': ')]);
   if(message.startsWith('Repository architecture document was edited manually'))return uiText('O documento foi editado manualmente. Revise a atualização proposta antes de substituí-lo.');
   if(message.startsWith('An existing repository diagram has no managed baseline'))return uiText('O diagrama existente não tem base de análise. Revise a primeira mesclagem.');

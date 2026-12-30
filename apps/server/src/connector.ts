@@ -9,7 +9,7 @@ import { createApp } from './app';
 import { createRepositoryService, chooseRepositoryFolder } from './repositories';
 import { localRepositoryAi } from './localRepositoryAi';
 import { createFsAdapter } from '@strukt/workspace/fs';
-import { pendingList, scanArch, terminalLine, type ArchScan } from './connectorScan';
+import { digest, pendingList, renamedOut, scanArch, terminalLine, type ArchScan, type Sent } from './connectorScan';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { REPOSITORY_STATE, RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
@@ -105,6 +105,8 @@ async function deletedWhileOff(dir:string,memory:SentMemory,scan:ArchScan,{head,
   return gone.filter(path=>removed.has('.arch/'+path));
 }
 
+const parses=(text:string)=>{try{JSON.parse(text);return true;}catch{return false;}};
+
 /** Keeps `directory` and one Cloud workspace in sync while the process runs (`joinlet connect`). */
 export async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {
   const origin=new URL(cloud);
@@ -154,9 +156,12 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
   /** Loaded when a folder is selected and used by its first complete upload. */
   let remembered:SentMemory|null=null;
+  let known=new Map<string,Sent>();
+  /** Reported deleted since the last poll: a command fetched before that must not write them back. */
+  const dropped=new Set<string>();
   /** Git appends to this file on every move of HEAD: looking at it costs no process while nothing happens. */
   let headLog:string|null=null, seenHeadLog='';
-  const remember=async(root:string,at:{head:string|null;moves:number})=>{await saveSentMemory(origin.origin,credentials.id,{root,arch:await archIdentity(root),...at,paths:[...uploaded.keys()]}).catch(()=>{});};
+  const remember=async(root:string,at:{head:string|null;moves:number})=>{await saveSentMemory(origin.origin,credentials.id,{root,arch:await archIdentity(root),...at,paths:[...uploaded.keys()],seen:Object.fromEntries([...known].filter(([path])=>uploaded.has(path)))}).catch(()=>{});};
   /** A commit that touches no diagram uploads nothing, but the memory has to follow it. */
   const followCommit=()=>{uploading=uploading.catch(()=>{}).then(async()=>{
     if(!current||remembered||!uploaded.size||!headLog)return;
@@ -181,11 +186,16 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       // A folder that was moved lists no files: that must never read as "everything was deleted".
       if(!current||!lastStatus||!existsSync(current))return;
       const scan=await scanArch(join(current,'.arch')),files:Record<string,string|null>={};
+      for(const path of await renamedOut(join(current,'.arch'),scan,new Set([...uploaded.keys(),...remembered?.paths??[]]),known))scan.leftOut.set(path,'kept');
+      for(const[path,was]of known)was[0]=scan.inodes.get(path)??was[0];
+      for(const[path,text]of scan.texts)known.set(path,[scan.inodes.get(path)!,digest(text)]);
       tell(scan);leftOutSeen=await signature();
       const stable=lastStatus.persistedRevision && ['ready','review','paused'].includes(lastStatus.phase);
       const at=stable?await gitPosition(current):{head:null,moves:0};
       // A .arch that was just generated says nothing about what the person deleted.
-      const texts=stable?scan.texts:new Map<string,string>();
+      // An analysis stopped by one bad file must not stop the others: what reads well goes, and nothing is deleted.
+      const failed=lastStatus.phase==='error';
+      const texts=stable?scan.texts:new Map(failed?[...scan.texts].filter(([path,text])=>!/\.(json|excalidraw)$/.test(path)||parses(text)):[]);
       if(stable&&remembered){
         // Sent before and left out now: still remembered, so that deleting it later is noticed.
         for(const path of remembered.paths)if(scan.isLeftOut(path)&&!uploaded.has(path))uploaded.set(path,'\0');
@@ -194,9 +204,11 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       for(const[path,text]of texts)if(uploaded.get(path)!==text)files[path]=text;
       if(stable)for(const path of uploaded.keys())if(!texts.has(path)&&!scan.isLeftOut(path))files[path]=null;
       for(const path of recheck)if(!scan.isLeftOut(path))files[path]=scan.texts.get(path)??null;
-      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending:pendingList(scan.leftOut,lastStatus.pending??[])},files,ack});
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending:pendingList(scan.leftOut,lastStatus.pending??[]),
+        // The system's own message says nothing to the person: the list below names the files.
+        ...(failed&&scan.leftOut.size&&!lastStatus.error?.startsWith('Architecture needs repair')?{error:'A file left out of .arch stopped the diagram update.'}:{})},files,ack});
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
-      for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
+      for(const[path,text]of Object.entries(files)){if(text===null){uploaded.delete(path);dropped.add(path);}else uploaded.set(path,text);}
       if(stable){remembered=null;await remember(current,at);}
       await report({seenAt:Date.now(),phase:lastStatus.phase,pending:pendingList(scan.leftOut,lastStatus.pending??[]),proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
@@ -206,11 +218,12 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const scheduleUpload=()=>{if(!uploadTimer)uploadTimer=setTimeout(()=>{uploadTimer=undefined;void upload().catch(error=>io.err(String(error)));},250);};
   const select=async(dir:string)=>{
     if(current)for(const job of service.list())service.disconnect(job.id);
-    archStop?.();uploaded.clear();leftOut=new Map();staysOut=()=>false;current=resolve(dir);credentials.root=current;await saveCredentials();
+    archStop?.();uploaded.clear();known=new Map();leftOut=new Map();staysOut=()=>false;current=resolve(dir);credentials.root=current;await saveCredentials();
     const memory=await loadSentMemory(origin.origin,credentials.id);
     // Read before connecting, which creates a `.arch` when there is none.
     const arch=await archIdentity(current);
     remembered=arch&&memory?.root===current&&memory.arch===arch?memory:null;
+    known=new Map(Object.entries(remembered?.seen??{}));
     const log=await command('git',['rev-parse','--git-path','logs/HEAD'],current);
     headLog=log.code?null:resolve(current,log.stdout.trim());seenHeadLog='';
     const job=await service.connect(current,repositoryLocale(credentials.locale ?? Intl.DateTimeFormat().resolvedOptions().locale));
@@ -226,6 +239,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   try{
     while(!stopped){
       try{
+        dropped.clear();
         const result=await post('/api/repository-connector/poll',{}) as {analysisIdentity?:string;commands:Array<{id:string;type:string;proposal?:string;action?:string;path?:string;options?:{prefix?:string;offset?:number;limit?:number};start?:number;count?:number;revision?:string;changes?:{path:string;text:string|null;expected:string|null}[]}>};
         if(Date.now()-state.seenAt>10_000||state.error)await report({seenAt:Date.now(),error:undefined});
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
@@ -257,7 +271,9 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           else if(command.type==='review'&&command.proposal){const job=service.list()[0];if(job)await service.review(job.id,command.proposal,command.action??'apply');}
           else if(command.type==='sync'){const job=service.list()[0];if(job)service.sync(job.id);}
           // Writing over a file that stayed out would lose it, or fail: the command waits for the person.
-          else if(command.type==='apply'&&command.changes?.some(change=>staysOut(change.path)))continue;
+          else if(command.type==='apply'&&command.changes?.some(change=>staysOut(change.path)||dropped.has(change.path)
+            // Gone from the folder and the Joinlet not told yet: writing it now would undo the deletion.
+            ||(current&&(uploaded.has(change.path)||remembered?.paths.includes(change.path))&&!existsSync(join(current,'.arch',change.path)))))continue;
           else if(command.type==='apply'&&current&&command.changes){const storage=createFsAdapter(join(current,'.arch'));const changes=[];for(const change of command.changes)if(await storage.read(change.path)!==change.text)changes.push(change);await writeBatch(storage,changes);}
           if(current&&lastStatus)await upload(command.id);
           else await post('/api/repository-connector/update',{status:lastStatus??{phase:'folder'},ack:command.id});

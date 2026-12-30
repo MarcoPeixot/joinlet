@@ -2261,7 +2261,7 @@
     "Connector": [
       {
         "contains": "async function connectCloud(cloud:string,pair:string|undefined,directory:string|null,io:Io) {",
-        "line": 109,
+        "line": 111,
         "path": "apps/server/src/connector.ts",
         "snippet": "2045bb07"
       },
@@ -2689,15 +2689,15 @@
     "edge:Connector→Hub": [
       {
         "contains": "post('/api/repository-connector/update'",
-        "line": 197,
+        "line": 207,
         "path": "apps/server/src/connector.ts",
-        "snippet": "58a75c7e"
+        "snippet": "eff1cbdf"
       }
     ],
     "edge:Connector→Local": [
       {
         "contains": "service=createRepositoryService",
-        "line": 153,
+        "line": 155,
         "path": "apps/server/src/connector.ts",
         "snippet": "0380b788"
       }
@@ -2727,7 +2727,7 @@
       },
       {
         "contains": "path==='/api/repository-connector/analyze'",
-        "line": 146,
+        "line": 148,
         "path": "apps/server/src/connector.ts",
         "snippet": "dd6c4f26"
       },
