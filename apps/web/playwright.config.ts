@@ -28,8 +28,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: 'list',
   use: { baseURL: `http://localhost:${port}`, storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'joinlet:locale', value: 'pt-BR' }, { name: 'joinlet:panels-button', value: 'on' }] }] },
-    // A failure in CI that nobody can reproduce is explained by its trace (uploaded with test-results).
-    trace: process.env.CI ? 'retain-on-failure' : 'off' },
+    // Tracing every test made CI about 50% slower: only a re-run, looking for why a part failed, records it.
+    trace: Number(process.env.GITHUB_RUN_ATTEMPT) > 1 ? 'retain-on-failure' : 'off' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1680, height: 900 } } }],
   webServer: {
     command: `bun run dev --port ${port} --strictPort`,
