@@ -196,7 +196,7 @@ export interface CollaborationHandlerOptions {
 export interface RequestInfo { ip?: string }
 
 /** The room whose projection `path` is (`diagram:<slug>` or `doc:<slug>`), else null. */
-function roomItemOf(path: string): string | null {
+export function roomItemOf(path: string): string | null {
   const diagram = new RegExp(`^diagrams/(${SLUG})\\.(?:strukt|layout)\\.json$`).exec(path);
   if (diagram) return `diagram:${diagram[1]}`;
   const doc = new RegExp(`^docs/(${SLUG})\\.md$`).exec(path);

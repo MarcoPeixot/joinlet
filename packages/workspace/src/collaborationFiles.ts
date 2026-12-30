@@ -1,11 +1,14 @@
 import * as Y from 'yjs';
+import { own } from '@strukt/core';
+import { arrangeSimple } from '@strukt/layout';
 import { printDiagramJson } from '@strukt/json';
 import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
-import { deserializeDiagram, printLayout } from './diagram';
+import { LAYOUT_VERSION, deserializeDiagram, parseLayout, printLayout } from './diagram';
 import type { DiagramSnapshot } from './diagram';
 import { diagramPath, docPath, layoutPath } from './manifest';
+import { stableStringify } from './json';
 import type { StorageAdapter } from './storage';
 
 export type CollaborationItem = { kind: 'doc' | 'diagram'; slug: string };
@@ -108,4 +111,49 @@ export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, be
   const nodes = Object.fromEntries(Object.entries(current.snapshot.layout.nodes).filter(([id, box]) =>
     Object.hasOwn(previous.snapshot.layout.nodes, id) || box.w !== undefined || box.h !== undefined || arranged.get(id) !== `${box.x},${box.y}`));
   applyCollaborativeDiagramDelta(doc, previous.snapshot, { ...current.snapshot, layout: { ...current.snapshot.layout, nodes } });
+}
+
+/**
+ * A save over a file someone else changed since this app last saw it (a shared session's host, an agent): only what
+ * changed here (`base` to `mine`) goes on top of `theirs`. `baseModel`: the diagram `base` belongs to, for a layout.
+ */
+export function mergeSavedFile(path: string, base: string, mine: string, theirs: string, baseModel: string | null): string {
+  const layout = /^diagrams\/(.+)\.layout\.json$/.exec(path);
+  if (layout) {
+    JSON.parse(theirs); // a broken file throws, as it does for the other files: `parseLayout` would read it as empty
+    const nodes = (text: string) => parseLayout(text);
+    const [before, after, disk] = [nodes(base), nodes(mine), nodes(theirs)];
+    // A position the app only arranged on opening is not a change made here (the same rule as the host's).
+    const arranged = arrangeSimple(deserializeDiagram(baseModel, base).snapshot.model, { nodes: before, edges: {} });
+    const merged = new Map(Object.entries(disk));
+    for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      const box = own(after, id);
+      const old = own(before, id) ?? (merged.has(id) ? own(arranged, id) : undefined);
+      if (!box) merged.delete(id);
+      else if (stableStringify(box) !== stableStringify(old ?? null)) merged.set(id, box);
+    }
+    return stableStringify({ version: LAYOUT_VERSION, nodes: Object.fromEntries(merged) });
+  }
+  const match = /^(diagrams|docs)\/(.+?)(\.strukt\.json|\.md)$/.exec(path);
+  if (!match) return mine;
+  const item: CollaborationItem = { kind: match[1] === 'docs' ? 'doc' : 'diagram', slug: match[2]! };
+  const doc = new Y.Doc();
+  seedCollaborationFiles(doc, item, { [path]: base });
+  const seed = Y.encodeStateAsUpdate(doc);
+  if (item.kind === 'diagram') {
+    // In this order, so the same field changed on both sides keeps what was done here.
+    importCollaborationFiles(doc, item, { [path]: base }, { [path]: theirs });
+    importCollaborationFiles(doc, item, { [path]: base }, { [path]: mine });
+  } else {
+    for (const text of [theirs, mine]) {
+      const side = new Y.Doc();
+      Y.applyUpdate(side, seed);
+      importCollaborationFiles(side, item, { [path]: base }, { [path]: text });
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(side));
+      side.destroy();
+    }
+  }
+  const merged = projectedCollaborationFiles(doc, item)[path]!;
+  doc.destroy();
+  return merged;
 }

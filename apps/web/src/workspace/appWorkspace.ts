@@ -10,7 +10,7 @@ import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
 
-export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence });
+export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence, onMerged: (files) => readAgain(files) });
 const liveSource = () => isCollaborativeSource(workspace.store.getState().source?.label);
 
 // Typing in the Código panel belongs to the diagram it was typed in: commit it before anything switches.
@@ -36,15 +36,18 @@ export function useWorkspace<T>(selector: (state: WorkspaceState) => T): T {
  */
 export const externalWatcher = createExternalWatcher({
   adapter: () => workspace.storage(),
-  onChanges: (files) => {
-    if (liveSource()) return;
-    if (workspace.hasUnsaved() || hasPendingCodeEdits() || diagramStore.getState().readOnly || aiStore.getState().status === 'loading') {
-      workspace.setExternal(files);
-      return;
-    }
-    void workspace.reload().catch(() => workspace.setExternal(files));
-  },
+  onChanges: (files) => readAgain(files),
 });
+
+/** Something else wrote the folder: reload now, or offer to (the banner) while there is work in progress. */
+function readAgain(files: string[]): void {
+  if (liveSource()) return;
+  if (workspace.hasUnsaved() || hasPendingCodeEdits() || diagramStore.getState().readOnly || diagramStore.getState().pending || aiStore.getState().status === 'loading') {
+    workspace.setExternal(files);
+    return;
+  }
+  void workspace.reload().catch(() => workspace.setExternal(files));
+}
 
 workspace.store.subscribe((state, prev) => {
   if (state.source !== prev.source) void externalWatcher.resync();

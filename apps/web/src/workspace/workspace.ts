@@ -184,7 +184,20 @@ export interface Workspace {
  * store into the current diagram and autosaves each changed file through a debounced `Saver`.
  * Switching diagrams reloads the diagram store, so undo history is per visit (it resets on switch).
  */
-export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: number; navigation?: { read(adapter: StorageAdapter): import('./navigation').NavigationState | null; write(adapter: StorageAdapter, state: WorkspaceState): void } } = {}): Workspace {
+const isMergeable = (path: string) => /^(diagrams\/.+\.(strukt|layout)\.json|docs\/.+\.md)$/.test(path);
+
+/** Puts what changed here on top of the disk's text; a file that cannot be read as one is overwritten, as before. */
+async function mergeSave(path: string, base: string, mine: string, theirs: string, known: (path: string) => string | undefined): Promise<string> {
+  const { mergeSavedFile } = await import('@strukt/workspace/collaboration');
+  try {
+    return mergeSavedFile(path, base, mine, theirs, known(path.replace('.layout.json', '.strukt.json')) ?? null);
+  } catch (error) {
+    console.warn(error);
+    return mine;
+  }
+}
+
+export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: number; /** A save kept what someone else wrote: the app should read the files again. */ onMerged?(files: string[]): void; navigation?: { read(adapter: StorageAdapter): import('./navigation').NavigationState | null; write(adapter: StorageAdapter, state: WorkspaceState): void } } = {}): Workspace {
   const store = createWorkspaceStore();
   const hooks = new Set<(reload: boolean) => void | Promise<void>>();
   const versionGuards = new Set<(slug: string) => boolean>();
@@ -587,7 +600,20 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
           saveError: null,
           external: null,
         });
-        const next = createSaver(adapter, { delay: options.saveDelay, onSettled: status => { if (saver === next && adapter.kind !== 'memory') analyticsSave(status); } });
+        const merged = new Set<string>();
+        const next = createSaver(adapter, {
+          delay: options.saveDelay,
+          onSettled: status => {
+            if (saver !== next) return;
+            if (adapter.kind !== 'memory') analyticsSave(status);
+            if (status !== 'saved' || !merged.size) return;
+            const files = [...merged];
+            merged.clear();
+            queueMicrotask(() => options.onMerged?.(files));
+          },
+          // Only a folder that others also write (it has stamps to watch).
+          merge: adapter.stamps ? { of: isMergeable, merge: mergeSave, onMerged: path => merged.add(path) } : undefined,
+        });
         next.seed({ ...workspaceFiles(opened), [SCHEMA_PATH]: diskSchema ?? schema });
         saver = next;
         analyticsWorkspaceChanged();
