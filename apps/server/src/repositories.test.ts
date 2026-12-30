@@ -36,6 +36,22 @@ describe('local repository connection',()=>{
    expect(runs).toBe(1);
   }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});}
  },20000);
+ it('does not lose an architecture edit when a source event follows right behind it',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'joinlet-both-')),service=createRepositoryService();
+  try{
+   await command('git',['init','-q',root],root);await mkdir(join(root,'src'));await writeFile(join(root,'src','api.ts'),'export const api=true;\n');
+   const job=await service.connect(root);await expect.poll(()=>service.get(job.id)?.persistedRevision,{timeout:10000}).toBeTruthy();
+   let runs=0,last=service.get(job.id)!.phase;service.subscribe(job.id,next=>{if(next.phase==='git'&&last!=='git')runs++;last=next.phase;});
+   // Rewriting HEAD as it was is a source event that, on its own, is found to have changed nothing.
+   const head=await readFile(join(root,'.git','HEAD'),'utf8');
+   const touch=()=>writeFile(join(root,'.git','HEAD'),head),wait=(ms:number)=>new Promise(done=>setTimeout(done,ms));
+   await expect.poll(async()=>{const before=runs;await touch();await wait(2000);return runs-before;},{timeout:15000,interval:100}).toBe(0);
+   runs=0;
+   await writeFile(join(root,'.arch','docs','repository-architecture.md'),'# Edited by hand\n');
+   await wait(200);await touch();
+   await expect.poll(()=>runs,{timeout:5000}).toBe(1);
+  }finally{service.close();await rm(root,{recursive:true,force:true,maxRetries:5});}
+ },30000);
  it('accepts folders without Git and refuses an .arch symlink escaping the selected root',async()=>{
   const root=await mkdtemp(join(tmpdir(),'joinlet-no-git-')),outside=await mkdtemp(join(tmpdir(),'joinlet-outside-')),service=createRepositoryService();
   try{
