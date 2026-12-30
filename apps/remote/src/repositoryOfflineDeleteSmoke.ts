@@ -222,6 +222,7 @@ async function scenario(withGit: boolean) {
       await wait('ata kept', async () => (await state())!.pending.includes('Kept in Joinlet, the file seems to have been renamed: docs/ata.md'));
       await new Promise((done) => setTimeout(done, 3000));
       assert.equal(await storage.read('docs/ata.md'), text);
+      assert.equal((await state())!.pendingWrites, 0, 'nothing queued for the old name');
       assert.ok(slugs(await storage.read('strukt.json')).includes('ata'));
     };
     await rename(join(arch, 'docs/ata.md'), join(arch, 'docs/ata-2.md'));
