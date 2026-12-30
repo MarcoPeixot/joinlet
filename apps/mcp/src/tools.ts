@@ -614,6 +614,9 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       await refresh(ws);
       const before = ws.data;
       let target = slug;
+      // A repeated "create" (the answer got lost) finds its own document instead of adding a second one.
+      const same = target === undefined && ws.data.manifest.docs.find((entry) => entry.title === title && own(ws.data.docs, entry.slug) === markdown);
+      if (same) return ok(`Documento "${same.slug}" já está salvo com este título e conteúdo.`);
       if (target !== undefined && own(ws.data.docs, target) !== undefined) {
         const current = ws.data;
         ws.data = { ...renameItem(current, 'doc', target, title), docs: { ...current.docs, [target]: markdown } };
