@@ -43,18 +43,20 @@ export const externalWatcher = createExternalWatcher({
   adapter: () => workspace.storage(),
   onChanges: (files) => {
     if (liveSource()) return;
+    // A second report adds to a banner still up, so taking in one file never dismisses another's.
+    const all = [...new Set([...(workspace.store.getState().external?.files ?? []), ...files])];
     if (workspace.hasUnsaved() || hasPendingCodeEdits() || diagramStore.getState().readOnly || aiStore.getState().status === 'loading') {
-      workspace.setExternal(files);
+      workspace.setExternal(all);
       return;
     }
-    void workspace.reload().catch(() => workspace.setExternal(files));
+    void workspace.reload().catch(() => workspace.setExternal(all));
   },
 });
 
 workspace.store.subscribe((state, prev) => {
   if (state.source !== prev.source) void externalWatcher.resync();
-  if (state.save === 'saved' && prev.save !== 'saved') void externalWatcher.resync();
-  if (state.external === null && prev.external !== null) void externalWatcher.resync();
+  if (state.save === 'saved' && prev.save !== 'saved') void externalWatcher.check();
+  if (state.external === null && prev.external !== null) void externalWatcher.check();
 });
 externalWatcher.start();
 
@@ -91,10 +93,11 @@ folderNotices.merged = ({ adapter, path, sent, disk, copy, adopted, dismiss, lis
   else showToast(uiText("O disco também tinha mudado: as duas mudanças foram juntadas."));
   if (!sent) return;
   // Into the screen as it is now, without reloading: nothing typed is dropped and the cursor stays.
-  void flushCodeEdits().then(() => workspace.adoptDisk(adapter, path, sent, disk)).then((shown) => {
+  void flushCodeEdits().then(() => workspace.adoptDisk(adapter, path, sent, disk)).then(async (shown) => {
     if (!shown) return;
     adopted();
-    if (workspace.store.getState().external?.files.every((file) => file === path)) workspace.dismissExternal();
+    // Written again since the merge: that banner stays.
+    if (!(await adapter.outside?.([path]))?.length && workspace.store.getState().external?.files.every((file) => file === path)) workspace.dismissExternal();
   }).catch(() => workspace.setExternal([path]));
 };
 folderNotices.stashFailed = () => showToast(uiText("Não foi possível guardar neste navegador o que ainda não foi gravado (armazenamento cheio ou bloqueado). Espere aparecer “Salvo” antes de fechar ou recarregar."));

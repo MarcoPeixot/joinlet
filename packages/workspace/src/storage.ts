@@ -38,6 +38,8 @@ export interface StorageAdapter {
    * on disk. Adapters without it (memory, IndexedDB) disable the external-change watcher.
    */
   stamps?(): Promise<Record<string, number>>;
+  /** Of these paths, those holding text this app neither read nor wrote: someone else's. */
+  outside?(paths: string[]): Promise<string[]>;
   /** All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. */
   batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean }): Promise<void>;
 }
