@@ -292,7 +292,9 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       const next = state.data ? own(state.data.docs, slug) : undefined;
       const old = previous.data ? own(previous.data.docs, slug) : undefined;
       if (next === undefined || next === old) return;
-      if (shared) { if (next !== ytext?.toString()) updateYText(next); }
+      // A workspace just read from storage (import, reload) is not this tab's edit: the host merges the written file
+      // into the room, and pushing it from here as well would insert the text twice.
+      if (shared) { if (state.source === previous.source && next !== ytext?.toString()) updateYText(next); }
       else if (view && next !== view.state.doc.toString()) {
         applying = true;
         try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } }); }

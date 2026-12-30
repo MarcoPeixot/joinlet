@@ -65,7 +65,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const token = cookie(req.headers.cookie, 'joinlet_session'), session = token ? auth.webSession(token) : null;
     return session ? `account:${session.userId}` : null;
   }));
-  app.use('/api/repository-connector', large(22 * 1024 * 1024, (req) => repositories.connectorAccount(req)));
+  app.use('/api/repository-connector', large(64 * 1024 * 1024, (req) => repositories.connectorAccount(req)));
   app.use(express.json({ limit: '1mb', inflate: false, verify: refuseTooManyNodes }));
   app.use(express.urlencoded({ extended: false, limit: '16kb', inflate: false }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
