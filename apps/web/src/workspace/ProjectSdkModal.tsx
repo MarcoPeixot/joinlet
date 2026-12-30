@@ -19,6 +19,7 @@ import { inputClass } from '../ui/controls';
 import { requestFit, showToast } from '../ui/uiStore';
 import { reloadWorkspace, workspace } from './appWorkspace';
 import { closeProjectSdk, useProjectSdk } from './sdkSession';
+import { fromServer } from '../i18n';
 
 type SdkMode = 'llm' | 'agent';
 type LlmKind = 'local' | 'apikey';
@@ -135,7 +136,7 @@ export function ProjectSdkModal() {
         body: JSON.stringify({ dir: root }),
       });
       const result = await response.json() as { ok?: boolean; slug?: string; summary?: string; error?: string };
-      if (!response.ok || !result.ok) throw new Error(result.error ?? uiText("Não foi possível mapear o projeto."));
+      if (!response.ok || !result.ok) throw new Error(result.error ? await fromServer(result.error) : uiText("Não foi possível mapear o projeto."));
       await finishAndOpenDiagram(result.slug, result.summary ?? uiText("Diagrama inicial gerado."));
     } catch (cause) {
       setError(errorText(cause));
@@ -186,7 +187,7 @@ export function ProjectSdkModal() {
         body: JSON.stringify({ dir: root }),
       });
       const result = await response.json() as { ok?: boolean; slug?: string; summary?: string; error?: string };
-      if (!response.ok || !result.ok) throw new Error(result.error ?? uiText("Não foi possível gerar os diagramas com IA."));
+      if (!response.ok || !result.ok) throw new Error(result.error ? await fromServer(result.error) : uiText("Não foi possível gerar os diagramas com IA."));
       await finishAndOpenDiagram(result.slug, result.summary ?? uiText("Diagrama gerado com IA."));
     } catch (cause) {
       setError(errorText(cause));
@@ -234,7 +235,7 @@ export function ProjectSdkModal() {
         });
       }
       if (!response.ok || !result.ok) {
-        throw new Error(result.error ?? uiText("Não foi possível concluir a execução do agente."));
+        throw new Error(result.error ? await fromServer(result.error) : uiText("Não foi possível concluir a execução do agente."));
       }
       if (runHeadless) {
         await reloadWorkspace();

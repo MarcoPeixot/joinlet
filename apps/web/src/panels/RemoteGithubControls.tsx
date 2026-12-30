@@ -3,7 +3,7 @@ import { ErrorText } from '../ui/ErrorText';
 import { errorText } from '../i18n/errors';
 import { useEffect, useMemo, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../docs/markdown';
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
@@ -18,7 +18,7 @@ async function request<T>(path: string, signal?: AbortSignal, post?: { csrf: str
     signal, method: 'POST', headers: { 'content-type': 'application/json', 'x-strukt-csrf': post.csrf }, body: JSON.stringify(post.body),
   } : { signal });
   const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw new Error(body?.error ?? uiText("Falha ao acessar o GitHub."));
+  if (!response.ok || !body) throw new Error(body?.error ? await fromServer(body?.error) : uiText("Falha ao acessar o GitHub."));
   return body as T;
 }
 
@@ -126,7 +126,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
           sync();
         })}>{uiText("Tentar abrir PR")}</Button>
       </>}
-      {notice && <p role="status" className="text-muted">{notice}</p>}
+      {notice && <p role="status" className="text-muted"><ErrorText text={notice} /></p>}
     </section>}
     {current && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
       await prepare();

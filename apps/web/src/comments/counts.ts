@@ -2,6 +2,7 @@ import { uiText } from '../i18n';
 import { liveThreads, mentionsFor } from '@strukt/workspace';
 import type { CommentsState } from './store';
 import { targetKey } from './store';
+import './translations';
 
 export interface CommentCounts {
   /** Open conversations in the open item. */

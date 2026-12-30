@@ -9,7 +9,7 @@ import { identifyNavigation, navigationPersistence } from './navigation';
 import { acceptAccessPlan, loadAccessPlan } from '../settings/accessPlan';
 import { allowsOptionalLogin, isBrowserGuest, isBrowserPreview, isHostedApp, setBrowserGuest } from '../settings/publicAccess';
 import { assertBetaGrowth } from '@strukt/workspace';
-import { getLocale, systemMessage, uiText, textIn } from '../i18n';
+import { fromServer, getLocale, uiText, textIn } from '../i18n';
 import {
   CONTEXT_DIR, DEFAULT_WORKSPACE_NAME, VERSIONS_DIR, parseCommentsPath, createMemoryAdapter, loadWorkspace, newWorkspace, readFiles, replaceFiles, slugify,
   workspaceFiles, writeFiles,
@@ -42,6 +42,7 @@ import { createRemoteAdapter, initializeRemote, remoteSession } from './remote';
 import type { RemoteSession } from './remote';
 import { catalogHooks, catalogStore, LEGACY_WORKSPACE, loadCatalog, rememberWorkspace, updateCatalog, workspaceCount } from './catalog';
 import type { WorkspaceLocation } from './catalog';
+import { DETAIL, errorText } from '../i18n/errors';
 
 // A project that left the list takes its kept text along; text still waiting to be written stays.
 catalogHooks.left = (id) => { if (!hasStash(id)) dropStash(id); };
@@ -78,7 +79,7 @@ export const isReaderOnly = () => sharedSession?.readOnly === true && sharedSess
 /** Folder of the open workspace (or the one waiting for "Reabrir pasta"). */
 let folder: DirHandleLike | null = null;
 
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const reason = (err: unknown) => errorText(err);
 
 /** Versions and the generated context sit next to the workspace files: zips and folder copies carry them too. */
 function extraFiles(from: StorageAdapter): Promise<Record<string, string>> {
@@ -338,7 +339,7 @@ export async function bootWorkspace(): Promise<void> {
         if(!response.ok) break;
         const status=await response.json() as {root?:string;persistedRevision?:string;phase:string;error?:string};
         if(status.persistedRevision&&status.root) { await fetch(`/api/repositories/${encodeURIComponent(requestedConnection)}/open`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'}); await openConnectedRepositoryNow(status.root); return; }
-        if(status.phase==='error'||status.phase==='conflict')throw Error(status.error??'Repository initialization failed.');
+        if(status.phase==='error'||status.phase==='conflict')throw Error(status.error ? await fromServer(status.error) : 'Repository initialization failed.');
         await new Promise(done=>setTimeout(done,500));
       }
     }
@@ -400,7 +401,7 @@ export function connectRepository(dir: string, options: { allowInitialize?: bool
 export async function connectRepositoryNow(dir: string, options: { allowInitialize?: boolean; projectId?: string; quiet?: boolean } = {}): Promise<{ changed: string[]; conflicts: string[]; initialized: boolean }> {
   const native=await fetch('/api/repositories/open',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({dir})}).catch(()=>null);
   if(native?.ok) { const result=await native.json() as {root:string}; await openConnectedRepositoryNow(result.root,options.projectId); return {changed:[],conflicts:[],initialized:false}; }
-  if(native && native.headers.get('content-type')?.includes('application/json') && ![404,503].includes(native.status)) {const result=await native.json().catch(()=>({}));throw Error(result.error??uiText("Falha ao acessar o repositório."));}
+  if(native && native.headers.get('content-type')?.includes('application/json') && ![404,503].includes(native.status)) {const result=await native.json().catch(()=>({}));throw Error(result.error ? await fromServer(result.error) : uiText("Falha ao acessar o repositório."));}
   const catalog = catalogStore.getState().catalog;
   const previous = catalog?.entries.find((entry) => entry.id === catalogStore.getState().activeId)?.location;
   const connect = async (files?: Record<string, string>) => {
@@ -423,7 +424,7 @@ export async function connectRepositoryNow(dir: string, options: { allowInitiali
     const files = { ...(storage ? await extraFiles(storage) : {}), ...workspace.files() };
     ({ response, result } = await connect(files));
   }
-  if (!response.ok || !result.repo) throw new Error(result.error ?? uiText("Não foi possível conectar o repositório."));
+  if (!response.ok || !result.repo) throw new Error(result.error ? await fromServer(result.error) : uiText("Não foi possível conectar o repositório."));
   const root = result.repo.root;
   const existing = catalog?.entries.find(entry => entry.location.kind === 'repository' && entry.location.root === root);
   const projectId = options.projectId ?? existing?.id ?? (result.initialized ? catalogStore.getState().activeId ?? undefined : undefined);
@@ -464,7 +465,7 @@ export function openLocalProject(dir: string, options: { name?: string; openSdk?
     }).catch(() => { throw new Error(uiText("Servidor local indisponível. Inicie o app com bun run dev.")); });
     const result = await response.json() as { ok?: boolean; root?: string; name?: string; initialized?: boolean; isGit?: boolean; diagramCount?: number; error?: string };
     if (!response.ok || !result.ok || !result.root) {
-      throw new Error(result.error ?? uiText("Não foi possível inicializar a pasta do projeto."));
+      throw new Error(result.error ? await fromServer(result.error) : uiText("Não foi possível inicializar a pasta do projeto."));
     }
     const root = result.root;
     const catalog = catalogStore.getState().catalog;
@@ -592,7 +593,7 @@ async function analyzeFolder(request: AnalyzeRequest, onProgress: (progress: Ana
   const worker = new Worker(new URL('./analyzeFolder.worker.ts', import.meta.url), { type: 'module' });
   const reply = await new Promise<AnalyzeReply>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<AnalyzeMessage>) => { if ('progress' in data) onProgress(data.progress); else resolve(data); };
-    worker.onerror = (event) => reject(new Error(event.message || uiText('Não foi possível analisar a pasta.')));
+    worker.onerror = (event) => reject(new Error(uiText('Não foi possível analisar a pasta.') + (event.message ? DETAIL + event.message : '')));
     worker.postMessage(request);
   }).finally(() => worker.terminate());
   if ('error' in reply) throw Object.assign(new Error(reply.error), { name: reply.name });

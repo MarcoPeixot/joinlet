@@ -17,9 +17,9 @@ test('a browser workspace becomes a live session: owner and link guest edit toge
   await owner.getByRole('button', { name: 'Share workspace', exact: true }).click();
   const dialog = owner.getByRole('dialog', { name: 'Share workspace' });
   await expect(dialog.getByText('Invite with a link. Build together.')).toBeVisible();
-  await owner.route('**/api/share/tunnel/start', route => route.fulfill({ status: 400, json: { error: 'Tunnel temporarily unavailable.' } }));
+  await owner.route('**/api/share/tunnel/start', route => route.fulfill({ status: 400, json: { error: 'Não foi possível executar o cloudflared.' } }));
   await dialog.getByRole('button', { name: 'Enable collaboration link' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('Tunnel temporarily unavailable.', { timeout: 20_000 });
+  await expect(dialog.getByRole('alert')).toHaveText('Could not run cloudflared. Check the installation.', { timeout: 20_000 });
   await expect(dialog.getByRole('textbox', { name: 'Join link' })).toHaveCount(0);
   await owner.unroute('**/api/share/tunnel/start');
   await dialog.getByLabel('Link availability').selectOption('network');

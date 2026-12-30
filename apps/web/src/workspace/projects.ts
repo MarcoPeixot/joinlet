@@ -1,6 +1,6 @@
 import { assertBetaGrowth } from '@strukt/workspace';
 import { errorText } from '../i18n/errors';
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { newWorkspace, workspaceFiles, writeFiles } from '@strukt/workspace';
 import { workspace } from './appWorkspace';
 import { catalogStore, LEGACY_WORKSPACE, loadCatalog, updateCatalog } from './catalog';
@@ -70,7 +70,7 @@ export async function createBrowserWorkspace(submittedName: string): Promise<voi
   if (!name) throw new Error(uiText("Informe o nome do workspace."));
   if(catalogStore.getState().cloud)return changeCloudProject(async()=>{
     const response=await fetch('/api/remote/workspaces',{method:'POST',headers:{'content-type':'application/json',...requestAuthHeaders()},body:JSON.stringify({name})});
-    const data=await response.json();if(!response.ok)throw Error(data.error??uiText('Não foi possível criar o workspace.'));
+    const data=await response.json();if(!response.ok)throw Error(data.error ? await fromServer(data.error) : uiText('Não foi possível criar o workspace.'));
     navigateToCloud(data.id);
   });
   if (!catalogStore.getState().available) throw new Error(uiText("O armazenamento local está indisponível. Tente reabrir a lista de projetos."));

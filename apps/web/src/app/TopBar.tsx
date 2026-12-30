@@ -1,3 +1,4 @@
+import { ErrorText } from '../ui/ErrorText';
 import { uiText } from '../i18n';
 import { useLayoutEffect, useRef } from 'react';
 import { BadgeAlert, Boxes, Copy, Eye, Download, FileCode2, GitCommitHorizontal, GitPullRequest, History, ImageDown, LayoutTemplate, Link2, ListVideo, MessageCircle, Presentation, PanelRight, Search, Settings, UsersRound } from 'lucide-react';
@@ -26,6 +27,7 @@ import { useCollaborationView } from '../workspace/collaborationView';
 import { collaborationSession, isViewOnly } from '../workspace/boot';
 import { PresenceAvatars } from './PresenceAvatars';
 import { editorStore } from '../editor/session';
+import { DETAIL } from '../i18n/errors';
 
 const SEP = 'mx-1 h-5 w-px';
 
@@ -186,7 +188,7 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
         {collaboration.status && (
           <span
             role="status"
-            title={collaboration.error ?? undefined}
+            title={collaboration.error?.split(DETAIL)[0]}
             className={`flex max-w-40 items-center gap-1.5 truncate px-1 text-caption ${collaboration.status === 'error' || collaboration.status === 'busy' ? 'text-danger' : 'text-muted'}`}
           >
             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${collaboration.status === 'connected' ? 'bg-accent' : collaboration.status === 'error' || collaboration.status === 'busy' ? 'bg-danger' : 'bg-line-strong'}`} />
@@ -238,7 +240,7 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
           <Settings />
         </IconButton>
       </div>
-      {onDiagram && collaboration.status === 'busy' && <p className="sk-float pointer-events-auto absolute right-0 top-full mt-2 w-72 p-3 text-caption text-danger">{collaboration.error}</p>}
+      {onDiagram && collaboration.status === 'busy' && <p className="sk-float pointer-events-auto absolute right-0 top-full mt-2 w-72 p-3 text-caption text-danger"><ErrorText text={collaboration.error ?? ''} /></p>}
     </header>
   );
 }

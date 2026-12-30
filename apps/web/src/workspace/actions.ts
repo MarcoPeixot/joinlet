@@ -10,6 +10,7 @@ import { diagramStore } from '../state/appStore';
 import { closeSidebarOnMobile, dismissToast, focusToastAction, requestFit, showToast, uiStore } from '../ui/uiStore';
 import { workspace } from './appWorkspace';
 import { ITEM_LABELS } from './labels';
+import { errorText } from '../i18n/errors';
 
 /** Whether the latest user input was the keyboard (a delete from a menu/button then hands focus to "Desfazer"). */
 let lastInputWasKeyboard = false;
@@ -19,7 +20,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const reason = (err: unknown) => errorText(err);
 
 // `workspace.openDiagram`/`create`/`remove` reject while an AI draft locks the diagram store
 // (Task 6); every caller here toasts the reason instead of leaving an unhandled rejection.

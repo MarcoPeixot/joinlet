@@ -14,6 +14,7 @@ import { Keys } from '../ui/Kbd';
 import { Segmented, inputClass } from '../ui/controls';
 import { EASE_OUT, SPRING } from '../ui/motion';
 import { uiStore } from '../ui/uiStore';
+import { DETAIL } from '../i18n/errors';
 
 const MODES: { value: AiMode; label: string }[] = [
   { value: 'edit', label: uiText("Editar diagrama") },
@@ -115,7 +116,7 @@ function ComposerCard() {
           {offlineReason && (
             <button
               type="button"
-              title={uiText("{0} Clique para configurar um provider.", [offlineReason])}
+              title={uiText("{0} Clique para configurar um provider.", [offlineReason.split(DETAIL)[0]])}
               onClick={() => openSettings('ai')}
               className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-meta text-muted transition-colors hover:border-accent/40 hover:text-accent"
             >{uiText("modo offline")}</button>

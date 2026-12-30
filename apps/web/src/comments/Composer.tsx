@@ -9,6 +9,7 @@ import { inputClass } from '../ui/controls';
 import { useCollaborationSlice } from '../workspace/collaborationView';
 import { applyMention, mentionQuery } from './mention';
 import { comments, currentCandidates, setCommentName, useComments, useWho } from './session';
+import './translations';
 
 /** Asks for a name once, before the first comment: who someone is in a comment is what they chose here. */
 export function NameGate({ children }: { children: React.ReactNode }) {

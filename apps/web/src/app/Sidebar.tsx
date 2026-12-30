@@ -35,6 +35,7 @@ import { NO_SELECTION, select, selectionStore, visibleItems } from './sidebarSel
 import { activeTab } from '../editor/layout';
 import { useEditors } from '../editor/session';
 import type { Editing, FolderEditing } from './SidebarSection';
+import { errorText } from '../i18n/errors';
 
 export { sectionLabel } from './SidebarSection';
 
@@ -92,13 +93,13 @@ function WorkspaceHeader() {
           <MenuItem icon={<Plus size={15} />} disabled={busy || !available} onSelect={showCreateWorkspace}>{uiText("Novo workspace")}</MenuItem>
           <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
           {[...(catalog?.entries ?? [])].sort((a, b) => b.lastOpenedAt - a.lastOpenedAt).slice(0, 2).map((entry) => <MenuCheckItem key={entry.id} checked={entry.id === activeId} description={locationLabel(entry.location)} onSelect={() => {
-            if (!busy) void openRegisteredWorkspace(entry.id).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause)));
+            if (!busy) void openRegisteredWorkspace(entry.id).catch((cause) => showToast(errorText(cause)));
           }}>{entry.name}</MenuCheckItem>)}
           <MenuSeparator />
         </>}
         {drafts !== 'none' && <MenuItem icon={<Upload size={15} />} onSelect={() => { uiStore.setState({ drafts: 'open' }); closeSidebarOnMobile(); }}>{uiText("Trazer o que fiz sem conta")}</MenuItem>}
         {githubOwnerSession() && <GithubSessionWorkspaces session={githubOwnerSession()!} />}
-        {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
+        {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(errorText(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>
         <MenuSeparator />
         <MenuItem icon={<FolderOpen size={15} />} hint="<pasta>/.arch" onSelect={() => void openFolderPicker()}>{uiText("Abrir pasta…")}</MenuItem>
@@ -146,7 +147,7 @@ function GithubSessionWorkspaces({ session }: { session: RemoteSession }) {
       <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
       <MenuCheckItem checked description="GitHub" onSelect={() => {}}>{session.repo}</MenuCheckItem>
       {entries.slice(0, 2).map((entry) => <MenuCheckItem key={entry.id} checked={false} description="Joinlet Cloud" onSelect={() => {
-        void openCloudWorkspace(session.csrf, session.repo, entry.id).catch((cause) => showToast(cause instanceof Error ? cause.message : String(cause)));
+        void openCloudWorkspace(session.csrf, session.repo, entry.id).catch((cause) => showToast(errorText(cause)));
       }}>{entry.name}</MenuCheckItem>)}
       <MenuSeparator />
     </>

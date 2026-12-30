@@ -29,6 +29,8 @@ import { readA2uiMessages, splitA2ui, stripA2ui } from '@strukt/core';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import type { ChatMessage } from './store';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const SUGGESTIONS = {
   diagram: [uiText("Resuma este diagrama"), uiText("Quais são os pontos únicos de falha?"), uiText("Adicione um cache Redis ao diagrama")],
@@ -316,7 +318,7 @@ export function ChatPanel() {
         {loading && <JoActivity phase={searchActivity?.status === 'searching' ? 'searching' : activity} detail={searchActivity?.status === 'searching' ? searchActivity.query : undefined} />}
         {error && (
           <div role="alert" className="flex flex-col items-start gap-2 text-body text-danger">
-            <p>{error}</p>
+            <p><ErrorText text={errorText(error)} /></p>
             <div className="flex flex-wrap gap-2">
               {!offline && (
                 <Button size="sm" icon={<RotateCcw size={13} />} onClick={() => void chatStore.getState().retry()}>{uiText("Tentar de novo")}</Button>

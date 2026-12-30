@@ -1,8 +1,9 @@
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { DirHandleLike } from './folder';
 import { requestAuthHeaders } from './requestAuth';
+import { errorText } from '../i18n/errors';
 
 export type WorkspaceLocation =
   | { kind: 'browser'; namespace: string | null }
@@ -49,7 +50,7 @@ export function useCatalog<T>(selector: (state: ReturnType<typeof catalogStore.g
 export async function loadCatalog(): Promise<WorkspaceCatalog | null> {
   if(catalogStore.getState().cloud) {
     const response=await fetch('/api/remote/workspaces',{headers:requestAuthHeaders()});
-    const data=await response.json();if(!response.ok)throw Error(data.error??uiText('Não foi possível carregar os workspaces.'));
+    const data=await response.json();if(!response.ok)throw Error(data.error ? await fromServer(data.error) : uiText('Não foi possível carregar os workspaces.'));
     const catalog:WorkspaceCatalog={version:1,activeId:data.activeId,entries:data.workspaces.map((entry:Omit<WorkspaceEntry,'location'>)=>({...entry,location:{kind:'cloud',workspace:entry.id}}))};
     catalogStore.setState({catalog,activeId:catalog.activeId,available:true});return catalog;
   }
@@ -70,7 +71,7 @@ export function locationLabel(location: WorkspaceLocation): string {
 
 export function showProjects(): void {
   catalogStore.setState({ open: true, error: null });
-  void loadCatalog().catch((error) => catalogStore.setState({ error: String(error instanceof Error ? error.message : error), available: false }));
+  void loadCatalog().catch((error) => catalogStore.setState({ error: errorText(error), available: false }));
 }
 
 export function showCreateWorkspace(): void {

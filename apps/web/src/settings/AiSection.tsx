@@ -14,6 +14,8 @@ import { loadOpenRouterModels, refreshSettings, saveSettings, settingsStore, tes
 
 import { PROVIDER } from './providers';
 import { AiSetupGuide } from './AiSetupGuide';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 type KeyedProvider = Exclude<ProviderId, 'openai'>;
 
@@ -54,7 +56,7 @@ function TestLine({ id }: { id: ProviderId }) {
           exit={{ opacity: 0 }}
         >
           {result === 'running' ? <LoaderCircle size={13} className="animate-spin" /> : result.ok ? <Check size={13} /> : <X size={13} />}
-          {result === 'running' ? uiText("Testando…") : systemMessage(result.detail)}
+          {result === 'running' ? uiText("Testando…") : <ErrorText text={systemMessage(result.detail)} />}
         </m.p>
       )}
     </AnimatePresence>
@@ -120,7 +122,7 @@ function ProviderCard({ id, view, active }: { id: KeyedProvider; view: SettingsV
           <Button variant="danger" disabled={saving} onClick={() => void save(null)}>{uiText("Remover")}</Button>
         )}
       </form>
-      {error && <p className="text-caption text-danger">{error}</p>}
+      {error && <p className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
       {status.source === 'env' && (
         <p className="text-caption text-muted">{uiText("Definida por")} <code className="rounded-chip bg-panel-3 px-1 font-mono text-meta">{meta.env}</code> {uiText("no servidor — ela tem prioridade sobre a chave salva aqui.")}</p>
       )}
@@ -158,7 +160,7 @@ function CompatibleModels({ id, view }: { id: CompatibleProviderId; view: Settin
     <p className="text-caption text-muted">{uiText("Escolha um modelo de chat com suporte a ferramentas. Você também pode informar o ID do modelo.")}</p>
     <datalist id={`models-${id}`}>{models.map(model => <option key={model} value={model} />)}</datalist>
     {ROLE_LABELS.map(([role, label, hint]) => <OpenAiModelField key={role} provider={id} role={role} label={label} hint={hint} value={roles[role]} listId={`models-${id}`} />)}
-    {error && <p role="status" className="text-caption text-muted">{error} {uiText("Você pode informar o modelo manualmente.")}</p>}
+    {error && <p role="status" className="text-caption text-muted"><ErrorText text={error} /> {uiText("Você pode informar o modelo manualmente.")}</p>}
   </div>;
 }
 
@@ -184,7 +186,7 @@ function OpenCodeModels({ view, id }: { view: SettingsView; id: 'opencode' | 'op
         void saveSettings({ models: { [id]: { [role]: event.target.value } } }).then((failure) => { if (failure) setError(failure); });
       }}>{[...new Set([view.models[id][role], ...models])].map((model) => <option key={model} value={model}>{model}</option>)}</select>
     </label>)}
-    {error && <p role="status" className="text-caption text-danger">{error}</p>}
+    {error && <p role="status" className="text-caption text-danger"><ErrorText text={error} /></p>}
   </div>;
 }
 
@@ -204,7 +206,7 @@ function OpenAiModelField({ provider = 'openai', role, label, hint, value, listI
     <div className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-body font-medium">{label}</span>
-        <span className="text-meta text-muted">{error ?? hint}</span>
+        <span className="text-meta text-muted">{error ? <ErrorText text={error} /> : hint}</span>
       </div>
       <input
         aria-label={uiText("Modelo {0}", [label])}
@@ -325,7 +327,7 @@ function OpenAiCard({ view, active }: { view: SettingsView; active: boolean }) {
           <Button variant="danger" disabled={saving} onClick={() => void save({ keys: { openai: null } })}>{uiText("Remover")}</Button>
         )}
       </form>
-      {error && <p className="text-caption text-danger">{error}</p>}
+      {error && <p className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
       {status.source === 'env' && (
         <p className="text-caption text-muted">{uiText("Chave definida por")} <code className="rounded-chip bg-panel-3 px-1 font-mono text-meta">{meta.env}</code> {uiText("no servidor — ela tem prioridade sobre a salva aqui.")}</p>
       )}
@@ -387,7 +389,7 @@ function ModelPicker({ role, value }: { role: keyof ModelRoles; value: string })
             <li className="flex items-center gap-2 px-3 py-3 text-caption text-muted">
               <LoaderCircle size={13} className="animate-spin" /> {uiText("Carregando modelos que usam ferramentas…")}</li>
           )}
-          {modelsError && <li className="px-3 py-3 text-caption text-danger">{modelsError}</li>}
+          {modelsError && <li className="px-3 py-3 text-caption text-danger"><ErrorText text={modelsError} /></li>}
           {list.map((m) => (
             <li key={m.id} role="option" aria-selected={m.id === value}>
               <button type="button" onClick={() => void pick(m.id)} className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left hover:bg-panel-2">
@@ -436,7 +438,7 @@ export function AiSection() {
     return (
       <div className="flex flex-col items-center gap-3 rounded-[14px] border border-line bg-panel-2/40 px-6 py-10 text-center">
         {loading ? <LoaderCircle size={20} className="animate-spin text-muted" /> : <ServerOff size={22} className="text-muted" />}
-        <p className="max-w-sm text-body text-muted">{loading ? uiText("Carregando…") : (error ?? uiText("Sem resposta do servidor local."))}</p>
+        <p className="max-w-sm text-body text-muted">{loading ? uiText("Carregando…") : <ErrorText text={error ?? uiText("Sem resposta do servidor local.")} />}</p>
         {!loading && (
           <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => void refreshSettings()}>{uiText("Tentar de novo")}</Button>
         )}

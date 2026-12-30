@@ -4,6 +4,7 @@ import { docCommentBridge } from '../docs/commentBridge';
 import { diagramStore } from '../state/appStore';
 import { showToast, uiStore } from '../ui/uiStore';
 import { comments } from './session';
+import './translations';
 
 /** Starts a comment on the editor's selection (the doc's "Comentar"). */
 export function commentSelection(): void {

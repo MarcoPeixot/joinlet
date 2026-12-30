@@ -11,9 +11,9 @@ it('resumes the connection for the chosen folder after another workspace has bee
  await saveConnectorCredentials(origin,a);await saveConnectorCredentials(origin,b);
  expect(await loadConnectorCredentials(origin,'/projects/first')).toMatchObject(a);
  expect(await loadConnectorCredentials(origin)).toMatchObject(b);
- await expect(loadConnectorCredentials(origin,'/projects/unpaired')).rejects.toThrow('not paired');
- await expect(loadConnectorCredentials('https://different.example.test','/projects/first')).rejects.toThrow('not paired');
+ await expect(loadConnectorCredentials(origin,'/projects/unpaired')).rejects.toThrow(/not paired|não está pareada/);
+ await expect(loadConnectorCredentials('https://different.example.test','/projects/first')).rejects.toThrow(/not paired|não está pareada/);
  expect((await stat(join(root,'connectors'))).mode&0o077).toBe(0);
  await saveConnectorCredentials(origin,{id:'third',token:'synthetic-c',root:a.root});
- await expect(loadConnectorCredentials(origin,a.root)).rejects.toThrow('several workspaces');
+ await expect(loadConnectorCredentials(origin,a.root)).rejects.toThrow(/several workspaces|vários workspaces/);
 });

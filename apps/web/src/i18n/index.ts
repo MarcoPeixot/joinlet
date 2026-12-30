@@ -53,12 +53,34 @@ if (typeof document !== 'undefined') {
     : document.title.replace('connect ideas, build systems', 'conecte ideias, construa sistemas');
 }
 
+type ServerTranslator = (source: string, to: Locale) => string | undefined;
+let serverTranslator: ServerTranslator | undefined;
+let serverMessages: Promise<unknown> | undefined;
+let serverText: ((written: string) => string) | undefined;
+/** What the servers write, in both languages. Fetched only when there is such a message to show: a normal start never pays for it. */
+export function loadServerMessages(): Promise<unknown> {
+  return serverMessages ??= import('./fromServer').then((loaded) => {
+    serverTranslator = loaded.translateServerMessage;
+    serverText = loaded.serverText;
+  }, () => { serverMessages = undefined; });
+}
+
+/** A server's words as the person reads them; see ./fromServer. */
+export async function fromServer(written: string): Promise<string> {
+  await loadServerMessages();
+  return serverText?.(written) ?? written;
+}
+
 let errorPatterns: { pattern: RegExp; translated: string }[] | undefined;
 /** Local server/core errors may arrive already interpolated. Match only catalogued application messages. */
 export function systemMessage(source: string): string {
+  const fromServer = serverTranslator?.(source, locale);
+  if (fromServer !== undefined) return fromServer;
   if (locale !== 'en') return source;
   if (catalog[source]) return catalog[source];
-  errorPatterns ??= Object.entries(catalog).filter(([key]) => /\{\d+\}/.test(key) && /[a-zÀ-ÿ]{3}/i.test(key)).map(([key, translated]) => ({
+  errorPatterns ??= Object.entries(catalog).filter(([key]) => /\{\d+\}/.test(key) && /[a-zÀ-ÿ]{3}/i.test(key)
+    // "{0} arquivo{1}" is a counter for the screen: as a pattern it would translate one word of any sentence.
+    && !/^\{\d+\} [a-zÀ-ÿ]+(\{\d+\})?$/i.test(key)).map(([key, translated]) => ({
     pattern: new RegExp('^' + key.split(/\{\d+\}/).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([\\s\\S]*?)') + '$'), translated,
   }));
   if (source.length <= 10_000) for (const entry of errorPatterns) {

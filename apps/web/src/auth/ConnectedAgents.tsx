@@ -3,6 +3,8 @@ import { Bot } from 'lucide-react';
 import { authText as uiText } from './messages';
 import { getLocale } from '../i18n';
 import { Button } from '../ui/Button';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 interface Agent { id: string; name: string; repositoryToken?: boolean; target: string; readOnly: boolean; authorizedAt: number | null; usedAt: number | null }
 
@@ -48,6 +50,6 @@ export function ConnectedAgents() {
       </div>
       <Button variant="danger" disabled={busy !== null} onClick={() => void disconnect(agent.id)}>{uiText('Desconectar')}</Button>
     </li>)}</ul>
-    {error && <p role="alert" className="mt-2 text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
   </section>;
 }

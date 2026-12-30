@@ -1,8 +1,11 @@
-import { uiText } from '../i18n';
+import { uiText, loadServerMessages } from '../i18n';
 import { CommentError, StorageRefused, applyCommentOp, commitComments, emptyComments, findMentions, liveMessages, liveThreads, listCommentFiles, mentionsFor, newThread, parseComments, parseCommentsPath } from '@strukt/workspace';
 import type { CommentAnchor, CommentKind, CommentMessage, CommentOp, CommentThread, CommentsFile, StorageAdapter } from '@strukt/workspace';
 import { createStore } from 'zustand/vanilla';
 import type { Who } from './identity';
+import { DETAIL, errorText } from '../i18n/errors';
+import './translations';
+
 
 export interface CommentTarget { kind: CommentKind; slug: string }
 export const targetKey = (target: CommentTarget): string => `${target.kind}:${target.slug}`;
@@ -72,7 +75,7 @@ const SCAN_FILES = 40;
 
 const initial = (): CommentsState => ({ target: null, file: emptyComments(), loaded: false, broken: null, warnings: [], error: null, active: null, draft: null, filter: 'open', tool: false, summary: {}, arrived: {}, seenAt: 0 });
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reason = (error: unknown) => errorText(error);
 /** The operations that write something new, each from a box of its own. */
 type Posting = Extract<CommentOp, { op: 'thread' | 'reply' }>;
 const isPosting = (op: CommentOp): op is Posting => op.op === 'thread' || op.op === 'reply';
@@ -214,16 +217,24 @@ export function createCommentsStore(deps: CommentsDeps) {
             if (!ok) deps.notify(result.refused[0]!.message);
           }
         } catch (error) {
+          await loadServerMessages();
           // Only a refusal for good drops the copy: no network, a restart or a request cancelled by F5 keep it.
           const refused = error instanceof StorageRefused;
           if (refused && job.slot) deps.outbox!.remove(job.slot, job.ops);
+          // The reason's technical detail goes after everything the person has to read.
+          const [why, detail] = reason(error).split(DETAIL);
           // The browser's own words for "no answer" say nothing to the person.
-          const said = error instanceof TypeError || error instanceof SyntaxError ? uiText("Não foi possível salvar o comentário.") : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
-          const message = error instanceof CommentError ? error.message
+          const said = error instanceof TypeError || error instanceof SyntaxError ? uiText("Não foi possível salvar o comentário.") : uiText("Não foi possível salvar o comentário: {0}", [why]);
+          // What is kept may be a deletion: there is no text of theirs to clear then.
+          const kept = job.ops.every((op) => op.op === 'delete')
+            ? uiText("A exclusão fica guardada neste navegador e é enviada quando este item for aberto de novo; se alguém responder antes, ela é descartada.")
+            : uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.");
+          const sentence = error instanceof CommentError ? errorText(error)
             : refused || !job.slot ? said
-            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo, a menos que você apague o texto da caixa ou envie outro no lugar.")}${
+            : `${said} ${kept}${
               // A Cloud guest is someone else to the host once the access lapses: the copy is not theirs to send then.
               deps.who().owner.startsWith('g:') ? ` ${uiText("Como convidado, isso vale só enquanto este acesso durar, no máximo 24 horas.")}` : ''}`;
+          const message = detail === undefined || error instanceof CommentError ? sentence : `${sentence}${DETAIL}${detail}`;
           if (job.epoch === epoch) set({ error: message });
           deps.notify(message);
         }
@@ -249,10 +260,12 @@ export function createCommentsStore(deps: CommentsDeps) {
     }
     try { ops.reduce(applyCommentOp, view()); }
     catch (error) {
-      const message = error instanceof CommentError ? error.message : reason(error);
-      set({ error: message });
-      deps.notify(message);
-      return Promise.resolve(false);
+      return loadServerMessages().then(() => {
+        const message = reason(error);
+        set({ error: message });
+        deps.notify(message);
+        return false;
+      });
     }
     pending = [...pending, ...ops];
     const slot = deps.outbox?.slot(target) ?? null;

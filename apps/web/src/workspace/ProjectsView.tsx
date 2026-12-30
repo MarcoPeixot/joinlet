@@ -3,7 +3,7 @@ import { ErrorText } from '../ui/ErrorText';
 import { errorText } from '../i18n/errors';
 import { useAccessPlan } from '../settings/accessPlan';
 import { isBrowserGuest, isBrowserPreview } from '../settings/publicAccess';
-import { getLocale, systemMessage, uiText as baseUiText } from '../i18n';
+import { getLocale, uiText as baseUiText } from '../i18n';
 import { sdkText } from './sdkCopy';
 const uiText = (source: string, values?: readonly unknown[]) => {
   const translated = sdkText(source, values);
@@ -25,6 +25,7 @@ import type { RemoteSession } from './remote';
 import { prepareToLeave, returnToCloud } from './remoteAccount';
 import { appUrl } from '../ui/urls';
 import { catalogStore, locationLabel, showCreateWorkspace, useCatalog } from './catalog';
+import { fromServer } from '../i18n';
 
 interface DirEntry {
   name: string;
@@ -87,7 +88,7 @@ export function CreateWorkspaceDialog() {
       const url = dir ? `/api/project/list?dir=${encodeURIComponent(dir)}` : '/api/project/list';
       const response = await fetch(url);
       const data = await response.json() as { ok?: boolean; listing?: DirListing; error?: string };
-      if (!response.ok || !data.ok || !data.listing) throw new Error(data.error ?? uiText("Servidor local indisponível. Inicie o app com bun run dev."));
+      if (!response.ok || !data.ok || !data.listing) throw new Error(data.error ? await fromServer(data.error) : uiText("Servidor local indisponível. Inicie o app com bun run dev."));
       setListing(data.listing);
       setBrowsing(true);
     } catch (cause) {
@@ -114,7 +115,7 @@ export function CreateWorkspaceDialog() {
       } else if (data.unsupported) {
         await browseDir();
       } else if (!data.cancelled && data.error) {
-        setError(systemMessage(data.error));
+        setError(await fromServer(data.error));
       }
     } catch {
       setError(uiText("Servidor local indisponível. Inicie o app com bun run dev."));
