@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { addCanvasDiagram, canvasFrameModel, canvasFrames, computeRects, emptyLayout, emptyModel, unionRect } from '@strukt/core';
 import type { Direction } from '@strukt/core';
 import { autoLayout } from '@strukt/layout';
@@ -20,7 +21,7 @@ export async function insertCanvasDiagram(title: string, slug?: string): Promise
     if (!now.apply(made.ops, made.positions)) throw new Error(diagramStore.getState().lastError ?? uiText("Não foi possível adicionar o diagrama."));
     diagramStore.getState().select({ nodes: [made.frame], edges: [] }); requestFit([made.frame]);
     return made.frame;
-  } catch (error) { showToast(error instanceof Error ? error.message : String(error)); return null; }
+  } catch (error) { showToast(errorText(error)); return null; }
 }
 
 /** Arrange only this area; the remaining diagrams retain their manual positions. */

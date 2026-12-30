@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { printDiagramJson } from '@strukt/json';
 import { createStore } from 'zustand/vanilla';
 import type { DiagramStore } from '../state/diagramStore';
@@ -41,7 +42,7 @@ export function createDocSession(diagram: DiagramStore, deps: DocDeps) {
       else if (reply.kind === 'offline') store.setState({ status: 'error', error: uiText("Gerar documentação precisa do servidor de IA. {0}", [reply.reason]) });
       else store.setState({ status: 'error', error: reply.message });
     } catch (err) {
-      if (ticket === request) store.setState({ status: 'error', error: err instanceof Error ? err.message : String(err) });
+      if (ticket === request) store.setState({ status: 'error', error: errorText(err) });
     }
   }
 

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { isNewPassword, PASSWORD_MIN_LENGTH, PASSWORD_MAX_INPUT_LENGTH } from '@strukt/workspace/password-policy';
 import type { FormEvent } from 'react';
 import { authText as uiText } from './messages';
@@ -18,7 +20,7 @@ export function AuthForm({ mcpUrl }: { mcpUrl: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const agent = agentReturn();
-  const load = () => { setError(''); void authRequest<{ password: boolean; github: boolean }>('config').then(setMethods).catch(error => setError(error.message)); };
+  const load = () => { setError(''); void authRequest<{ password: boolean; github: boolean }>('config').then(setMethods).catch(error => setError(errorText(error))); };
   useEffect(load, []);
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
@@ -30,7 +32,7 @@ export function AuthForm({ mcpUrl }: { mcpUrl: string }) {
       await authRequest('login', { email, password });
       setPassword(''); setConfirmation('');
       await (await import('../workspace/boot')).bootWorkspace();
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   };
   return <div className="flex w-full flex-col items-center gap-5 text-left">
@@ -49,7 +51,7 @@ export function AuthForm({ mcpUrl }: { mcpUrl: string }) {
       <Button variant="primary" type="submit" className="w-full" disabled={busy}>{uiText(busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta')}</Button>
       <Button variant="ghost" disabled={busy} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setPassword(''); setConfirmation(''); }}>{uiText(mode === 'login' ? 'Criar uma conta' : 'Já tenho uma conta')}</Button>
     </form>}
-    {error && <p role="alert" className="text-body text-danger">{error}</p>}
+    {error && <p role="alert" className="text-body text-danger"><ErrorText text={error} /></p>}
     {!methods && error && <Button onClick={load}>{uiText('Tentar de novo')}</Button>}
     {methods?.github && <>
       <Button onClick={() => location.assign(agent ? `/auth/login?agent=${agent.state}` : '/auth/login')}>{uiText('Continuar com GitHub')}</Button>

@@ -53,7 +53,7 @@ function MessageRow({ thread, message, now }: { thread: CommentThread; message: 
         )}
       </div>
       {editing
-        ? <Composer label={uiText("Editar comentário")} placeholder={uiText("Edite o comentário")} submitLabel={uiText("Salvar")} initial={message.text} autoFocus onCancel={() => setEditing(false)} onSubmit={async (text) => { const ok = await comments.edit(thread.id, message.id, text); if (ok) setEditing(false); return ok; }} />
+        ? <Composer label={uiText("Editar comentário")} placeholder={uiText("Edite o comentário")} submitLabel={uiText("Salvar")} initial={message.text} autoFocus onCancel={() => setEditing(false)} onSubmit={async (text, box) => { const ok = await comments.edit(thread.id, message.id, text, box); if (ok) setEditing(false); return ok; }} />
         : <CommentText message={message} />}
     </li>
   );
@@ -113,7 +113,7 @@ export function ThreadCard({ thread, model, label, active, now, onJump, bare }: 
       {resolved && thread.statusBy && <p className="text-caption text-faint">{uiText("Resolvido por")} {thread.statusBy.name} {"·"} {relativeTime(thread.statusAt, now)}</p>}
       {who.canWrite && (
         <div className="flex flex-col gap-2">
-          {!resolved && <Composer label={uiText("Responder à conversa")} placeholder={uiText("Responder…")} submitLabel={uiText("Responder")} onSubmit={(text) => comments.reply(thread.id, text)} />}
+          {!resolved && <Composer label={uiText("Responder à conversa")} placeholder={uiText("Responder…")} submitLabel={uiText("Responder")} onSubmit={(text, box) => comments.reply(thread.id, text, box)} />}
           <Button
             size="sm"
             variant={resolved ? 'secondary' : 'ghost'}
