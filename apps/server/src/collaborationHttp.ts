@@ -474,7 +474,8 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       const owner = invite.id === options.ownerInvite?.();
       try {
         if (path && !owner && await trashedName(options.adapter(), path)) return response({ error: 'Este nome já está em uso.' }, 409);
-        if (path) return response({ text: isTrashPath(path) && !owner ? null : await options.adapter().read(path) });
+        // A guest reads only the names the Joinlet keeps: the disk may take another spelling for the trash's.
+        if (path) return response({ text: !owner && (isTrashPath(path) || !isArchPath(path)) ? null : await options.adapter().read(path) });
         if (url.searchParams.has('trash')) return response({ files: owner ? await options.adapter().trashFiles!() : [] });
         return response({ files: (await options.adapter().list()).filter((file) => !isTrashPath(file)) });
       }
