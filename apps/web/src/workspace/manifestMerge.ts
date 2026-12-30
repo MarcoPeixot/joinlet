@@ -93,6 +93,32 @@ function mergeJson(base: Json, mine: Json, theirs: Json): Json {
   return Object.fromEntries(merged);
 }
 
+/** A note both sides rewrote: theirs stays in it, and mine goes into a copy beside it. */
+export interface NoteCopy { id: string; copy: string }
+
+/** `mergeJsonTexts` for `board.json`, where the same note rewritten by two people is not a conflict (see `NoteCopy`). */
+export function mergeBoardTexts(base: string | null, mine: string, theirs: string): { text: string; copies: NoteCopy[] } | null {
+  type Card = { id: string; kind?: string; text?: string; x: number; y: number };
+  const copies: NoteCopy[] = [];
+  let own = mine;
+  try {
+    const [before, board, other] = [base ?? '{}', mine, theirs].map((text) => JSON.parse(text) as { cards?: Card[] });
+    const byId = (cards: Card[] = []) => new Map(cards.map((card) => [card.id, card]));
+    const [old, host] = [byId(before!.cards), byId(other!.cards)];
+    for (const card of [...board!.cards ?? []]) {
+      const [was, now] = [old.get(card.id), host.get(card.id)];
+      if (card.kind !== 'note' || !was || !now || card.text === was.text || now.text === was.text || card.text === now.text) continue;
+      const copy = `n-${crypto.randomUUID().slice(0, 8)}`;
+      board!.cards!.push({ ...card, id: copy, x: card.x + 24, y: card.y + 24 });
+      card.text = was.text;
+      copies.push({ id: card.id, copy });
+    }
+    if (copies.length) own = JSON.stringify(board);
+  } catch { /* not a board: left to the general merge */ }
+  const text = mergeJsonTexts(base, own, theirs);
+  return text === null ? null : { text, copies };
+}
+
 /** `mergeJson` over file texts; `null` when there is nothing safe to write. */
 export function mergeJsonTexts(base: string | null, mine: string, theirs: string): string | null {
   if (mine === base || mine === theirs) return theirs;

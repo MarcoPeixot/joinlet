@@ -5,7 +5,7 @@ import { diagramSlugOf, docSlugOf, removeComments, diagramPath, docPath, removeV
 import type { ItemKind, ItemSnapshot, StorageAdapter } from '@strukt/workspace';
 import { keepEditor } from '../editor/session';
 import { diagramStore } from '../state/appStore';
-import { closeSidebarOnMobile, focusToastAction, requestFit, showToast, uiStore } from '../ui/uiStore';
+import { closeSidebarOnMobile, dismissToast, focusToastAction, requestFit, showToast, uiStore } from '../ui/uiStore';
 import { workspace } from './appWorkspace';
 import { ITEM_LABELS } from './labels';
 
@@ -101,6 +101,17 @@ function finalizeAll(): void {
   pending = [];
   for (const entry of entries) void finalizeDelete(entry);
 }
+
+// Someone wrote to a deleted item before it was removed: it is back, so its offer goes and the person is told.
+workspace.onDeletionRefused((snapshot) => {
+  pending = pending.filter((entry) => entry.snapshot !== snapshot);
+  offerId++;
+  const message = uiText("“{0}” mudou enquanto você excluía. Ele foi mantido com o conteúdo novo; exclua de novo se quiser.", [snapshot.title]);
+  if (pending.length) return offerUndo(false, message);
+  uiStore.setState({ toastAction: null });
+  dismissToast();
+  showToast(message);
+});
 
 /** What a person would call the item's content, to tell whether the host had something this tab did not show. */
 const bodyOf = (snapshot: ItemSnapshot) => typeof snapshot.content === 'string' ? snapshot.content : printDiagramJson(snapshot.content.model);

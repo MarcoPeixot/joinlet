@@ -242,7 +242,7 @@
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
-- `Web`: `apps/web/src/workspace/workspace.ts#L29` — trecho esperado: `export interface WorkspaceState {`
+- `Web`: `apps/web/src/workspace/workspace.ts#L32` — trecho esperado: `export interface WorkspaceState {`
 - `Web`: `apps/web/src/settings/publicAccess.ts#L2` — trecho esperado: `export function isBrowserPreview`
 - `Web`: `apps/web/src/analytics/client.ts` — trecho esperado: `export function trackAnalytics`
 - `Web`: `apps/web/src/landing/Nav.tsx` — trecho esperado: `export function SiteNav`

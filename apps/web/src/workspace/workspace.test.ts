@@ -638,6 +638,7 @@ describe('workspace', () => {
       schedule: vi.fn(),
       flush: () => Promise.reject(new Error('falha ao salvar')),
       seed: vi.fn(),
+      isStored: () => false,
       forget: vi.fn(),
       retry: () => Promise.resolve(),
       cancel: vi.fn(),

@@ -281,7 +281,7 @@ test('a deletion that cannot read deletes nothing', async ({ page }) => {
   const cloud = await withDoc(page);
   const back = await cut(page, reads);
   await itemAction(page, 'Ata', 'Excluir');
-  await expect(page.getByText(/fetch/i).first()).toBeVisible();
+  await expect(page.getByText(/Sem conexão com o servidor/).first()).toBeVisible();
   await expect(row(page, 'Ata')).toBeVisible();
   await back();
   await stored(page, cloud);
@@ -348,20 +348,70 @@ for (const tried of [true, false]) test(`undo after a deletion the host applied 
   await stored(page, cloud);
 });
 
-test('undo brings the item back when someone else wrote it while it was being deleted', async ({ page }) => {
+const kept = /mudou enquanto você excluía/;
+for (const delayed of [false, true]) test(`what is written while a document is being deleted is kept${delayed ? ', also when the deletion only reaches the host later' : ''}`, async ({ page }) => {
   const cloud = await withDoc(page);
-  const newer = '# Ata\n\nconteúdo\n\nescrito durante a exclusão\n';
-  let wrote = false;
-  await page.route(url => url.pathname === '/api/remote/workspace', async route => {
-    if (!wrote && route.request().method() === 'POST') {
-      wrote = true;
-      expect((await cloud.post({ path: 'docs/ata.md', text: newer, expected: '# Ata\n\nconteúdo\n' })).status()).toBe(200);
-    }
+  const newer = '# Ata\n\nescrito pelo agente\n';
+  const agent = async () => expect((await cloud.post({ path: 'docs/ata.md', text: newer, expected: '# Ata\n\nconteúdo\n' })).status()).toBe(200);
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  let posted = false;
+  await page.route(match, async route => {
+    if (route.request().method() !== 'POST' || posted) return route.fallback();
+    if (delayed) return route.abort();
+    posted = true;
+    await agent();
     await route.fallback();
   });
   await itemAction(page, 'Ata', 'Excluir');
-  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  if (delayed) {
+    await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+    await agent();
+    // The offer ends (and reads the file) before the deletion is tried again.
+    await page.waitForTimeout(9_000);
+    await page.unroute(match);
+    await unsaved(page).click();
+  }
+  await expect(page.getByText(kept)).toBeVisible({ timeout: 15_000 });
+  await expect(row(page, 'Ata')).toBeVisible();
   await expect.poll(async () => [(await cloud.manifest()).docs.map(d => d.slug), await cloud.read('docs/ata.md')], { timeout: 15_000 }).toEqual([['ata'], newer]);
   await reload(page);
-  await expect(row(page, 'Ata')).toBeVisible();
+  await row(page, 'Ata').click();
+  await expect(page.locator('.cm-content').first()).toContainText('escrito pelo agente');
+});
+
+test('an item created without network can be deleted without network', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const back = await cut(page, offline);
+  await createNamed(page, 'documento', 'Rascunho');
+  await expect(row(page, 'Rascunho')).toBeVisible();
+  await itemAction(page, 'Rascunho', 'Excluir');
+  await expect(row(page, 'Rascunho')).toHaveCount(0);
+  await expect(page.getByText(/fetch/i)).toHaveCount(0);
+  await back();
+  if (await unsaved(page).isVisible()) await unsaved(page).click();
+  await createNamed(page, 'documento', 'Depois');
+  await expect.poll(async () => (await cloud.manifest()).docs.map(d => d.title)).toEqual(['Depois']);
+});
+
+test('two people rewriting one note keep both versions, and the rest goes on being saved', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  const before = (await cloud.read('board.json'))!, board = JSON.parse(before);
+  board.cards.push({ id: 'n-nota', kind: 'note', x: 40, y: 40, w: 220, h: 180, text: 'original' });
+  expect((await cloud.post({ path: 'board.json', text: JSON.stringify(board, null, 2) + '\n', expected: before })).status()).toBe(200);
+  await reload(page);
+  await nav(page).getByRole('button', { name: 'Overview', exact: true }).click();
+  const notes = page.getByRole('textbox', { name: 'Texto da nota' });
+  await expect(notes).toHaveValue('original');
+  const stored = (await cloud.read('board.json'))!;
+  expect((await cloud.post({ path: 'board.json', text: stored.replace('original', 'da outra pessoa'), expected: stored })).status()).toBe(200);
+  await notes.fill('a minha');
+  await expect(notes).toHaveCount(2, { timeout: 15_000 });
+  const texts = async () => (JSON.parse((await cloud.read('board.json'))!).cards as { kind: string; text?: string }[]).filter(c => c.kind === 'note').map(c => c.text).sort();
+  await expect.poll(texts).toEqual(['a minha', 'da outra pessoa']);
+  await expect(unsaved(page)).toHaveCount(0);
+  await createNamed(page, 'documento', 'Depois');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(1);
+  expect(await texts()).toEqual(['a minha', 'da outra pessoa']);
 });
