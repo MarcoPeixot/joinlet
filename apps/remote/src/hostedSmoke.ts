@@ -280,6 +280,7 @@ try {
     await request("/api/remote/session", { headers: { cookie: guest } })
   ).json()) as { csrf: string; member: string; owner: boolean };
   assert.equal(guestSession.owner, false);
+  assert.match(guestSession.member, /^g:[0-9a-f]{32}$/);
   assert.equal(
     (await request("/api/settings", { headers: { cookie: guest } })).status,
     403,
@@ -334,11 +335,10 @@ try {
     200,
   );
   assert.equal((await closed)[0], 4401);
-  assert.equal(
-    (await request("/api/remote/session", { headers: { cookie: guest } }))
-      .status,
-    401,
-  );
+  const ended = await request("/api/remote/session", { headers: { cookie: guest } });
+  assert.equal(ended.status, 401);
+  // The ended session still says who it was, so that what they typed can be found.
+  assert.equal(((await ended.json()) as { member?: string }).member, guestSession.member);
   assert.equal((await request(new URL(invite.url).pathname)).status, 401);
   assert.equal(
     (

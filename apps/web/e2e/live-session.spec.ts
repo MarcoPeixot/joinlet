@@ -398,6 +398,22 @@ test('the 1 MB limit of a Cloud file is said before it is passed', async ({ brow
   await context.close();
 });
 
+test('a document past 1 MB asks to be split, not to wait, until it fits', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  // How two large pastes at once leave it: each editor let its own through.
+  sql("UPDATE hosted_files SET text = 'base' || char(10) || hex(zeroblob(520000)) WHERE path = 'docs/plano.md'");
+  await openDoc(page);
+  const notice = page.getByRole('status').filter({ hasText: 'passou de 1 MB' });
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('vai tentar de novo')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('curto');
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 20_000 }).toBe('curto');
+  await context.close();
+});
+
 test('a full workspace is said to be full', async ({ browser }) => {
   test.setTimeout(90_000);
   const context = await browser.newContext(), page = await signedIn(context);
