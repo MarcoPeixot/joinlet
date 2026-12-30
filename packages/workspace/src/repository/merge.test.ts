@@ -77,3 +77,28 @@ describe('mergeFile and lists without identity', () => {
     expect(mergeFile('diagrams/x.layout-values.json', file(base), file(cloud), file(folder), 'cloud')).toEqual({ text: file(cloud), conflict: true });
   });
 });
+
+// Limits are generous for a slow CI machine: before the cost followed the size, each of these took seconds.
+describe('mergeFile costs no more than the size of the file', () => {
+  const timed = (limit: number, run: () => void) => { const started = performance.now(); run(); expect(performance.now() - started).toBeLessThan(limit); };
+  const three = (path: string, of: (n: number) => string) => mergeFile(path, of(0), of(1), of(2), 'cloud');
+  it('with repeated ids, keeping their names apart', () => {
+    const list = (x: number) => JSON.stringify(Array.from({ length: 20_000 }, (_, i) => ({ id: 'a', x: i === 1 ? x : 0 })));
+    timed(3000, () => expect(JSON.parse(three('a.layout.json', list).text!)).toHaveLength(20_000));
+  });
+  it('with deep files and long lists without ids', () => {
+    const deep = (x: number) => { let value: unknown = { pad: 'x'.repeat(200_000), x }; for (let i = 0; i < 1000; i++) value = { a: value }; return JSON.stringify(value); };
+    const long = (x: number) => JSON.stringify([...Array.from({ length: 30_000 }, (_, v) => ({ v })), { v: -x }]);
+    timed(3000, () => { expect(three('a.json', deep).conflict).toBe(true); three('b.json', long); });
+  });
+  it('with many text files sharing one budget', () => {
+    const text = (side: string) => Array.from({ length: 1000 }, (_, i) => side + i).join('\n'), budget = { cells: 3_000_000 };
+    const merge = () => mergeFile('docs/a.md', text('a'), text('b'), text('c'), 'cloud', budget);
+    expect(merge()).toEqual({ text: text('b'), conflict: true });
+    expect(budget.cells).toBe(1_000_000);
+    expect(merge()).toEqual({ text: text('b'), conflict: true });
+    expect(budget.cells).toBe(0);
+    // What needs no table, such as lines added at the end, still merges.
+    expect(mergeFile('docs/b.md', 'um\n', 'um\n', 'um\ndois\n', 'cloud', budget)).toEqual({ text: 'um\ndois\n', conflict: false });
+  });
+});
