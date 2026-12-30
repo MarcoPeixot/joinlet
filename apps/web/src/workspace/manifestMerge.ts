@@ -62,6 +62,20 @@ export function mergeManifestTexts(base: string | null, mine: string, theirs: st
   return printManifest(mergeManifests(parsed(base), own, other));
 }
 
+/**
+ * `base` without the items `theirs` no longer lists. Once a tab has taken a removal, the item coming back (an undo) has
+ * to read as new: against the older base it looks removed by this tab, and the next write would drop it again.
+ */
+export function forgetRemoved(base: string, theirs: string): string {
+  const [old, now] = [parsed(base), parsed(theirs)];
+  if (!old || !now) return base;
+  for (const key of Object.values(ITEM_LIST) as ItemListKey[]) {
+    const listed = new Set(now[key].map((item) => item.slug));
+    old[key] = old[key].filter((item) => listed.has(item.slug));
+  }
+  return printManifest(old);
+}
+
 type Json = unknown;
 const isRecord = (value: Json): value is Record<string, Json> => !!value && typeof value === 'object' && !Array.isArray(value);
 const withIds = (value: Json): value is { id: string }[] => Array.isArray(value) && value.every((item) => isRecord(item) && typeof item.id === 'string');

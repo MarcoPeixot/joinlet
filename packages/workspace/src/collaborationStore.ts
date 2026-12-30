@@ -279,6 +279,14 @@ export function createCollaborationStore(options: {
       if (entry) entry.since ??= Date.now();
       schedule(name);
     },
+    async flush(name) {
+      const entry = active.get(name);
+      if (!entry) return;
+      await entry.projection?.catch(() => {});
+      clearTimeout(entry.timer);
+      entry.since = undefined;
+      await project(name);
+    },
     async release(name) {
       const entry = active.get(name);
       if (!entry) return;
