@@ -17,11 +17,12 @@ import { DiagramEditor } from '../editor/DiagramEditor';
 import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
+import { seedPositions } from '../state/seedPositions';
 import { SPRING } from '../ui/motion';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
 import { Toast } from '../ui/Toast';
-import { setSidebarWidth, showToast, toggleSidebar, useUi } from '../ui/uiStore';
+import { requestFit, setSidebarWidth, showToast, toggleSidebar, useUi } from '../ui/uiStore';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace } from '../workspace/appWorkspace';
@@ -196,6 +197,7 @@ export function AppShell() {
     [],
   );
   useEffect(() => startAnnouncements(), []);
+  useEffect(() => seedPositions(diagramStore, requestFit), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
