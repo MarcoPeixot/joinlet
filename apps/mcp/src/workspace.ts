@@ -23,6 +23,8 @@ export interface McpWorkspace {
   repositoryAnalyzer?: RepositoryAnalyzer;
   requestRepositorySync?: () => Promise<unknown>;
   onSaved?: (paths: string[]) => Promise<void>;
+  /** What to tell the agent when there is no workspace to reload, instead of the default. */
+  missing?: string;
 }
 
 export type McpEvent =
@@ -42,7 +44,7 @@ export async function openMcpWorkspace(start: string): Promise<McpWorkspace | { 
 /** Stdio clients stay alive across editor writes; reload before each operation. */
 export async function refresh(ws: McpWorkspace): Promise<void> {
   const loaded = await loadWorkspace(ws.adapter);
-  if (!loaded) throw new Error('O workspace não existe mais no disco.');
+  if (!loaded) throw new Error(ws.missing ?? 'O workspace não existe mais no disco.');
   ws.data = loaded.data;
   ws.warnings = loaded.warnings;
   ws.disk = await diskFiles(ws.adapter, loaded.data);
@@ -70,7 +72,8 @@ export async function save(ws: McpWorkspace, before: WorkspaceData): Promise<str
   const hadContext = (await ws.adapter.read('context/ARCHITECTURE.md')) !== null;
   await writeBatch(ws.adapter, paths.map(path => ({path, text:current[path] ?? null, expected:ws.disk[path] ?? null})));
   const touched = [...paths];
-  if (hadContext) touched.push(...(await writeContext(ws, before, false)));
+  // The change above is stored: a context that cannot be generated must not turn it into an error the agent retries.
+  if (hadContext) touched.push(...(await writeContext(ws, before, false).catch(() => [])));
   await flush(ws);
   ws.disk = await diskFiles(ws.adapter, ws.data);
   await ws.onSaved?.(touched);

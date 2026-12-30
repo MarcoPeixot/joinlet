@@ -200,7 +200,11 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
         });
         try { await room.queue; }
         catch (error) {
-          peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao salvar a edição no host.', report))));
+          const message = guestMessage(error, 'Falha ao salvar a edição no host.', report);
+          // Only a refusal tells the client to give the edit up. Anything else (disk full, busy database) may work
+          // next time: "try again later" makes it keep the edit and reconnect.
+          if (!(error instanceof CollaborationRefusal)) return peer.close(1013);
+          peer.send(collaborationPacket(COLLAB_ERROR, encoder.encode(message)));
           peer.close(1011);
         }
       } else if (packet[0] === COLLAB_PRESENCE) {
