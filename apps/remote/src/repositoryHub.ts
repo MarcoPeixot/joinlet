@@ -198,9 +198,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       if(!merging){
         // The folder did not change: what the Joinlet has is newer and still has to reach it.
         if(base!==null&&text===base){later.push(()=>{clear();const waiting=applies(c.id,path).at(-1);if(waiting?.text!==cloud||waiting.expected!==text)deliver(c.id,path,cloud,text);});continue;}
-        if(cloud===base||!Object.keys(baseline).length){take();continue;}
-        // The computer just wrote what the Joinlet sent; a newer edit may be waiting behind it.
+        // The computer just wrote what the Joinlet sent; a newer edit may be waiting behind it. Asked before anything
+        // is taken from the folder: an echo of a file already deleted in the cloud would bring it back.
         if(applies(c.id,path).some(change=>change.text===text)){settled.push([path,text]);continue;}
+        if(cloud===base||!Object.keys(baseline).length){take();continue;}
       }else if(cloud===null){take();continue;}
       // A folder that had no .arch holds only what was just generated: the Joinlet's version wins without asking.
       const merged=mergeFile(path,base,cloud,text,'cloud');
