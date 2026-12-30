@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { digest } from '@strukt/workspace/repository-reader';
+import type { Sent } from './connectorScan';
 
 export interface ConnectorCredentials { id:string;token:string;root?:string;locale?:string;workspaceName?:string }
 /** What `joinlet status` reads: written by the running connector, holds no secrets. */
@@ -52,7 +53,7 @@ export async function connectorOrigins(root:string):Promise<string[]> {
   return [...found].sort();
 }
 /** What the connector last sent and where the folder's Git was, so that a later run can tell what was deleted while it was off. */
-export interface SentMemory { root:string;arch:string;head:string|null;moves:number;paths:string[];seen?:Record<string,[number,string]> }
+export interface SentMemory { root:string;arch:string;head:string|null;moves:number;paths:string[];seen?:Record<string,Sent> }
 const sentPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.sent`);};
 export async function saveSentMemory(origin:string,id:string,memory:SentMemory) {
   await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});

@@ -254,7 +254,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
    * What a snapshot of the folder means for the Joinlet: a change on one side is carried to the other, changes
    * on both are merged, and a change to the same place keeps both as they are until the person chooses.
    */
-  const reconcile=async(c:RepositoryConnection,files:Record<string,string|null>,initialized:boolean)=>{
+  const reconcile=async(c:RepositoryConnection,files:Record<string,string|null>,initialized:boolean,holding:string[]=[])=>{
     const storage=hosted.store.adapter(c.workspace),previous=await snapshot(c.workspace),baseline=baselineOf(c.id);
     // First exchange with a workspace already drawn from a folder (in the browser, or by an earlier connection).
     const merging=!Object.keys(baseline).length&&Object.hasOwn(previous,'repository-state.json');
@@ -294,8 +294,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       const held=files[MANIFEST_PATH]??baseline[MANIFEST_PATH]??before!;
       later.push(()=>deliver(c.id,MANIFEST_PATH,listed!,held));
     }
-    // A connector that just started sends everything it has, unchanged files included: what is missing goes back.
-    if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(()=>restore(c.id,listed,previous,files));
+    // A connector that just started sends everything it has: what is missing goes back, except what it says it keeps.
+    if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(()=>restore(c.id,listed,previous,{...files,...Object.fromEntries(holding.map(path=>[path,true]))}));
     await writeBatch(storage,changes);
     db.transaction(()=>{for(const [path,text] of settled)setBaseline(c.id,path,text);for(const step of later)step();})();
     return changes.map(change=>change.path);
@@ -388,7 +388,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     if(files){
       if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>60_000_000)throw Error('Invalid workspace snapshot.');
       // A connector still analyzing sends no files yet.
-      if(Object.keys(files).length)written=await reconcile(c,files,status.initialized===true);
+      if(Object.keys(files).length)written=await reconcile(c,files,status.initialized===true,Array.isArray(status.pending)?status.pending.flatMap((line:unknown)=>String(line).match(/^Kept in Joinlet, [^:]*: (.+)$/)?.[1]??[]):[]);
     }
     // The computer wrote it, even if it could not send its files yet: that text is not a change of the person's.
     if(acked&&Object.keys(baselineOf(c.id)).length)for(const change of acked.changes as FileMutation[])if(!files||!Object.hasOwn(files,change.path))setBaseline(c.id,change.path,change.text);
