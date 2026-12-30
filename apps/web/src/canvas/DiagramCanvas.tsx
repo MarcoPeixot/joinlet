@@ -188,7 +188,11 @@ export function DiagramCanvas({ nodeTypes: extraTypes, typeOf, onNodeDoubleClick
         const { x, y } = node.internals.positionAbsolute, w = node.measured.width ?? 160, h = node.measured.height ?? 64;
         const from = flow.flowToScreenPosition({ x, y }), to = flow.flowToScreenPosition({ x: x + w, y: y + h });
         // The top margin clears the floating bar.
-        if (from.x >= pane.left && from.y >= pane.top + 56 && to.x <= pane.right && to.y <= pane.bottom) return;
+        if (from.x >= pane.left && from.y >= pane.top + 56 && to.x <= pane.right && to.y <= pane.bottom) {
+          // Stops a move still running (towards the previous new node) from carrying this one away.
+          void flow.setViewport(flow.getViewport());
+          return;
+        }
         void flow.setCenter(x + w / 2, y + h / 2, { zoom: flow.getZoom(), duration: 200 });
       });
     });
