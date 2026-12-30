@@ -14,6 +14,12 @@ describe('CI workflow', () => {
     expect(ci.jobs.e2e!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it('refuses a forgotten `test.only`, which would turn every other test off', () => {
+    for (const name of ['playwright.config.ts', 'playwright.production.config.ts']) {
+      expect(readFileSync(resolve(__dirname, '../../web', name), 'utf8')).toMatch(/forbidOnly:\s*!!process\.env\.CI/);
+    }
+  });
+
   it('keeps `verify` green only when every other part passed (performance is required on its own)', () => {
     const verify = ci.jobs.verify!;
     expect(verify.needs).toEqual(Object.keys(ci.jobs).filter((name) => name !== 'verify' && name !== 'performance'));
