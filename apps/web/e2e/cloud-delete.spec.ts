@@ -463,3 +463,30 @@ test('naming a new diagram and dragging a node while the cloud reads the workspa
   await row(page, 'Feito durante a releitura').click();
   await expect.poll(at).toEqual(dropped);
 });
+
+test('opening something else while a new diagram is still being saved stays there', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('notas', 'Notas', 'base\n');
+  await reload(page);
+  let held = 0, sent = 0;
+  await page.route('**/api/remote/workspace', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    held++;
+    await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+    sent++;
+  });
+  await nav(page).getByRole('button', { name: 'Novo diagrama', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Nome do diagrama', exact: true });
+  await name.fill('Rede lenta');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Rede lenta')).toBeVisible({ timeout: 15_000 });
+  await row(page, 'Notas').click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await expect(editor).toContainText('base');
+  expect(held).toBeGreaterThan(0);
+  await expect.poll(async () => sent === held && (await cloud.manifest()).diagrams.some((d) => d.title === 'Rede lenta'), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(1000);
+  await expect(editor).toContainText('base');
+});
