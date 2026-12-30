@@ -96,6 +96,72 @@ test('an item the tab learnt about and another person deleted does not come back
   expect((await cloud.manifest()).docs.map(item => item.slug)).toEqual(['meu']);
 });
 
+async function itemAction(page: Page, title: string, action: string) {
+  await row(page, title).hover();
+  await nav(page).getByRole('button', { name: `Ações de ${title}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+// Kept here, apart from cloud-delete: together with cloud-close they filled one CI part's 15 minutes.
+async function lag(page: Page, ms: number) {
+  await page.route('**/api/**', async route => { await new Promise(done => setTimeout(done, ms)); await route.fallback().catch(() => {}); });
+  await page.routeWebSocket(/\/api\/collaboration/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(message => setTimeout(() => server.send(message), ms));
+    server.onMessage(message => setTimeout(() => ws.send(message), ms));
+  });
+}
+const KINDS = {
+  documento: { button: 'Novo documento', field: /documento/i },
+  diagrama: { button: 'Novo diagrama', field: /diagrama/i },
+  sketch: { button: 'Novo sketch', field: /sketch/i },
+} as const;
+const broken = (page: Page) => page.getByText(/Este item foi excluído|Falha na colaboração/);
+
+for (const [kind, ms, pause] of [['documento', 200, 2000], ['documento', 1200, 2000], ['documento', 200, 3500], ['diagrama', 200, 2000], ['diagrama', 1200, 2000], ['sketch', 200, 2000]] as const) test(`undo with the ${kind} open brings it back ready to edit, also in another tab (${ms} ms, undone after ${pause} ms)`, async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await signUp(page);
+  const cloud = await host(page);
+  await nav(page).getByRole('button', { name: KINDS[kind].button, exact: true }).click();
+  await page.getByRole('textbox', { name: KINDS[kind].field }).first().fill('Aberto');
+  await page.keyboard.press('Enter');
+  const listed = async () => Object.values(await cloud.manifest()).flatMap(list => Array.isArray(list) ? list.map(item => item.title) : []);
+  await expect.poll(listed).toContain('Aberto');
+  const edit = async (tab: Page, text: string) => {
+    if (kind === 'documento') {
+      await tab.locator('.cm-content').first().click();
+      await tab.keyboard.type(text);
+      await expect.poll(async () => cloud.read(`docs/${(await cloud.manifest()).docs[0]!.slug}.md`), { timeout: 30_000 }).toContain(text);
+    }
+    if (kind === 'diagrama') {
+      const nodes = tab.locator('.react-flow__node'), add = tab.getByRole('button', { name: 'Adicionar nó (N)' });
+      await expect(add).toBeEnabled({ timeout: 30_000 }); // enabled only once the room's state is here
+      const before = await nodes.count();
+      await add.click();
+      await expect(nodes).toHaveCount(before + 1);
+      const path = `diagrams/${(await cloud.manifest()).diagrams.at(-1)!.slug}.layout.json`;
+      await expect.poll(async () => Object.keys(JSON.parse((await cloud.read(path))!).nodes ?? {}).length, { timeout: 30_000 }).toBe(before + 1);
+    }
+  };
+  const other = await context.newPage();
+  await lag(page, ms);
+  await lag(other, ms);
+  await other.goto(`${origin}/app/?lang=pt-BR`);
+  await row(other, 'Aberto').click();
+  await edit(other, 'antes ');
+
+  await row(page, 'Aberto').click();
+  await itemAction(page, 'Aberto', 'Excluir');
+  await page.waitForTimeout(pause);
+  await page.getByRole('button', { name: /^Desfazer/ }).click();
+  await expect.poll(listed, { timeout: 30_000 }).toContain('Aberto');
+  await page.waitForTimeout(5000);
+  await expect(broken(page)).toHaveCount(0);
+  await edit(page, 'depois ');
+  await row(other, 'Aberto').click();
+  await expect(broken(other)).toHaveCount(0);
+  await edit(other, 'outra ');
+});
+
 // Three tabs and an agent creating, renaming, moving and deleting in a drawn order: a seed repeats its order.
 for (const seed of (process.env.JOINLET_SEEDS ?? '1,2').split(',').map(Number)) test(`three tabs and an agent end with one same list, seed ${seed}`, async ({ page, context }) => {
   test.setTimeout(150_000);
