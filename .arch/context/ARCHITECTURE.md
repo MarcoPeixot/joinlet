@@ -1713,4 +1713,3 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - Configurações do workspace — `.arch/docs/configuracoes-do-workspace.md`
 - Confiabilidade, análise sintática e onboarding — `.arch/docs/confiabilidade-analise-sintatica-e-onboarding.md`
 - Abas e grupos de edição — `.arch/docs/abas-e-grupos-de-edicao.md`
-- Instructions — `.arch/docs/instructions.md`
