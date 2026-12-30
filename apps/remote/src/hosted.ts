@@ -15,6 +15,7 @@ import { createHostedAi } from "./hostedAi";
 
 import { heldCookie } from './cookies';
 import { repositoryRoutes } from './repositoryRoutes';
+import { noteError } from './requestLog';
 export function createHostedBackend(
   options: RemoteAuthOptions,
   auth: RemoteAuth,
@@ -111,7 +112,7 @@ export function createHostedBackend(
       if (req.path === "/auth/login" && req.method === "GET") {
         if (!options.githubClientId || !options.githubClientSecret) return res.status(503).json({ error: "GitHub sign-in is not enabled." });
         limit(req);
-        const flow = auth.startWebLogin();
+        const flow = auth.startWebLogin(undefined, req.query.agent);
         res.cookie("joinlet_oauth", flow.verifier, {
           ...cookieOptions,
           maxAge: 10 * 60_000,
@@ -146,6 +147,7 @@ export function createHostedBackend(
           ...cookieOptions,
           maxAge: 30 * 86400_000,
         });
+        if (session.agent) return res.redirect(`/mcp/consent?state=${session.agent}`);
         return res.redirect(options.siteUrl ? "/" : "/app/");
       }
       if (req.path.startsWith("/join/") && req.method === "GET") {
@@ -365,6 +367,7 @@ export function createHostedBackend(
         // Only a tab that says it merges gets 409: one loaded before would retry over the other change, so it keeps the refusal it knows.
         return res.status(req.body?.merges ? 409 : 500).json({ error: "Workspace changed during the batch." });
       if (error instanceof HostedError) {
+        noteError(res, error);
         if (error.code === "invite_ended" && req.path.startsWith("/api/"))
           res.clearCookie("joinlet_guest", { path: "/" });
         return res.status(error.status).json({
@@ -373,6 +376,7 @@ export function createHostedBackend(
         });
       }
       // Do not expose provider bodies, credential rows, SQLite errors or private content.
+      noteError(res, error);
       if (!res.headersSent)
         return res.status(500).json({
           error: "Joinlet could not complete this request. Please try again.",
