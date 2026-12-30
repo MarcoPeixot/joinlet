@@ -1,4 +1,5 @@
-import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -302,6 +303,41 @@ describe('publish', { timeout: 30_000 }, () => {
     expect(repo.git('for-each-ref', 'refs/heads')).toBe(branches);
     // Removing the throwaway git folder never follows its links into the real one.
     expect(readFileSync(join(repo.dir, '.git/hooks/pre-commit'), 'utf8')).toContain('do-hook');
+  });
+
+  it('publishes with the socket of the file system monitor inside the git folder', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    // What `core.fsmonitor=true` leaves there.
+    const socket = createServer();
+    const cwd = process.cwd();
+    process.chdir(join(repo.dir, '.git'));
+    await new Promise<void>((resolve) => socket.listen('fsmonitor--daemon.ipc', resolve));
+    process.chdir(cwd);
+    hook(repo, 'exit 0');
+    try { await opened(send(repo)); } finally { socket.close(); }
+  });
+
+  it('runs the hooks of a hooks folder that is a link', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    rmSync(join(repo.dir, '.git/hooks'), { recursive: true, force: true });
+    mkdirSync(join(repo.home, 'meus-hooks'));
+    symlinkSync(join(repo.home, 'meus-hooks'), join(repo.dir, '.git/hooks'));
+    hook(repo, 'echo "pelo link" >&2\nexit 1');
+    expect(await failed(send(repo))).toMatch(/hook pre-commit[^]*pelo link/);
+    hook(repo, 'exit 0');
+    await opened(send(repo));
+  });
+
+  it('still publishes when the throwaway git folder cannot be made', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    repo.write('.git/ilegivel', 'x');
+    chmodSync(join(repo.dir, '.git/ilegivel'), 0o000);
+    hook(repo, 'exit 0');
+    const done = await opened(send(repo));
+    expect(repo.git('branch', '--list', done.branch)).toBe('');
   });
 
   it('never takes a merge commit, or any commit that is not its own, along with the PR', async () => {
