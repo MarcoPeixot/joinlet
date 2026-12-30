@@ -25,6 +25,7 @@ import { Menu, MenuItem, MenuLabel } from '../ui/Menu';
 import { editorTheme } from '../ui/editorTheme';
 import { showToast, uiStore, useUi } from '../ui/uiStore';
 import { findPassage } from './find';
+import { lfText, stripCarriageReturns } from '@strukt/workspace/collaboration';
 import { remoteChanges } from './remoteChanges';
 import type { YTextEvent } from 'yjs';
 import { applyFormat } from './format';
@@ -216,6 +217,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     const start = () => {
       if (view || (shared && !shared.ready)) return;
       if (shared) {
+        stripCarriageReturns(ytext!);
         unregister = workspace.registerCollaborativeDoc(slug);
         workspace.applyCollaborativeDoc(slug, ytext!.toString());
       }
@@ -223,7 +225,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       preview?.destroy();
       preview = null;
       setSaved(false);
-      const initialText = shared ? ytext!.toString() : (data ? own(data.docs, slug) : undefined) ?? '';
+      const initialText = lfText(shared ? ytext!.toString() : (data ? own(data.docs, slug) : undefined) ?? '');
       view = new EditorView({
         parent: host.current!,
         state: EditorState.create({
@@ -257,7 +259,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
             EditorView.updateListener.of((update) => {
               if (update.docChanged && !applying) {
                 onEdit?.();
-                if (!shared) return workspace.setDoc(slug, update.state.doc.toString());
+                // The file keeps its line endings: the merge with an outside write compares them line by line.
+                if (!shared) return workspace.setDoc(slug, update.state.doc.sliceString(0, undefined, own(workspace.store.getState().data?.docs ?? {}, slug)?.includes('\r\n') ? '\r\n' : '\n'));
                 const changes: { from: number; to: number; insert: string }[] = [];
                 update.changes.iterChanges((from, to, _fromB, _toB, insert) => changes.push({ from, to, insert: insert.toString() }));
                 shared.doc.transact(() => {
@@ -304,6 +307,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       if (!view || transaction.origin === view) return;
       const old = view.state.doc.toString();
       const next = ytext!.toString();
+      // A tab running an older app can still send one: taking it out calls this again, with the text the editor can show.
+      if (next.includes('\r')) return stripCarriageReturns(ytext!);
       const changes = view.state.changes(remoteChanges(old, next, event.delta));
       applying = true;
       // The snapshot keeps the same lines on screen when text arrives above them.
@@ -335,8 +340,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       view?.dispatch({ effects: editable.reconfigure(EditorView.editable.of(!shared.fatal)) });
     }) : () => {};
     const stopWorkspace = workspace.store.subscribe((state, previous) => {
-      const next = state.data ? own(state.data.docs, slug) : undefined;
-      const old = previous.data ? own(previous.data.docs, slug) : undefined;
+      const next = state.data ? own(state.data.docs, slug)?.replace(/\r\n?/g, '\n') : undefined;
+      const old = previous.data ? own(previous.data.docs, slug)?.replace(/\r\n?/g, '\n') : undefined;
       if (next === undefined || next === old) return;
       // A workspace just read from storage (import, reload) is not this tab's edit: the host merges the written file
       // into the room, and pushing it from here as well would insert the text twice.
