@@ -8,8 +8,9 @@ import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { workspace, useWorkspace } from '../workspace/appWorkspace';
 import { matchesCollaborationSession } from '../workspace/collaborativeSource';
 import { collaborationSession } from '../workspace/boot';
-import { closeCollaborationClient, collaborationClient } from '../workspace/collaboration';
+import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
+import { KeptTextNotice } from './KeptTextNotice';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
 const LOCAL_DIAGRAM = Symbol('local diagram');
@@ -21,6 +22,15 @@ export function CollaborationBridge() {
   const slug = useWorkspace((state) => state.view.kind === 'diagram' ? state.diagram : null);
   const source = useWorkspace((state) => state.source);
   const epoch = useCollaborationEpoch();
+
+  useEffect(() => {
+    const session = collaborationSession();
+    if (!session || !matchesCollaborationSession(source?.label, session)) return;
+    return watchUnsentEdits(session, (kind, slug) => {
+      const data = workspace.store.getState().data;
+      return Object.hasOwn((kind === 'doc' ? data?.docs : data?.diagrams) ?? {}, slug);
+    });
+  }, [source]);
 
   useEffect(() => {
     const session = collaborationSession();
@@ -65,9 +75,11 @@ export function CollaborationBridge() {
     };
     client.doc.on('update', receive);
     const stopReady = client.subscribe(() => {
-      if (client.status !== 'connected' && !diagramStore.getState().readOnly) diagramStore.setState({ readOnly: WAITING });
       if (client.ready && !initialized) receive();
-      if (client.ready && initialized && client.status === 'connected' && diagramStore.getState().readOnly === WAITING) diagramStore.setState({ readOnly: null });
+      // Once the room's state is here, a dropped connection keeps the diagram editable: the client keeps the edits
+      // and sends them when it is back. Only a session that gave up (deleted, access ended) locks it.
+      if (client.fatal && !diagramStore.getState().readOnly) diagramStore.setState({ readOnly: WAITING });
+      if (!client.fatal && client.ready && initialized && diagramStore.getState().readOnly === WAITING) diagramStore.setState({ readOnly: null });
     });
     const stopDiagram = diagramStore.subscribe((state, before) => {
       if (!initialized || applying || !workspace.isLocalEdit(slug)) return;
@@ -105,5 +117,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return null;
+  return <KeptTextNotice repo={collaborationSession()?.repo} />;
 }

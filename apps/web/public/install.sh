@@ -48,7 +48,8 @@ main() {
 
   mkdir -p "$home" "$bin"
   work=$(mktemp -d "$home/.download.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
+  pid=
+  trap 'stop_check; rm -rf "$work"' EXIT
   trap 'exit 130' INT TERM
 
   asset=joinlet-$os-$arch.tar.gz
@@ -73,7 +74,8 @@ main() {
   if [ ! -x "$target/joinlet" ]; then
     say "Baixando o Joinlet ${version}…" "Downloading Joinlet ${version}…"
     fetch -o "$work/$asset" "$releases/download/$version/$asset" || die 'O download falhou. Rode o comando de novo.' 'The download failed. Run the command again.'
-    actual=$($hasher "$work/$asset" | cut -d ' ' -f 1)
+    # From stdin: with a backslash in the path, sha256sum prefixes its output with one.
+    actual=$($hasher <"$work/$asset" | cut -d ' ' -f 1)
     [ "$actual" = "$expected" ] || die 'O arquivo baixado não confere com a verificação de integridade; nada foi instalado. Rode o comando de novo.' \
       'The downloaded file failed the integrity check; nothing was installed. Run the command again.'
     mkdir "$work/app"
@@ -105,17 +107,28 @@ main() {
 
   "$bin/joinlet" --help >/dev/null 2>&1 || die "O Joinlet foi copiado, mas \"$bin/joinlet\" não abre. Rode o comando de novo." \
     "Joinlet was copied, but \"$bin/joinlet\" does not start. Run the command again."
-  if ! opens_in_new_terminal; then
-    add_to_path
-    if ! opens_in_new_terminal; then
-      say "O Joinlet $version está em $bin/joinlet, mas um terminal novo ainda não encontra o comando \"joinlet\"." \
-        "Joinlet $version is at $bin/joinlet, but a new terminal still does not find the \"joinlet\" command." >&2
-      say "Adicione $bin ao PATH do seu shell, ou use o caminho completo: $(quote "$bin/joinlet") connect" \
-        "Add $bin to your shell's PATH, or use the full path: $(quote "$bin/joinlet") connect" >&2
-      exit 1
-    fi
-  fi
+  # PATH first: the check below runs the person's shell settings, which can take long or never finish.
+  add_to_path
+  say 'Conferindo se um terminal novo encontra o comando "joinlet" (até 10 segundos)…' \
+    'Checking that a new terminal finds the "joinlet" command (up to 10 seconds)…'
+  found=0
+  opens_in_new_terminal || found=$?
   say "Joinlet $version instalado em $bin/joinlet." "Joinlet $version installed at $bin/joinlet."
+  # Installed either way: only say how to run it when the check could not confirm the short name.
+  if [ "$found" -ne 0 ]; then
+    if [ "$found" -eq 1 ]; then
+      say 'Um terminal novo ainda não encontra o comando "joinlet".' 'A new terminal still does not find the "joinlet" command.'
+    else
+      say 'Não foi possível conferir se um terminal novo encontra o comando "joinlet".' 'Could not check that a new terminal finds the "joinlet" command.'
+    fi
+    say "Se \"joinlet\" não for encontrado, rode, na pasta do projeto: $(quote "$bin/joinlet") connect" \
+      "If \"joinlet\" is not found, run this in your project folder: $(quote "$bin/joinlet") connect"
+    case "${SHELL:-}" in
+      */fish) say "Para usar só \"joinlet\" no fish, rode uma vez: fish_add_path $(fish_quote "$bin")" \
+        "To use just \"joinlet\" in fish, run once: fish_add_path $(fish_quote "$bin")" ;;
+    esac
+    return 0
+  fi
   case ":$PATH:" in
     *":$bin:"*) say 'Agora, na pasta do projeto, rode: joinlet connect' 'Now run in your project folder: joinlet connect' ;;
     *) say "Abra um novo terminal (ou rode: export PATH=$(quote "$bin"):\"\$PATH\") e, na pasta do projeto, rode: joinlet connect" \
@@ -124,6 +137,7 @@ main() {
 }
 
 # What a terminal opened from now on would find: macOS opens login shells, Linux terminals interactive ones.
+# 0: found. 1: the shell started and did not find it. 2: could not tell.
 opens_in_new_terminal() {
   shell=${SHELL:-/bin/sh}
   [ -x "$shell" ] || shell=/bin/sh
@@ -135,9 +149,36 @@ opens_in_new_terminal() {
     */fish) monitor= ;;
     *) monitor= flags=-lc ;;
   esac
-  env PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "$shell" $monitor "$flags" 'command -v joinlet' </dev/null 2>/dev/null |
-    grep -qF "$bin/joinlet"
+  # To a file, not a pipe (a process left behind by the shell settings would hold a pipe open), and
+  # in the background, so settings that wait for typing or start tmux are stopped after a few seconds.
+  env PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "$shell" $monitor "$flags" 'command -v joinlet; echo joinlet-checked' \
+    </dev/null >"$work/check" 2>/dev/null &
+  pid=$!
+  waited=0
+  # Fifths of a second: about 8 seconds, and no visible wait when the shell is quick.
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 40 ]; do
+    if sleep 0.2 2>/dev/null; then waited=$((waited + 1)); else sleep 1; waited=$((waited + 5)); fi
+  done
+  stop_check
+  grep -qx joinlet-checked "$work/check" || return 2
+  grep -qF "$bin/joinlet" "$work/check"
 }
+
+stop_check() {
+  [ -n "${pid:-}" ] || return 0
+  # Children too: one left reading the terminal would take what the person types next. The shell is
+  # paused first, so it cannot carry on (and look finished) when its child dies.
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -STOP "$pid" 2>/dev/null || true
+    pkill -9 -P "$pid" 2>/dev/null || true
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
+  pid=
+}
+
+# fish has its own quoting: only \ and ' are special between single quotes.
+fish_quote() { printf "'%s'" "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/'\''/\\'\''/g')"; }
 
 add_to_path() {
   line="export PATH=$(quote "$bin"):\"\$PATH\" # joinlet-installer"
@@ -147,7 +188,13 @@ add_to_path() {
     */bash)
       append "$HOME/.bashrc"
       if [ -f "$HOME/.bash_profile" ]; then append "$HOME/.bash_profile"; else append "$HOME/.profile"; fi ;;
-    */fish) ;;
+    */fish)
+      # A file of our own in conf.d, which every fish reads.
+      conf=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d
+      if [ ! -e "$conf/joinlet.fish" ] || grep -q '^# joinlet-installer$' "$conf/joinlet.fish" 2>/dev/null; then
+        dir=$(fish_quote "$bin")
+        { mkdir -p "$conf" && printf '# joinlet-installer\ncontains -- %s $PATH; or set -gx PATH %s $PATH\n' "$dir" "$dir" >"$conf/joinlet.fish"; } 2>/dev/null || true
+      fi ;;
     *) append "$HOME/.profile" ;;
   esac
 }

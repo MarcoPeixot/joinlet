@@ -1,36 +1,12 @@
+import express from 'express';
 import type { RequestHandler } from 'express';
 import { readFile } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
-import { brotliCompress, constants } from 'node:zlib';
+import { resolve, sep } from 'node:path';
 
-const brotli = promisify(brotliCompress);
-/** Text-like build output; fonts and images are already compressed. */
-const COMPRESSIBLE = ['.js', '.css', '.wasm', '.svg', '.json'];
-/** Build files carry a content hash in their name, so a browser never has to ask for one again. */
-export const IMMUTABLE = 'public, max-age=31536000, immutable';
-
-/** Sends `dist/assets` brotli-compressed, compressing each file once per process. Anything else falls through. */
-export function compressedAssets(dist: string): RequestHandler {
-  const root = resolve(dist, 'assets') + sep, cache = new Map<string, Promise<Buffer>>();
-  return async (req, res, next) => {
-    const file = resolve(dist, '.' + req.path);
-    if (!['GET', 'HEAD'].includes(req.method) || !file.startsWith(root) || !COMPRESSIBLE.includes(extname(file)) || req.headers.range) return next();
-    res.vary('Accept-Encoding');
-    if (!req.acceptsEncodings('br')) return next();
-    let body = cache.get(file);
-    if (!body) {
-      body = readFile(file).then((raw) => brotli(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }));
-      cache.set(file, body);
-    }
-    try {
-      const data = await body;
-      res.set({ 'Cache-Control': IMMUTABLE, 'Content-Encoding': 'br' }).type(extname(file)).send(data);
-    } catch {
-      cache.delete(file);
-      next();
-    }
-  };
+/** The built site. Files in `assets/` carry a content hash in their name, so a browser never has to ask for one again. */
+export function buildFiles(dist: string) {
+  const assets = resolve(dist, 'assets') + sep;
+  return express.static(dist, { index: false, setHeaders: (res, path) => { if (path.startsWith(assets)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } });
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
