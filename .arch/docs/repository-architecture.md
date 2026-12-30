@@ -42,7 +42,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 
 - **MCP** (ícone): `apps/mcp/package.json:18`, `apps/mcp/src/main.ts:3`
 - **TypeScript**: `apps/mcp/src/args.ts:1`, `apps/mcp/src/comments.ts:1`, `apps/mcp/src/github.ts:1`, `apps/mcp/src/index.ts:1`, `apps/mcp/src/main.ts:1`
-- **Node.js**: `apps/mcp/src/repositoryKnowledge.ts:2`, `apps/mcp/src/sync.ts:4`, `apps/mcp/src/testing.ts:1`, `apps/mcp/src/testing.ts:2`, `apps/mcp/src/testing.ts:3`
+- **Node.js**: `apps/mcp/src/reads.ts:1`, `apps/mcp/src/repositoryKnowledge.ts:2`, `apps/mcp/src/sync.ts:4`, `apps/mcp/src/testing.ts:1`, `apps/mcp/src/testing.ts:2`
 
 ### @strukt/remote — `apps/remote`
 
@@ -172,7 +172,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Tipos
 
 - @modelcontextprotocol/sdk — `apps/mcp/src/comments.ts:4`
-- @strukt/core — `packages/core` — `apps/mcp/src/tools.ts:6`
+- @strukt/core — `packages/core` — `apps/mcp/src/reads.ts:3`
 - @strukt/git — `packages/git` — `apps/mcp/src/github.ts:2`
 - @strukt/workspace — `packages/workspace` — `apps/mcp/src/comments.ts:3`
 
@@ -199,7 +199,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/core — `packages/core` — `apps/remote/src/hostedAi.ts:7`
 - @strukt/git — `packages/git` — `apps/remote/src/githubWorkspace.ts:2`
 - @strukt/mcp — `apps/mcp` — `apps/remote/src/agentAccessSmoke.ts:5`
-- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:6`
+- @strukt/server — `apps/server` — `apps/remote/src/hosted.ts:7`
 - @strukt/workspace — `packages/workspace` — `apps/remote/src/accountDeletionSmoke.ts:8`
 - express — `apps/remote/src/app.ts:4`
 - ws — `apps/remote/src/accountDeletionSmoke.ts:6`
@@ -353,7 +353,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.test.ts:2`
 - @codemirror/lang-markdown — `apps/web/src/docs/commands.test.ts:3`
 - @codemirror/state — `apps/web/src/docs/commands.test.ts:4`
-- @modelcontextprotocol/sdk — `apps/web/e2e/cloud-agent-real.spec.ts:10`
+- @modelcontextprotocol/sdk — `apps/web/e2e/agent-writes.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:2`
 - @playwright/test — `apps/web/e2e/a11y-axe.spec.ts:1`
 - @strukt/core — `packages/core` — `apps/web/e2e/group-composition.spec.ts:4`
@@ -418,7 +418,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
 - apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 186.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 190.
 
 ### @strukt/core
 
@@ -553,7 +553,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 - @strukt/core — `packages/core` — `packages/workspace/src/board.ts:1`
 - @strukt/dsl — `packages/dsl` — `packages/workspace/src/diagram.ts:3`
-- @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:2`
+- @strukt/json — `packages/json` — `packages/workspace/src/collaborationFiles.ts:3`
 - @strukt/layout — `packages/layout` — `packages/workspace/src/repository/importers.ts:1`
 - #parser-assets — `packages/workspace/src/repository/syntax.ts:3`
 - fflate — `packages/workspace/src/zip.ts:2`
