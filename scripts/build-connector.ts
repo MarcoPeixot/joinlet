@@ -14,8 +14,9 @@ for(const target of targets){
  await cp('apps/web/dist',join(directory,'web'),{recursive:true});
  for(const file of ['LICENSE','THIRD_PARTY_NOTICES.md','TRADEMARKS.md','SOURCE.md'])await cp(file,join(directory,file));
  await writeFile(join(directory,'README.txt'),'Joinlet connector\n\nAdd this directory to PATH, then, inside your project folder, run:\n  joinlet connect   (Cloud workspace; authorize in the browser and keep it running)\n  joinlet status\n  joinlet open      (local editor, no account)\n\n Credentials and caches are stored outside Git. The web and parsers directories and elk-worker.js must remain next to the executable.\n\nSource: https://github.com/MarcoPeixot/joinlet\nLicense: AGPL-3.0-only\n');
- const archive=directory+'.tar.gz';
- const pack=Bun.spawn(['tar','-czf',archive,'-C',dirname(directory),basename(directory)],{stdout:'inherit',stderr:'inherit'});if(await pack.exited!==0)throw Error('Could not package connector.');
+ // The name the installer (apps/web/public/install.sh) downloads from the release.
+ const archive=join(dirname(directory),target.replace('bun-','joinlet-')+'.tar.gz');
+ const pack=Bun.spawn(['tar','-czf',archive,'-C',dirname(directory),basename(directory)],{stdout:'inherit',stderr:'inherit',env:{...process.env,COPYFILE_DISABLE:'1'}});if(await pack.exited!==0)throw Error('Could not package connector.');
  const checksum=new Bun.CryptoHasher('sha256').update(await readFile(archive)).digest('hex');
  await writeFile(archive+'.sha256',checksum+'  '+basename(archive)+'\n');
  console.log(`Joinlet connector prepared: ${archive}`);

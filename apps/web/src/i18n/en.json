@@ -3195,8 +3195,13 @@
   "Lendo e analisando a pasta…": "Reading and analyzing the folder…",
   "Arquitetura criada a partir de {0} arquivos.": "Architecture created from {0} files.",
   "Arquitetura criada a partir de {0} arquivos. Para atualizar, escolha a pasta de novo.": "Architecture created from {0} files. To update it, choose the folder again.",
-  "Para manter a pasta sincronizada sozinha, use o conector do Joinlet (precisa estar instalado):": "To keep the folder in sync on its own, use the Joinlet connector (it must be installed):",
   "Abra um workspace antes de escolher a pasta.": "Open a workspace before choosing the folder.",
   "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
-  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder."
+  "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder.",
+  "Instale o Joinlet no computador (macOS ou Linux): abra o Terminal, cole este comando e depois abra um novo terminal. Rodar de novo atualiza.": "Install Joinlet on your computer (macOS or Linux): open Terminal, paste this command, then open a new terminal. Running it again updates.",
+  "Copiar comando de instalação": "Copy install command",
+  "No Windows o conector ainda não é distribuído: use o Chrome ou o Edge para escolher a pasta.": "The connector is not distributed for Windows yet: use Chrome or Edge to choose the folder.",
+  "Para manter a pasta sincronizada sozinha, use o conector do Joinlet.": "To keep the folder in sync on its own, use the Joinlet connector.",
+  "Este navegador não abre pastas: use o conector do Joinlet.": "This browser cannot open folders: use the Joinlet connector.",
+  "Depois, na pasta do projeto, rode este comando e autorize no navegador:": "Then, in your project folder, run this command and authorize it in the browser:"
 }
