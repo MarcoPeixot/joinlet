@@ -67,7 +67,7 @@ try{
   const listed=async(cookie:string)=>(await(await fetch(base+'/api/agents',{headers:{cookie}})).json() as {agents:{id:string;repositoryToken?:boolean;target:string;usedAt:number|null}[]}).agents;
   const mine=`joinlet_session=${session.token}`,other=remote.auth.accounts.register('someone-else@example.test','synthetic')!,otherSession=remote.auth.createWebSession(other.id);
   const disconnect=(cookie:string,csrf:string)=>fetch(base+'/api/agents/disconnect',{method:'POST',headers:{cookie,'x-strukt-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({id:`repository:${connected.id}`})});
-  const[entry]=await listed(mine);assert.ok(entry?.repositoryToken);assert.equal(entry.target,'repo');assert.ok(entry.usedAt);
+  const[entry]=await listed(mine);assert.ok(entry?.repositoryToken);assert.equal(entry.target,'GitHub project');assert.ok(entry.usedAt);
   assert.deepEqual(await listed(`joinlet_session=${otherSession.token}`),[]);
   assert.equal((await disconnect(`joinlet_session=${otherSession.token}`,otherSession.csrf)).status,404);
   assert.equal((await disconnect(mine,'wrong')).status,401);
