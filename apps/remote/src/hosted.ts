@@ -391,7 +391,8 @@ export function createHostedBackend(
         return res.status(403).json(error.toJSON());
       if (error instanceof StorageConflict)
         // Only a tab that says it merges gets 409: one loaded before would retry over the other change, so it keeps the refusal it knows.
-        return res.status(req.body?.merges ? 409 : 500).json({ error: "Workspace changed during the batch." });
+        // A read retries over nothing: its 409 says the name is taken.
+        return res.status(req.method === "GET" || req.body?.merges ? 409 : 500).json({ error: "Workspace changed during the batch." });
       if (error instanceof HostedError) {
         noteError(res, error);
         if (error.code === "invite_ended" && req.path.startsWith("/api/"))
