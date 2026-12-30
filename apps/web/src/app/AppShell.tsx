@@ -28,7 +28,6 @@ import { ITEM_HASH, openHash } from '../workspace/actions';
 import { PanelDivider } from '../ui/PanelDivider';
 import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
-import { isCollaborativeSource } from '../workspace/collaborativeSource';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { catalogStore, useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
@@ -200,7 +199,7 @@ export function AppShell() {
     [],
   );
   useEffect(() => startAnnouncements(), []);
-  useEffect(() => seedPositions(diagramStore, requestFit, () => `${workspace.store.getState().source?.label}/${workspace.store.getState().diagram}`, () => isCollaborativeSource(workspace.store.getState().source?.label)), []);
+  useEffect(() => seedPositions(diagramStore, requestFit, () => `${workspace.store.getState().source?.label}/${workspace.store.getState().diagram}`), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
