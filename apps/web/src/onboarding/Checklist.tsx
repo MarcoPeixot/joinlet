@@ -1,3 +1,4 @@
+import { createFocused } from '../app/createFocus';
 import './journeyMessages';
 import {repositoryMessage} from '../panels/repositoryMessages';
 import {uiText} from '../i18n';
@@ -65,7 +66,7 @@ export function Checklist(){
   if(step==='connect'||step==='publish'){openGithub();return;}
   if(step==='version'){openSaveVersion();return;}
   if(step==='backup'){await (await import('../workspace/boot')).exportZip();return;}
-  if(step==='document'){await workspace.create('doc',uiText('Notas'));return;}
+  if(step==='document'){await createFocused('doc',()=>workspace.create('doc',uiText('Notas')));return;}
   if(step==='edit'){let id='Node',n=2;while(Object.hasOwn(diagramStore.getState().model.elements,id))id='Node'+n++;diagramStore.getState().apply([{op:'add_node',id,label:uiText('Componente')}]);return;}
   if(step==='explore'){await workspace.show({kind:'diagram'});return;}
   if(step==='evidence'){

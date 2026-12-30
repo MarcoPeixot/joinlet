@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { createFocused } from '../app/createFocus';
 import { errorText } from '../i18n/errors';
 import { applyOps, emptyModel } from '@strukt/core';
 import { autoLayout } from '@strukt/layout';
@@ -23,7 +24,8 @@ export async function templateSnapshot(template: DiagramTemplate): Promise<Diagr
 }
 
 /** Empty diagrams receive one undo step; existing content stays in its own diagram. */
-export async function applyTemplate(template: DiagramTemplate): Promise<boolean> {
+export const applyTemplate = (template: DiagramTemplate): Promise<boolean> => createFocused('diagram', () => apply(template));
+async function apply(template: DiagramTemplate): Promise<boolean> {
   const { model, readOnly } = diagramStore.getState();
   if (readOnly) { showToast(readOnly); return false; }
   const session = workspace.store.getState();
