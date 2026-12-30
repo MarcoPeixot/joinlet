@@ -8,8 +8,9 @@ import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { workspace, useWorkspace } from '../workspace/appWorkspace';
 import { matchesCollaborationSession } from '../workspace/collaborativeSource';
 import { collaborationSession } from '../workspace/boot';
-import { closeCollaborationClient, collaborationClient, resumeUnsentEdits } from '../workspace/collaboration';
+import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
+import { KeptTextNotice } from './KeptTextNotice';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
 const LOCAL_DIAGRAM = Symbol('local diagram');
@@ -25,7 +26,7 @@ export function CollaborationBridge() {
   useEffect(() => {
     const session = collaborationSession();
     if (!session || !matchesCollaborationSession(source?.label, session)) return;
-    resumeUnsentEdits(session, (kind, slug) => {
+    return watchUnsentEdits(session, (kind, slug) => {
       const data = workspace.store.getState().data;
       return Object.hasOwn((kind === 'doc' ? data?.docs : data?.diagrams) ?? {}, slug);
     });
@@ -116,5 +117,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return null;
+  return <KeptTextNotice repo={collaborationSession()?.repo} />;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -164,5 +164,41 @@ test('a connection that dies without closing is noticed, and the text typed into
   expect(asked).toBe(true);
   await expect(editor(page)).toContainText('sem rede', { timeout: 20_000 });
   await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 20_000 }).toContain('sem rede');
+  await context.close();
+});
+
+/** Runs SQL on the service's own database (to make its writes fail for real). */
+const sql = (statement: string) => execFileSync('bun', ['-e', 'const { Database } = require("bun:sqlite"); const db = new Database(process.argv[1]); db.run("PRAGMA busy_timeout = 5000"); db.run(process.argv[2]);', join(root, 'remote.sqlite'), statement]);
+
+test('a server that cannot write for a while costs nothing typed offline', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  await stop();
+  await page.keyboard.type('trabalho offline');
+  await start();
+  sql("CREATE TRIGGER full BEFORE INSERT ON collaboration_updates BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  await page.waitForTimeout(8_000);
+  await expect(editor(page)).toContainText('trabalho offline');
+  await expect(page.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(0);
+  sql('DROP TRIGGER full');
+  await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 45_000 }).toContain('trabalho offline');
+  await context.close();
+});
+
+test('what a closed tab left unsent is delivered by the tab still open, before it says "Salvo"', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), a = await signedIn(context), b = await context.newPage();
+  await openDoc(a);
+  await openDoc(b);
+  await stop();
+  await a.keyboard.type('da aba A. ');
+  await b.keyboard.type('da aba B. ');
+  await a.close();
+  await start();
+  await expect(b.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(1, { timeout: 45_000 });
+  await expect.poll(() => saved(b, 'docs/plano.md'), { timeout: 10_000 }).toContain('da aba B.');
+  const text = await saved(b, 'docs/plano.md');
+  expect([once(text, 'da aba A.'), once(text, 'da aba B.')]).toEqual([1, 1]);
   await context.close();
 });

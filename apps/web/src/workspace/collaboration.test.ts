@@ -5,8 +5,8 @@ import { uiStore } from '../ui/uiStore';
 // The default gate saves the workspace first; these tests have none.
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
-import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator } from './collaboration';
-import { unsentStore } from './unsent';
+import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator, watchUnsentEdits } from './collaboration';
+import { dropKept, keptStore, unsentRoom, unsentStore, writeUnsent } from './unsent';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -304,6 +304,7 @@ describe('unconfirmed edits', () => {
   const saved = new Map<string, string>();
   beforeEach(() => {
     saved.clear();
+    keptStore.setState({ kept: [] });
     vi.stubGlobal('localStorage', new Proxy({
       getItem: (key: string) => saved.get(key) ?? null,
       setItem: (key: string, value: string) => void saved.set(key, value),
@@ -388,4 +389,75 @@ describe('unconfirmed edits', () => {
     closeCollaborationClient(session, 'doc:some');
     expect(saved.size).toBe(0);
   });
+
+  const typed = async (item = 'doc:notas', host = new Y.Doc()) => {
+    const client = collaborationClient(session, item);
+    const socket = await connectedSocket();
+    join(socket, host);
+    client.doc.getText('content').insert(0, 'offline work');
+    return { client, socket, host };
+  };
+
+  it('keeps the copy when the host fails for now (1013), and never calls it saved', async () => {
+    const { client, socket } = await typed();
+    socket.serverClose(1013);
+    expect(client.dirty).toBe(true);
+    expect(saved.size).toBe(1);
+    expect(unsentStore.getState().sync).toBe('offline');
+    await vi.advanceTimersByTimeAsync(1000);
+    const next = FakeSocket.all.at(-1)!;
+    next.open();
+    join(next);
+    expect(client.pending).toBe(1);
+    closeCollaborationClients();
+  });
+
+  it('leaves a refused edit to be copied', async () => {
+    const { socket } = await typed('doc:recusa');
+    socket.receive(collaborationPacket(COLLAB_ERROR, new TextEncoder().encode('Arquivo grande demais.')));
+    socket.serverClose(1011);
+    expect(keptStore.getState().kept.map((kept) => [kept.item, kept.text])).toEqual([['doc:recusa', 'offline work']]);
+    expect([...saved.keys()].map((key) => key.split(':')[1])).toEqual(['refused']);
+    dropKept(keptStore.getState().kept[0]!.key);
+    expect(saved.size).toBe(0);
+    closeCollaborationClients();
+  });
+
+  it('does not discard a copy that no longer fits a recreated room without offering its text', async () => {
+    const first = new Y.Doc();
+    first.getText('content').insert(0, 'the old room');
+    const { client, socket } = await typed('doc:recriado', first);
+    socket.serverClose(1006);
+    client.doc.getText('content').insert(client.doc.getText('content').length, ' and more');
+    client.destroy();
+    closeCollaborationClients();
+    collaborationClient(session, 'doc:recriado');
+    const next = await connectedSocket();
+    const recreated = new Y.Doc();
+    recreated.getText('content').insert(0, 'a new item with the same name');
+    join(next, recreated);
+    expect(next.sent.map((packet) => packet[0])).not.toContain(COLLAB_UPDATE);
+    expect(keptStore.getState().kept.at(-1)!.text).toContain('and more');
+    for (const kept of keptStore.getState().kept) dropKept(kept.key);
+    closeCollaborationClients();
+  });
+
+  it('is not "saved" while a closed tab left something here, and sends it', async () => {
+    const stop = watchUnsentEdits(session, () => true);
+    const host = new Y.Doc();
+    const tabB = collaborationClient(session, 'doc:duas');
+    const socket = await connectedSocket();
+    join(socket, host);
+    socket.serverClose(1006);
+    // Another tab of this browser typed offline and was closed.
+    const tabA = make().client.doc;
+    tabA.getText('content').insert(0, 'from the closed tab');
+    writeUnsent(unsentRoom(session.repo, 'doc:duas') + 'closed', Y.encodeStateAsUpdate(tabA), 'from the closed tab');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(tabB.doc.getText('content').toString()).toBe('from the closed tab');
+    expect(unsentStore.getState().sync).toBe('offline');
+    stop();
+    closeCollaborationClients();
+  });
 });
+
