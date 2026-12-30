@@ -21,6 +21,8 @@ export interface StorageAdapter {
   trashFiles?(): Promise<string[]>;
   /** `false`: deletions keep no copy here (a GitHub branch, whose history already does). */
   readonly trash?: false;
+  /** This client keeps the files and wrote their dates, so it may delete what is past `TRASH_DAYS`. Never a remote one. */
+  readonly expiresTrash?: true;
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**

@@ -2,7 +2,7 @@ import { applyOps, emptyModel, own } from '@strukt/core';
 import type { DiagramOp } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import type { EdgeRouter } from '@strukt/layout';
-import { createMemoryAdapter, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles } from '@strukt/workspace';
+import { createMemoryAdapter, listTrash, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles } from '@strukt/workspace';
 import type { Manifest } from '@strukt/workspace';
 import { readCollaborativeDiagram, seedCollaborativeDiagram } from '@strukt/workspace/collaboration';
 import type { Saver } from '@strukt/workspace';
@@ -1198,4 +1198,18 @@ it('updates an existing local workspace schema so canvas frame properties valida
   const { workspace, adapter } = await setup({ 'strukt.json': printManifest({ version: 1, name: 'Projeto', diagrams: [], docs: [], sketches: [] }), 'strukt.schema.json': '{"old":true}' });
   await workspace.flush();
   expect(JSON.parse(adapter.files.get('strukt.schema.json')!).$defs.group.properties.canvasFrame).toMatchObject({ type: 'boolean' });
+});
+
+describe('the trash past its deadline', () => {
+  it('is deleted only where this browser keeps the files', async () => {
+    const entry = { 'strukt.json': printManifest(newWorkspace('Loja').manifest), '.joinlet-trash/a/item.json': JSON.stringify({ kind: 'doc', slug: 'ata', title: 'Ata', deletedAt: '2000-01-01T00:00:00.000Z' }) };
+    for (const keeps of [false, true]) {
+      const workspace = createWorkspace(createDiagramStore());
+      const adapter = createMemoryAdapter({ ...entry });
+      await workspace.open(keeps ? { ...adapter, expiresTrash: true } : adapter, () => newWorkspace('Vazio'));
+      await workspace.trash();
+      expect(await adapter.read('.joinlet-trash/a/item.json') === null).toBe(keeps);
+      expect(await listTrash(adapter)).toEqual([]);
+    }
+  });
 });

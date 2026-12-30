@@ -83,6 +83,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
   return identifyNavigation({
     kind: 'folder',
     label: `${root.name}/${ARCH_DIR}`,
+    expiresTrash: true,
     async read(path) {
       const at = await parentOf(root, path, false);
       if (!at) return null;

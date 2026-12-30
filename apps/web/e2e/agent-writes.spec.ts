@@ -287,3 +287,20 @@ test('full workspace: deleting on screen and undoing keeps the text that never f
   await expect(editor).toContainText('FIM');
   expect(await cloud.read('docs/cheia.md')).toContain('FIM');
 });
+
+test('a browser whose clock is a month ahead deletes nothing from the cloud trash', async ({ page }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Ata', markdown: '# Ata\n' });
+  expect((await call('delete_item', { kind: 'doc', slug: 'ata' })).error).toBe(false);
+  const cloud = await files(page);
+  const before = await cloud.trash();
+  expect(before.some((path) => path.endsWith('docs/ata.md'))).toBe(true);
+  await page.clock.setFixedTime(Date.now() + 31 * 86_400_000);
+  const listed = page.waitForResponse((response) => response.url().includes('trash=1'));
+  await page.reload();
+  await listed;
+  // Time for the deletions the screen must not ask for.
+  await page.waitForTimeout(2000);
+  expect(await cloud.trash()).toEqual(before);
+});
