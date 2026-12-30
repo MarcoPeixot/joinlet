@@ -379,14 +379,19 @@ describe('unconfirmed edits', () => {
     client.destroy();
   });
 
-  it('keeps a quiet connection: nothing is waited for once it is confirmed', async () => {
+  it('keeps a quiet connection that answers when asked, and replaces one that does not', async () => {
     const { client } = make();
     const socket = await connectedSocket();
     join(socket);
     client.doc.getText('content').insert(0, 'x');
     socket.receive(collaborationPacket(COLLAB_ACK));
+    socket.send = (packet) => { socket.sent.push(packet); if (packet[0] === COLLAB_SYNC) queueMicrotask(() => socket.receive(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(new Y.Doc())))); };
     await vi.advanceTimersByTimeAsync(120_000);
     expect(FakeSocket.all).toHaveLength(1);
+    socket.send = () => {};
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(socket.readyState).toBe(3);
+    expect(FakeSocket.all.length).toBeGreaterThan(1);
     client.destroy();
   });
 

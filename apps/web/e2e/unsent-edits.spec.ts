@@ -167,6 +167,42 @@ test('a connection that dies without closing is noticed, and the text typed into
   await context.close();
 });
 
+test('a tab nobody touches notices its dead connection and shows what was written meanwhile', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext(), doc = await signedIn(context), diagram = await context.newPage();
+  const elsewhere = await browser.newContext(), writer = await signedIn(elsewhere), drawer = await elsewhere.newPage();
+  // Sockets already open stop delivering either way and are never closed; new ones work.
+  const open: { dead: boolean }[] = [];
+  for (const page of [doc, diagram]) {
+    await page.routeWebSocket(/\/api\/collaboration/, (socket) => {
+      const server = socket.connectToServer(), line = { dead: false };
+      open.push(line);
+      socket.onMessage((message) => { if (!line.dead) server.send(message); });
+      server.onMessage((message) => { if (!line.dead) socket.send(message); });
+    });
+  }
+  const map = async (page: Page) => {
+    await page.goto(`${origin}/app/?lang=pt-BR`);
+    await item(page, 'Mapa').click();
+    await expect(page.locator('.react-flow__node[data-id="API"]')).toBeVisible({ timeout: 20_000 });
+  };
+  await openDoc(doc);
+  await map(diagram);
+  await openDoc(writer);
+  await map(drawer);
+  for (const line of open) line.dead = true;
+  await writer.keyboard.type('escrito por outro');
+  // Renamed where it is: a new node could land outside the other screen's view.
+  await drawer.locator('.react-flow__node[data-id="API"]').dblclick();
+  await drawer.locator('.strukt-label-input').fill('Fila');
+  await drawer.keyboard.press('Enter');
+  await expect.poll(() => saved(writer, 'diagrams/mapa.strukt.json'), { timeout: 20_000 }).toContain('Fila');
+  await expect(editor(doc)).toContainText('escrito por outro', { timeout: 60_000 });
+  await expect(diagram.locator('.react-flow__node[data-id="API"]')).toContainText('Fila', { timeout: 60_000 });
+  await context.close();
+  await elsewhere.close();
+});
+
 /** Runs SQL on the service's own database (to make its writes fail for real). */
 const sql = (statement: string) => execFileSync('bun', ['-e', 'const { Database } = require("bun:sqlite"); const db = new Database(process.argv[1]); db.run("PRAGMA busy_timeout = 5000"); db.run(process.argv[2]);', join(root, 'remote.sqlite'), statement]);
 

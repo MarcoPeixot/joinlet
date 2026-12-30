@@ -19,6 +19,8 @@ const MAX_BACKOFF_MS = 30_000;
 const STABLE_MS = 10_000;
 /** A network that dies silently never closes the socket: no answer for this long means it is gone. */
 export const ACK_TIMEOUT_MS = 5_000;
+/** A socket that dies silently while nobody types says nothing: the room is asked this often. */
+const PROBE_MS = 20_000;
 /** The room state can be large and slow to load. */
 const JOIN_TIMEOUT_MS = 15_000;
 const ITEM_GONE = uiText("Este item foi excluído.");
@@ -65,6 +67,10 @@ export class CollaborationClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private attempt = 0;
+  /** True while waiting for any answer to a `check`. */
+  private probing = false;
+  private beat: ReturnType<typeof setInterval> | null = null;
+  private readonly wake = () => this.check();
   private openedAt = 0;
   private refused = 0;
   /** True once the session gave up (too many discards): no reconnect, the banner offers "Recarregar". */
@@ -101,6 +107,9 @@ export class CollaborationClient {
       this.emit();
     });
     live.add(this);
+    this.beat = setInterval(this.wake, PROBE_MS);
+    globalThis.window?.addEventListener?.('online', this.wake);
+    globalThis.document?.addEventListener?.('visibilitychange', this.wake);
     void (options.gate ?? saveFirst)().then(() => this.connect());
   }
 
@@ -212,6 +221,20 @@ export class CollaborationClient {
     if (this.pending++ === 0 && this.dirty) this.expect(ACK_TIMEOUT_MS + update.length / 10);
   }
 
+  /** Asks a quiet room for what this copy lacks: the usual sync packet, so any host answers it. */
+  private check(): void {
+    if (!this.synced || this.deadline || this.socket?.readyState !== WebSocket.OPEN) return;
+    this.probing = true;
+    this.expect(ACK_TIMEOUT_MS * 2);
+    this.socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
+  }
+
+  private unwatch(): void {
+    if (this.beat) clearInterval(this.beat);
+    globalThis.window?.removeEventListener?.('online', this.wake);
+    globalThis.document?.removeEventListener?.('visibilitychange', this.wake);
+  }
+
   /** Drops the connection unless something arrives to cancel or renew this within `ms` (0 cancels). */
   private expect(ms: number): void {
     if (this.deadline) clearTimeout(this.deadline);
@@ -237,6 +260,7 @@ export class CollaborationClient {
   /** Stops the socket and timers but leaves the doc readable for consumers that are about to remount. */
   retire(): void {
     this.stopped = true;
+    this.unwatch();
     this.expect(0);
     if (this.timer) clearTimeout(this.timer);
     if (this.stateTimer) clearTimeout(this.stateTimer);
@@ -279,6 +303,10 @@ export class CollaborationClient {
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       const packet = new Uint8Array(event.data);
       const data = packet.subarray(1);
+      if (this.probing) {
+        this.probing = false;
+        this.expect(this.pending && this.dirty ? ACK_TIMEOUT_MS + this.unsent!.length / 10 : 0);
+      }
       if (packet[0] === COLLAB_SYNC) {
         // Answered after the state that follows: what was restored or typed offline is compared against both.
         this.serverVector = data.slice();
@@ -321,7 +349,7 @@ export class CollaborationClient {
       this.emit();
     };
     socket.onclose = (event: CloseEvent) => {
-      this.synced = false;
+      this.synced = this.probing = false;
       this.expect(0);
       if (this.stopped) return;
       if (this.openedAt && Date.now() - this.openedAt >= STABLE_MS) this.attempt = 0;
@@ -354,6 +382,7 @@ export class CollaborationClient {
 
   destroy() {
     this.stopped = true;
+    this.unwatch();
     this.expect(0);
     if (this.timer) clearTimeout(this.timer);
     if (this.stateTimer) clearTimeout(this.stateTimer);
