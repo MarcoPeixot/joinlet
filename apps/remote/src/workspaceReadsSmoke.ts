@@ -17,13 +17,14 @@ const commit = (files: Map<string, string>) => {
 const note = '.arch/docs/note.md';
 const files = new Map(Object.entries({ ...workspaceFiles(newWorkspace('repo')), 'docs/note.md': 'first', 'comments/doc-note.json': '[]', 'versions/a/1.json': '{}' }).map(([path, text]) => [`.arch/${path}`, blob(text)]));
 refs.set('main', commit(files));
-let hits = 0;
+let hits = 0, down = false;
 const entry = (path: string, id: string) => ({ path, type: 'blob', mode: '100644', sha: id, size: Buffer.byteLength(blobs.get(id)!) });
 const github = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input)), path = decodeURIComponent(url.pathname), method = init?.method ?? 'GET';
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   const json = (value: unknown, status = 200) => Response.json(value, { status });
   if (url.hostname === 'github.com') return json({ access_token: 'synthetic', expires_in: 3600 });
+  if (down) return json({ message: 'unavailable' }, 500);
   hits++;
   if (path === '/user') return json({ id: 4242, login: 'octo-synthetic' });
   if (path === '/repos/org/repo') return json({ id: 1, default_branch: 'main', permissions: { push: true } });
@@ -103,6 +104,25 @@ try {
   assert.equal((await get('&path=docs/note.md')).body.text, 'saved');
   assert.equal((await fetch(`${base}/api/remote/revision?repo=org%2Frepo`, { headers })).status, 200);
   assert.equal((await get('&path=docs/note.md')).body.text, 'theirs');
+  // GitHub down: every route that answers 502 leaves a line that says where it failed.
+  const lines: string[] = [], print = console.log;
+  console.log = (line: string) => { lines.push(line); };
+  down = true;
+  const post = (path: string) => fetch(`${base}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-strukt-csrf': csrf }, body: JSON.stringify({ repo: 'org/repo', path: 'docs/note.md', text: 'x' }) });
+  const failing = [
+    () => fetch(`${base}/api/remote/revision?repo=org%2Frepo`, { headers }),
+    () => fetch(`${base}/api/remote/pr?repo=org%2Frepo`, { headers }),
+    () => fetch(`${base}/api/remote/workspace?repo=org%2Frepo&all=1`, { headers }),
+    () => post('/api/remote/init'),
+    () => post('/api/remote/workspace'),
+  ];
+  for (const call of failing) assert.equal((await call()).status, 502);
+  await new Promise((done) => setTimeout(done, 100));
+  console.log = print;
+  const logged = lines.map((line) => JSON.parse(line)).filter((entry) => entry.status === 502);
+  assert.equal(logged.length, failing.length);
+  for (const entry of logged) assert.match(String(entry.errorOrigin), /^apps\/remote\//, JSON.stringify(entry));
+  down = false;
   remote.drain();
   console.log('Joinlet workspace reads smoke passed');
 } finally {
