@@ -28,8 +28,8 @@ try {
   const verifier = 'cloud-mcp-verifier-'.repeat(4);
   const query = new URLSearchParams({ client_id: client.client_id, redirect_uri: 'http://localhost:43210/callback', response_type: 'code', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'strukt', resource: remote.auth.resource, state: 'agent-state' });
 
-  // Without GitHub sign-in configured, only a signed-in browser can authorize.
-  assert.equal(new URL((await request(`/authorize?${query}`)).headers.get('location')!).searchParams.get('error'), 'invalid_request');
+  // Signed out, without GitHub sign-in configured, the request still ends on the Joinlet page.
+  assert.equal(new URL((await request(`/authorize?${query}`)).headers.get('location')!).pathname, '/mcp/consent');
   const authorize = await request(`/authorize?${query}`, { headers: { cookie } });
   assert.equal(authorize.status, 302);
   const consent = new URL(authorize.headers.get('location')!);
@@ -66,6 +66,16 @@ try {
   assert(doc, 'the document landed in the Cloud workspace');
   assert.equal(await remote.hosted.store.adapter(workspace).read(doc), '# Pelo agente\n');
   assert(changed.includes(`${workspace} ${doc}`), 'open browsers are told about the agent write');
+
+  // A failure behind /mcp answers 502 and leaves a line that says where.
+  const lines: string[] = [], print = console.log;
+  console.log = (line: string) => { lines.push(line); };
+  remote.auth.database.exec('ALTER TABLE hosted_files RENAME TO hosted_files_gone');
+  assert.equal((await request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{}' })).status, 502);
+  remote.auth.database.exec('ALTER TABLE hosted_files_gone RENAME TO hosted_files');
+  await new Promise((done) => setTimeout(done, 100));
+  console.log = print;
+  assert.match(String(lines.map((line) => JSON.parse(line)).find((entry) => entry.status === 502)?.errorOrigin), /^apps\/remote\//);
 
   // Signing out everywhere ends the agent's access too.
   remote.auth.accounts.clearSessions();
