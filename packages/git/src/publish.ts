@@ -1,5 +1,8 @@
-import { anyChange, diffRefs, diffWorktree, renderDiffMarkdown } from './diff';
-import type { CommandRunner } from './run';
+import { access, constants, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { newWorkspace } from '@strukt/workspace';
+import { anyChange, diffRefs, diffWorkspaces, renderDiffMarkdown, sideFromRef, WORKTREE } from './diff';
+import type { CommandResult, CommandRunner } from './run';
 
 export interface PublishOptions {
   runner: CommandRunner;
@@ -12,7 +15,7 @@ export interface PublishOptions {
   draft?: boolean;
 }
 
-export type PublishResult = { ok: true; url: string; branch: string } | { ok: false; error: string };
+export type PublishResult = { ok: true; url: string; branch: string; conflict: boolean } | { ok: false; error: string };
 
 const slugify = (text: string) =>
   text
@@ -30,58 +33,306 @@ export const PR_MARKER = '<!-- strukt:pr -->';
 export const DIFF_MARKER = '<!-- strukt:diff -->';
 export const AGENT_CONFIG_PATHS = ['.mcp.json', '.cursor/mcp.json', '.vscode/mcp.json', '.codex/config.toml', 'AGENTS.md'] as const;
 
+/** Why a git or gh call failed, in words the person can act on; the tool's own message stays at the end. */
+function explain(step: string, output: string): string {
+  const why = /protected branch|GH006|GH013|rule violations|pre-receive hook declined/i.test(output)
+    ? 'O GitHub recusou o envio por uma regra do repositório (branch protegida ou verificação de envio). Veja o detalhe; se for a proteção da branch, publique com outro nome.'
+    : /permission denied|denied to|403|authentication failed|repository not found|could not read username/i.test(output)
+      ? 'Sem permissão para enviar a este repositório. Confira a conta (gh auth status) e o acesso de escrita.'
+      : /could not resolve|connection|timed out|timeout|network|unreachable|error connecting|failed to connect/i.test(output)
+        ? 'Sem conexão com o GitHub. Confira a internet.'
+        : /identity unknown|empty ident|unable to auto-detect email/i.test(output)
+          ? 'O git não sabe quem você é. Rode git config --global user.name "Seu nome" e git config --global user.email "voce@exemplo.com".'
+          : /no git remotes/i.test(output)
+            ? 'Este repositório não tem um remoto no GitHub. Crie o repositório e adicione o remoto "origin".'
+            : `Falhou em "${step}".`;
+  return `${why} Sua pasta não foi alterada; tente publicar de novo. Detalhe: ${output.trim().slice(0, 600)}`;
+}
+
+/** What this checkout last published from each of its branches. Lives inside the git folder, never in the work tree. */
+type Published = Record<string, { branch: string; sha?: string; pending?: string }>;
+const stateFile = (gitDir: string) => join(gitDir, 'joinlet-publish.json');
+const lockFile = (gitDir: string) => join(gitDir, 'joinlet-publish.lock');
+const readState = async (gitDir: string): Promise<Published> => {
+  try {
+    return JSON.parse(await readFile(stateFile(gitDir), 'utf8')) as Published;
+  } catch {
+    return {};
+  }
+};
+const writeState = (gitDir: string, state: Published) => writeFile(stateFile(gitDir), JSON.stringify(state));
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+const publishingNow = async (gitDir: string) => {
+  const pid = Number(await readFile(lockFile(gitDir), 'utf8').catch(() => ''));
+  return pid > 0 && alive(pid);
+};
+
+/** One publication at a time per checkout, across the app, the CLI and MCP; a dead process releases it. */
+async function lock(gitDir: string): Promise<(() => Promise<void>) | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(lockFile(gitDir), String(process.pid), { flag: 'wx' });
+      return () => rm(lockFile(gitDir), { force: true });
+    } catch {
+      if (await publishingNow(gitDir)) return null;
+      await rm(lockFile(gitDir), { force: true });
+    }
+  }
+  return null;
+}
+
+/** A git runner bound to one folder that never stops to ask for a password. */
+const gitAt = (runner: CommandRunner, cwd: string) => async (args: readonly string[], env?: Record<string, string>) => {
+  const result = await runner('git', args, { cwd, env: { GIT_TERMINAL_PROMPT: '0', ...env } });
+  return { ...result, out: result.stdout.trim() };
+};
+
+type OpenPr = { url: string; state: string; body?: string; mergeable?: string };
+
+async function prsOf(runner: CommandRunner, cwd: string, branch: string): Promise<OpenPr[] | { error: string }> {
+  const listed = await runner('gh', ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'url,state,body,mergeable'], { cwd });
+  if (listed.code !== 0) return { error: listed.stderr };
+  try {
+    return JSON.parse(listed.stdout || '[]') as OpenPr[];
+  } catch {
+    return { error: 'Resposta inesperada do gh pr list.' };
+  }
+}
+
 /**
- * Publishes `.arch/` and project agent setup as a branch + commit + PR: only these paths are staged,
- * nothing is ever forced, and the semantic diff goes in the PR body. On failure the branch may already
- * exist locally or remotely; the error says exactly where it stopped.
+ * Publishes `.arch/` and project agent setup as one commit on a branch of its own, plus a PR. The commit is built
+ * in a private index: the person's branch, work tree and staged files are never touched, so a failed attempt can
+ * simply be repeated. Nothing is ever forced and the default branch is never written.
  */
 export async function publish(options: PublishOptions): Promise<PublishResult> {
-  const { runner, cwd, title } = options;
-  const git = (args: readonly string[]) => runner('git', args, { cwd });
-  const gh = (args: readonly string[]) => runner('gh', args, { cwd });
-
+  const git = gitAt(options.runner, options.cwd);
   const inside = await git(['rev-parse', '--is-inside-work-tree']);
   if (inside.code !== 0) return { ok: false, error: 'Não é um repositório git; rode "git init" ou abra o repositório do projeto.' };
+  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
+  const release = await lock(gitDir);
+  if (!release) return { ok: false, error: 'Já há uma publicação em andamento nesta pasta. Aguarde ela terminar.' };
+  const index = join(gitDir, `joinlet-index-${process.pid}-${Date.now()}`);
+  try {
+    return await publishLocked(options, gitDir, index);
+  } finally {
+    await Promise.all([index, `${index}-hook`, `${index}-message`].map((path) => rm(path, { force: true })));
+    await release();
+  }
+}
+
+async function publishLocked(options: PublishOptions, gitDir: string, index: string): Promise<PublishResult> {
+  const { runner, cwd, title } = options;
+  const git = gitAt(runner, cwd);
+  const gh = (args: readonly string[]) => runner('gh', args, { cwd });
+  const fail = (error: string) => ({ ok: false as const, error });
+
   const auth = await gh(['auth', 'status']);
   if (auth.code !== 0) {
-    return { ok: false, error: 'O gh não está disponível ou autenticado. Instale (https://cli.github.com) e rode "gh auth login".' };
+    return fail(/could not resolve|timed? ?out|error connecting|network/i.test(auth.stderr)
+      ? explain('gh auth status', auth.stderr)
+      : 'O gh não está disponível ou autenticado. Instale (https://cli.github.com) e rode "gh auth login".');
   }
-  const status = await git(['status', '--porcelain', '--', '.arch', ...AGENT_CONFIG_PATHS]);
-  if (status.code !== 0) return { ok: false, error: `git status falhou: ${status.stderr.trim()}` };
-  if (!status.stdout.trim()) return { ok: false, error: 'Nada para publicar: .arch/ e configurações MCP não têm mudanças.' };
-  const configChanges = AGENT_CONFIG_PATHS.filter((path) => status.stdout.split('\n').some((line) => line.slice(3) === path));
-  const paths = ['.arch', ...configChanges];
-
   const repo = await gh(['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']);
-  if (repo.code !== 0 || !repo.stdout.trim()) {
-    return { ok: false, error: `Não foi possível descobrir a branch padrão (gh repo view): ${repo.stderr.trim() || 'repositório sem remoto?'}` };
-  }
+  if (repo.code !== 0 || !repo.stdout.trim()) return fail(explain('gh repo view', repo.stderr || 'repositório sem branch padrão'));
   const base = options.base ?? repo.stdout.trim();
-  const branch = options.branch ?? `strukt/${slugify(title)}-${stamp(new Date())}`;
-  const exists = await git(['rev-parse', '--verify', `refs/heads/${branch}`]);
-  if (exists.code === 0) return { ok: false, error: `A branch "${branch}" já existe; escolha outro nome.` };
 
-  const diff = await diffWorktree(runner, cwd, base);
-  const diffSection = diff.ok
-    ? `### Mudanças de arquitetura\n\n${renderDiffMarkdown(diff.result)}`
-    : `> Diff semântico indisponível: ${diff.error}`;
-  const body = [options.body?.trim(), diffSection].filter(Boolean).join('\n\n');
+  const head = (await git(['rev-parse', '--verify', 'HEAD'])).out;
+  if (!head) return fail('O repositório ainda não tem commits. Faça o primeiro commit e publique de novo.');
+  const current = (await git(['branch', '--show-current'])).out;
+  const state = await readState(gitDir);
+  const key = current || 'HEAD';
+  // A branch Joinlet made: remembered here, or left checked out by an earlier version of this command.
+  const madeHere = current && current !== base && (current.startsWith('strukt/') || (await git(['log', '-1', '--format=%s'])).out.startsWith('docs(arch): ')) ? current : undefined;
+  const generated = `strukt/${slugify(title)}-${stamp(new Date())}`;
+  const explicit = options.branch;
+  let branch = explicit ?? state[key]?.branch ?? (madeHere?.startsWith('strukt/') ? madeHere : generated);
+  if ((await git(['check-ref-format', '--branch', branch])).code !== 0 || branch.startsWith('-')) return fail(`Nome de branch inválido: "${branch}". Use letras, números, "-" e "/", sem espaços.`);
+  if (branch === base || branch === repo.stdout.trim()) return fail(`O Joinlet não publica direto na branch "${branch}"; escolha outro nome.`);
 
-  const switched = await git(['switch', '-c', branch]);
-  if (switched.code !== 0) return { ok: false, error: `git switch falhou: ${switched.stderr.trim()}` };
-  const added = await git(['add', '--', ...paths]);
-  if (added.code !== 0) return { ok: false, error: `git add falhou: ${added.stderr.trim()}` };
-  const committed = await git(['commit', '--only', '-m', `docs(arch): ${title}`, '-m', body, '--', ...paths]);
-  if (committed.code !== 0) return { ok: false, error: `git commit falhou: ${committed.stderr.trim()}` };
-  const pushed = await git(['push', '-u', 'origin', branch]);
-  if (pushed.code !== 0) return { ok: false, error: `git push falhou: ${pushed.stderr.trim()}` };
+  const remoteTip = async (name: string) => {
+    const listed = await git(['ls-remote', '--heads', 'origin', `refs/heads/${name}`]);
+    return listed.code === 0 ? { sha: listed.out.split(/\s/)[0] ?? '' } : { error: listed.stderr };
+  };
+  let tip = await remoteTip(branch);
+  if ('error' in tip) return fail(explain('git ls-remote', tip.error!));
+  const ours = state[key]?.branch === branch || branch === madeHere;
+  if (explicit && !ours && (tip.sha || (await git(['rev-parse', '--verify', `refs/heads/${branch}`])).code === 0)) {
+    return fail(`A branch "${branch}" já existe; escolha outro nome.`);
+  }
+  let prs = await prsOf(runner, cwd, branch);
+  if ('error' in prs) return fail(explain('gh pr list', prs.error));
+  let open = prs.find((pr) => pr.state === 'OPEN');
+  if (!open && prs.length) {
+    if (explicit) return fail(`O PR da branch "${branch}" já foi encerrado; escolha outro nome.`);
+    branch = generated;
+    tip = { sha: '' };
+    prs = [];
+  }
 
-  const args = ['pr', 'create', '--base', base, '--head', branch, '--title', title, '--body', `${body}\n\n${PR_MARKER}`];
+  const fetched = await git(['fetch', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`, ...(tip.sha ? [`+refs/heads/${branch}:refs/remotes/origin/${branch}`] : [])]);
+  if (fetched.code !== 0) return fail(explain('git fetch', fetched.stderr));
+  const upstream = `refs/remotes/origin/${base}`;
+  const forkPoint = (await git(['merge-base', head, upstream])).out;
+  if (!forkPoint) return fail(`Sua branch não tem história em comum com "${base}".`);
+
+  const status = (await git(['status', '--porcelain', '--', '.arch', ...AGENT_CONFIG_PATHS])).stdout.split('\n').map((line) => line.slice(3));
+  // A PR that was merged as is (squash included) is the new starting point, not a conflict with itself.
+  const lastSha = state[key]?.sha;
+  const merged = lastSha && (await git(['diff', '--quiet', lastSha, upstream, '--', '.arch'])).code === 0;
+  const parent = tip.sha || (merged ? (await git(['rev-parse', upstream])).out : forkPoint);
+  const committed = (await git(['diff', '--name-only', '--relative', forkPoint, head, '--', ...AGENT_CONFIG_PATHS])).stdout.split('\n');
+  const paths = ['.arch', ...AGENT_CONFIG_PATHS.filter((path) => status.includes(path) || committed.includes(path))];
+
+  const snapshot = async (from: string, file: string) => {
+    const env = { GIT_INDEX_FILE: file };
+    const read = await git(['read-tree', from], env);
+    if (read.code !== 0) return { error: read.stderr };
+    const added = await git(['add', '-A', '--', ...paths], env);
+    if (added.code !== 0) return { error: added.stderr };
+    return { env, tree: (await git(['write-tree'], env)).out };
+  };
+  const built = await snapshot(parent, index);
+  if ('error' in built) return fail(explain('git add', built.error!));
+  const treeOf = async (ref: string) => (await git(['rev-parse', '--verify', `${ref}^{tree}`])).out;
+  const unchanged = built.tree === (await treeOf(parent));
+  if (unchanged && !tip.sha) return fail('Nada para publicar: .arch/ e configurações MCP não têm mudanças.');
+
+  let commit = unchanged ? parent : '';
+  if (!commit && tip.sha) {
+    // Commits added to the PR by others are kept; if they changed the architecture, overwriting them is not an option.
+    const known = [state[key]?.sha, state[key]?.pending].filter(Boolean) as string[];
+    const behind = (await git(['merge-base', '--is-ancestor', tip.sha, head])).code === 0 || known.includes(tip.sha);
+    const untouched = !behind && known.length > 0 && (await git(['diff', '--quiet', known[0]!, tip.sha, '--', ...paths])).code === 0;
+    if (!behind && !untouched) return fail(`A branch "${branch}" recebeu mudanças de arquitetura que não estão na sua pasta. Traga essas mudanças (ou junte o PR) antes de publicar, ou use outro nome de branch.`);
+  }
+  // Left behind by an attempt that committed and then failed to send: send that very commit.
+  if (!commit && built.tree === (await treeOf(head)) && (await git(['rev-parse', '--verify', `${head}^`])).out === parent) commit = head;
+
+  const prBase = (await git(['merge-base', parent, upstream])).out || parent;
+  const describe = async (to: string) => {
+    const after = await sideFromRef(runner, cwd, to);
+    if ('error' in after) return `> Diff semântico indisponível: ${after.error}`;
+    const hadArch = (await git(['cat-file', '-e', `${prBase}:./.arch/strukt.json`])).code === 0;
+    const before = hadArch ? await sideFromRef(runner, cwd, prBase) : { label: base, data: newWorkspace(after.data.manifest.name) };
+    if ('error' in before) return `> Diff semântico indisponível: ${before.error}`;
+    return `### Mudanças de arquitetura\n\n${renderDiffMarkdown(diffWorkspaces({ ...before, label: base }, { ...after, label: WORKTREE }))}`;
+  };
+
+  if (!commit) {
+    // The same commit hooks `git commit` would run, seeing what it would see: the current branch plus these files.
+    const hookView = await snapshot(head, `${index}-hook`);
+    if ('error' in hookView) return fail(explain('git add', hookView.error!));
+    const message = `${index}-message`;
+    await writeFile(message, `docs(arch): ${title}\n\n${options.body?.trim() ?? ''}\n`);
+    for (const args of [['pre-commit'], ['commit-msg', '--', message]]) {
+      let hook: CommandResult = await git(['hook', 'run', '--ignore-missing', ...args], hookView.env);
+      // git < 2.36 has no `git hook`: run the hook file itself, when there is one.
+      if (/'hook' is not a git command/.test(hook.stderr)) {
+        const [name, , ...rest] = args;
+        const file = resolve(cwd, (await git(['rev-parse', '--git-path', `hooks/${name}`])).out);
+        const top = (await git(['rev-parse', '--show-toplevel'])).out;
+        const runnable = await access(file, constants.X_OK).then(() => true, () => false);
+        hook = runnable ? await runner(file, rest, { cwd: top, env: hookView.env }) : { code: 0, stdout: '', stderr: '' };
+      }
+      if (hook.code !== 0) return fail(`O hook ${args[0]} do repositório recusou a publicação. Corrija o que ele apontou e publique de novo. Detalhe: ${`${hook.stdout}\n${hook.stderr}`.trim().slice(0, 600)}`);
+    }
+    // Hooks may format files; take what is on disk now.
+    const final = await snapshot(parent, index);
+    if ('error' in final) return fail(explain('git add', final.error!));
+    const sign = (await git(['config', '--bool', 'commit.gpgsign'])).out === 'true' ? ['-S'] : [];
+    const made = await git(['commit-tree', final.tree!, '-p', parent, ...sign, '-F', message]);
+    if (made.code !== 0) return fail(explain('git commit', made.stderr));
+    commit = made.out;
+  }
+
+  const section = await describe(commit);
+  state[key] = { branch, sha: state[key]?.branch === branch ? state[key]!.sha : undefined, pending: commit };
+  await writeState(gitDir, state);
+  if (commit !== tip.sha) {
+    const pushed = await git(['push', 'origin', `${commit}:refs/heads/${branch}`]);
+    if (pushed.code !== 0) return fail(explain('git push', pushed.stderr));
+  }
+  state[key] = { branch, sha: commit };
+  await writeState(gitDir, state);
+
+  const conflict = (await git(['merge-tree', '--write-tree', upstream, commit])).code === 1;
+  if (open) {
+    const intro = options.body?.trim() || open.body?.split('### Mudanças de arquitetura')[0]?.replace(PR_MARKER, '').trim();
+    await gh(['pr', 'edit', open.url, '--body', `${[intro, section].filter(Boolean).join('\n\n')}\n\n${PR_MARKER}`]);
+    return { ok: true, url: open.url, branch, conflict };
+  }
+  const args = ['pr', 'create', '--base', base, '--head', branch, '--title', title, '--body', `${[options.body?.trim(), section].filter(Boolean).join('\n\n')}\n\n${PR_MARKER}`];
   if (options.draft) args.push('--draft');
-  const pr = await gh(args);
-  if (pr.code !== 0) return { ok: false, error: `gh pr create falhou (a branch "${branch}" já foi enviada): ${pr.stderr.trim()}` };
-  const url = pr.stdout.trim().split('\n').filter(Boolean).at(-1) ?? '';
-  return { ok: true, url, branch };
+  const created = await gh(args);
+  if (created.code !== 0) return fail(explain(`gh pr create (a branch "${branch}" já foi enviada)`, created.stderr));
+  return { ok: true, url: created.stdout.trim().split('\n').filter(Boolean).at(-1) ?? '', branch, conflict };
+}
+
+export interface PendingChange {
+  status: string;
+  path: string;
+}
+
+/**
+ * What publishing would still send: uncommitted files and local commits no remote has, minus what already
+ * matches the last publication from this branch. Offline: it only reads this repository.
+ */
+export async function pendingChanges(runner: CommandRunner, cwd: string): Promise<PendingChange[] | null> {
+  const git = gitAt(runner, cwd);
+  const scope = ['--', '.arch', ...AGENT_CONFIG_PATHS];
+  const status = await git(['status', '--porcelain', '--untracked-files=all', ...scope]);
+  if (status.code !== 0) return null;
+  const found = new Map<string, string>();
+  if ((await git(['for-each-ref', '--count=1', 'refs/remotes'])).out) {
+    const log = await git(['log', '--name-status', '--no-renames', '--format=', 'HEAD', '--not', '--remotes', ...scope]);
+    for (const line of log.stdout.split('\n')) {
+      const [code, path] = line.split('\t');
+      if (path) found.set(path, code!);
+    }
+  }
+  for (const line of status.stdout.split('\n').filter(Boolean)) found.set(line.slice(3), line.slice(0, 2).trim() || '?');
+  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
+  const sha = gitDir ? (await readState(gitDir))[(await git(['branch', '--show-current'])).out || 'HEAD']?.sha : undefined;
+  const top = (await git(['rev-parse', '--show-toplevel'])).out;
+  const changes: PendingChange[] = [];
+  for (const [path, code] of found) {
+    if (sha) {
+      const sent = (await git(['rev-parse', '--verify', `${sha}:${path}`])).out;
+      const local = (await git(['hash-object', '--', join(top, path)])).out;
+      if (sent === local) continue;
+    }
+    changes.push({ status: code, path });
+  }
+  return changes;
+}
+
+/** The open PR this checkout published from the current branch, and whether a publication is running now. */
+export async function publishState(runner: CommandRunner, cwd: string): Promise<{ pr: { url: string; conflict: boolean } | null; publishing: boolean }> {
+  const git = gitAt(runner, cwd);
+  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
+  if (!gitDir) return { pr: null, publishing: false };
+  const publishing = await publishingNow(gitDir);
+  const current = (await git(['branch', '--show-current'])).out;
+  const state = await readState(gitDir);
+  const key = current || 'HEAD';
+  const branch = state[key]?.branch ?? (current.startsWith('strukt/') ? current : undefined);
+  const prs = branch ? await prsOf(runner, cwd, branch) : [];
+  if ('error' in prs) return { pr: null, publishing };
+  const open = prs.find((pr) => pr.state === 'OPEN');
+  // Closed without merging: what was sent is not in the project, so it counts as pending again.
+  if (!open && !publishing && state[key]?.sha && prs[0]?.state === 'CLOSED') {
+    delete state[key];
+    await writeState(gitDir, state);
+  }
+  return { pr: open ? { url: open.url, conflict: open.mergeable === 'CONFLICTING' } : null, publishing };
 }
 
 export interface PrCommentOptions {
@@ -141,7 +392,11 @@ export type PrStatusResult = { ok: true; text: string } | { ok: false; error: st
 
 /** Read-only summary of a PR: state, review decision, mergeability and checks. */
 export async function prStatus(runner: CommandRunner, cwd: string, pr?: string): Promise<PrStatusResult> {
-  const args = ['pr', 'view', ...(pr ? [pr] : []), '--json', 'url,state,isDraft,reviewDecision,mergeable,statusCheckRollup'];
+  const git = gitAt(runner, cwd);
+  const gitDir = pr ? '' : (await git(['rev-parse', '--absolute-git-dir'])).out;
+  const published = gitDir ? (await readState(gitDir))[(await git(['branch', '--show-current'])).out || 'HEAD']?.branch : undefined;
+  const ref = pr ?? published;
+  const args = ['pr', 'view', ...(ref ? [ref] : []), '--json', 'url,state,isDraft,reviewDecision,mergeable,statusCheckRollup'];
   const res = await runner('gh', args, { cwd });
   if (res.code !== 0) return { ok: false, error: `gh pr view falhou: ${res.stderr.trim()}` };
   let data: {
@@ -164,7 +419,7 @@ export async function prStatus(runner: CommandRunner, cwd: string, pr?: string):
       `PR ${data.url}`,
       `estado: ${data.state}${data.isDraft ? ' (rascunho)' : ''}`,
       `review: ${data.reviewDecision ?? 'pendente'}`,
-      `merge: ${data.mergeable}`,
+      `merge: ${data.mergeable === 'CONFLICTING' ? 'em conflito com a branch de destino. Abra o PR no GitHub e use "Resolve conflicts".' : data.mergeable === 'MERGEABLE' ? 'sem conflitos' : 'o GitHub ainda está calculando; consulte de novo'}`,
       ...(checks.length ? ['checks:', ...checks.map((check) => `  ${check}`)] : ['checks: (nenhum)']),
     ].join('\n'),
   };
