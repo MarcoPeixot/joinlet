@@ -196,9 +196,10 @@ quando há alterações —, o diff semântico contra a branch base e o formulá
 rascunho). Como o navegador não enxerga o caminho da pasta, o painel pede o caminho absoluto do repositório uma vez
 (guardado no navegador) e o servidor local roda `git`/`gh` só nessa pasta. O mesmo fluxo por linha de comando:
 
-O agente publica a mudança com `publish` (MCP) ou `joinlet publish` (CLI): cria a branch
-`strukt/<título>-<data>`, commita `.arch/` e os arquivos de configuração MCP do projeto, dá push e abre o PR com o
-diff semântico da arquitetura no corpo. Nada é forçado, e o erro diz exatamente onde parou.
+O agente publica a mudança com `publish` (MCP) ou `joinlet publish` (CLI): monta o commit de `.arch/` e das
+configurações MCP do projeto numa branch `strukt/<título>-<data>`, dá push e abre o PR com o diff semântico no corpo.
+A sua branch, os arquivos e o que está preparado para commit não mudam. Publicar de novo da mesma branch atualiza o PR
+aberto. Nada é forçado; se o envio falhar, o erro diz o motivo e basta tentar de novo.
 
 ```bash
 # Publicar a partir do terminal (usa o gh autenticado):
