@@ -861,7 +861,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:Editor→Hub`: `apps/web/src/panels/RepositoryConnection.tsx#L107` — trecho esperado: `request('/api/repositories/github',{repo,branch,locale:getLocale()})`
 - `edge:Editor→Local`: `apps/web/src/panels/RepositoryConnection.tsx#L46` — trecho esperado: `request('/api/repositories',{dir,locale:getLocale()})`
 - `edge:Engine→AI`: `packages/workspace/src/repository/engine.ts#L141` — trecho esperado: `analyzer!.analyze`
-- `edge:Engine→AI`: `apps/server/src/connector.ts#L90` — trecho esperado: `path==='/api/repository-connector/analyze'`
+- `edge:Engine→AI`: `apps/server/src/connector.ts#L88` — trecho esperado: `path==='/api/repository-connector/analyze'`
 - `edge:Engine→AI`: `apps/remote/src/repositoryConnectorSmoke.ts#L30` — trecho esperado: `assert.equal(initial.connections[0]!.phase,'paused')`
 - `edge:Engine→Architecture`: `packages/workspace/src/repository/engine.ts#L255` — trecho esperado: `await writeBatch(this.adapter`
 - `edge:Engine→Importers`: `packages/workspace/src/repository/engine.ts#L241` — trecho esperado: `await synchronizeDiscoveredSources`

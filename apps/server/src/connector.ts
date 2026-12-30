@@ -11,7 +11,7 @@ import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/rep
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
 import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
-import { BUSY_STATUSES, retryWhileBusy } from './connectorRetry';
+import { BUSY_STATUSES, createGivenUp, retryWhileBusy } from './connectorRetry';
 
 interface Io { out(text: string): void; err(text: string): void }
 /** The local editor, no account (`joinlet open`). */
@@ -77,8 +77,6 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   directory=directory??credentials.root??await chooseRepositoryFolder();
   const stopping=new AbortController();
   class GaveUp extends Error {}
-  /** The upload given up on: the same one is not sent again by a waiting command, only after something changes. */
-  let gaveUp:string|undefined;
   let stopped=false, current:string|null=null, lastStatus:RepositoryStatus|null=null, archStop:(()=>void)|undefined;
   const post=async(path:string,body:unknown)=>{
     const text=JSON.stringify(body);
@@ -89,8 +87,10 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
     if(response.status===401||response.status===403){stopped=true;throw Error('Connector authorization was revoked.');}
     if(response.status===409 && path==='/api/repository-connector/analyze')throw new RepositoryProviderNotConfigured();
     if(BUSY_STATUSES.includes(response.status)&&!stopped)throw new GaveUp(response.status===408
-      ?'O envio não terminou a tempo depois de várias tentativas: confira a conexão. Nada foi perdido; uma mudança na pasta tenta de novo. / The upload did not finish in time after several tries: check the connection. Nothing was lost; a change in the folder tries again.'
-      :`O Joinlet recusou o pedido várias vezes (${response.status}): confira a cota do provedor de IA ou tente mais tarde. Nada foi perdido; uma mudança na pasta tenta de novo. / Joinlet refused the request several times (${response.status}): check the AI provider quota or try later. Nothing was lost; a change in the folder tries again.`);
+      ?'O envio não terminou a tempo depois de várias tentativas: confira a conexão. Nada foi perdido; o conector tenta de novo sozinho. / The upload did not finish in time after several tries: check the connection. Nothing was lost; the connector tries again by itself.'
+      :response.status===503
+      ?'O Joinlet está reiniciando ou fora do ar. Nada foi perdido; o conector tenta de novo sozinho. / Joinlet is restarting or unavailable. Nothing was lost; the connector tries again by itself.'
+      :'O Joinlet recusou o pedido várias vezes (429): confira a cota do provedor de IA. Nada foi perdido; o conector tenta de novo sozinho. / Joinlet refused the request several times (429): check the AI provider quota. Nothing was lost; the connector tries again by itself.');
     if(!response.ok)throw Error(`Joinlet connector request failed (${response.status}).`);
     return response.json();
   };
@@ -108,9 +108,9 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
       if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
       const sending=JSON.stringify([lastStatus.phase,files]);
-      if(sending===gaveUp)return;
-      await post('/api/repository-connector/update',{status:lastStatus,files,ack}).catch(error=>{if(error instanceof GaveUp)gaveUp=sending;throw error;});
-      gaveUp=undefined;
+      if(givenUp.holds(sending))return;
+      await post('/api/repository-connector/update',{status:lastStatus,files,ack}).catch(error=>{if(!stopped&&(error instanceof GaveUp||givenUp.active))givenUp.failed(sending);throw error;});
+      givenUp.clear();
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
       await report({seenAt:Date.now(),phase:lastStatus.phase,pending:lastStatus.pending,proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
@@ -118,6 +118,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   };
   let uploadTimer:ReturnType<typeof setTimeout>|undefined;
   const scheduleUpload=()=>{if(!uploadTimer)uploadTimer=setTimeout(()=>{uploadTimer=undefined;void upload().catch(error=>io.err(String(error)));},250);};
+  const givenUp=createGivenUp(scheduleUpload);
   const select=async(dir:string)=>{
     if(current)for(const job of service.list())service.disconnect(job.id);
     archStop?.();uploaded.clear();current=resolve(dir);credentials.root=current;await saveCredentials();
@@ -130,12 +131,12 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   if(directory)await select(directory);
   io.out(`Joinlet conectado a ${credentials.workspaceName?`"${credentials.workspaceName}" em `:''}${origin.origin}. Deixe este processo rodando; "joinlet status" mostra o andamento.`);
   await report({seenAt:Date.now()});
-  const stop=()=>{stopped=true;stopping.abort();clearTimeout(uploadTimer);service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
+  const stop=()=>{stopped=true;stopping.abort();clearTimeout(uploadTimer);givenUp.clear();service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{
     while(!stopped){
       try{
         const result=await post('/api/repository-connector/poll',{}) as {analysisIdentity?:string;commands:Array<{id:string;type:string;proposal?:string;action?:string;path?:string;options?:{prefix?:string;offset?:number;limit?:number};start?:number;count?:number;revision?:string;changes?:{path:string;text:string|null;expected:string|null}[]}>};
-        if(Date.now()-state.seenAt>10_000||(state.error&&!gaveUp))await report({seenAt:Date.now(),...(gaveUp?{}:{error:undefined})});
+        if(Date.now()-state.seenAt>10_000||(state.error&&!givenUp.active))await report({seenAt:Date.now(),...(givenUp.active?{}:{error:undefined})});
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
         for(const command of result.commands){
           if(['source_context','source_revision','source_list','source_page'].includes(command.type)){
