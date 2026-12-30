@@ -1610,6 +1610,7 @@
   "Workspace não encontrado. Atualize a lista de projetos.": "Workspace not found. Refresh the project list.",
   "Workspace recarregado com avisos: {0}": "Workspace reloaded with warnings: {0}",
   "Workspace recarregado do disco.": "Workspace reloaded from disk.",
+  "O workspace mudou enquanto era relido. Recarregue de novo.": "The workspace changed while it was being read again. Reload once more.",
   "Workspaces recentes": "Recent workspaces",
   "Zoom em 100%": "Zoom at 100%",
   "a DSL da Eraser": "Eraser DSL",

@@ -130,3 +130,39 @@ test('what an agent writes in between stays too', async ({ browser }) => {
   await expect(node(pages.guest, 'Agente')).toBeVisible();
   await pages.done();
 });
+
+test('a node each side deletes stays deleted', async ({ browser }) => {
+  const pages = await people(browser);
+  await node(pages.guest, 'API').click();
+  await pages.guest.keyboard.press('Delete');
+  await expect(node(pages.guest, 'API')).toHaveCount(0);
+  await pages.guest.waitForTimeout(2000);
+  await node(pages.owner, 'Banco').click();
+  await pages.owner.keyboard.press('Delete');
+  // Gone on the three, and still gone after the next poll.
+  await pages.owner.waitForTimeout(6000);
+  for (const page of [pages.owner, pages.guest]) for (const id of ['API', 'Banco']) await expect(node(page, id)).toHaveCount(0);
+  expect((await readFile(at('diagrams/mapa.strukt.json'), 'utf8'))).not.toMatch(/"(API|Banco)"/);
+  await pages.done();
+});
+
+test('text the two type in a document stays', async ({ browser }) => {
+  const pages = await people(browser);
+  const editor = (page: Page) => page.getByLabel('Editor do documento').locator('.cm-content');
+  for (const page of [pages.owner, pages.guest]) {
+    await nav(page).getByRole('button', { name: 'Notas' }).click();
+    await expect(editor(page)).toContainText('Olá');
+  }
+  const type = async (page: Page, key: string, text: string) => {
+    await editor(page).click();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press(key);
+    await page.keyboard.type(text);
+  };
+  await type(pages.owner, 'ControlOrMeta+ArrowDown', ' primeiro.');
+  await pages.owner.waitForTimeout(1000);
+  await type(pages.guest, 'ControlOrMeta+ArrowUp', 'segundo. ');
+  await expect.poll(() => readFile(at('docs/notas.md'), 'utf8'), { timeout: 20_000 }).toBe('segundo. Olá primeiro.');
+  for (const page of [pages.owner, pages.guest]) await expect(editor(page)).toHaveText('segundo. Olá primeiro.');
+  await pages.done();
+});

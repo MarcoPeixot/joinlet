@@ -87,7 +87,7 @@ export interface Workspace {
    * Opens the workspace stored in `adapter`; an empty adapter is initialized with `init()`. Returns load
    * warnings, plus one when the previous workspace's pending writes could not be saved.
    */
-  open(adapter: StorageAdapter, init: () => WorkspaceData, options?: { requireSaved?: boolean }): Promise<string[]>;
+  open(adapter: StorageAdapter, init: () => WorkspaceData, options?: { requireSaved?: boolean; /** Asked after the files are read: true keeps what is open. */ stale?(): boolean }): Promise<string[]>;
   openDiagram(slug: string): Promise<void>;
   show(view: View): Promise<void>;
   /** Creates an item (optional initial content) and opens it. Returns its slug. */
@@ -552,6 +552,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         const diskSchema = loaded && !isCollaborativeSource(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;
         if (!loaded) await writeFiles(adapter, workspaceFiles(opened));
         await beforeSwitch(true);
+        // What was typed while the files were being read is only here: replacing it now would lose it.
+        if (openOptions.stale?.()) throw new Error(uiText("O workspace mudou enquanto era relido. Recarregue de novo."));
         if (openOptions.requireSaved && saver) {
           await saver.flush();
           if (saver.hasPending()) throw new Error(uiText("Não foi possível salvar o workspace atual. Tente salvar novamente antes de trocar de projeto."));
@@ -1291,9 +1293,10 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       const { view, diagram: slug } = store.getState();
       // The disk has a newer version: a queued write would clobber it.
       saver?.cancel();
+      const seen = store.getState().data;
       const warnings = await api.open(current.adapter, () => {
         throw new Error(uiText("O workspace não existe mais no disco."));
-      });
+      }, { stale: () => store.getState().data !== seen || !!diagram.getState().pending });
       const next = store.getState().data;
       if (next) {
         const keep = (candidate: View): View | null => {

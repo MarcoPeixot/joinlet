@@ -42,6 +42,8 @@ function changeRecords<T extends object>(
       changeFields(record, old ?? {}, next);
       continue;
     }
+    // Deleted by someone else and untouched here: it stays deleted.
+    if (record === undefined && old && JSON.stringify(old) === JSON.stringify(next)) continue;
     // Missing, or something a hostile peer wrote that is not a record (the read skipped it): a fresh record with every field.
     const fresh = new Y.Map<unknown>();
     target.set(id, fresh);
