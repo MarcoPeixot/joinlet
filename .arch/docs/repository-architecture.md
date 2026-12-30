@@ -290,11 +290,11 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @a2ui/web_core — `apps/web/src/chat/a2ui/A2uiView.tsx:2`
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
-- @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:6`
+- @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:7`
 - @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
-- @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:7`
-- @codemirror/search — `apps/web/src/panels/CodePanel.tsx:8`
+- @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:8`
+- @codemirror/search — `apps/web/src/panels/CodePanel.tsx:9`
 - @codemirror/state — `apps/web/src/docs/commentMarks.ts:1`
 - @codemirror/view — `apps/web/src/docs/commands.ts:7`
 - @excalidraw/excalidraw — `apps/web/src/sketch/applyEdit.ts:3`
