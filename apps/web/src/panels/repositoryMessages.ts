@@ -58,6 +58,7 @@ registerTranslations({
   "Conectando ao GitHub…": "Connecting to GitHub…",
   "Carregando seus repositórios…": "Loading your repositories…",
   "Arquitetura criada": "Architecture created",
+  "Sem código para ler: pasta vazia ou ignorada pelo Git": "No code to read: the folder is empty or ignored by Git",
   "Aguardando o comando. Esta tela avança sozinha quando a pasta conectar.": "Waiting for the command. This screen moves on by itself once the folder connects.",
   "Próximo passo": "Next step",
   "Próximo passo: deixe seu agente caprichar": "Next step: let your agent polish it",

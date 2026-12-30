@@ -1,0 +1,122 @@
+/**
+ * Three-way merge of one `.arch/` file that changed both in the Joinlet and in the folder since the last
+ * synchronization. Changes to different places are both kept; a change to the same place is a conflict,
+ * settled by `prefer` (the Joinlet's `cloud` or the computer's `folder`).
+ */
+import { parseDiagramJson, printDiagramJson } from '@strukt/json';
+
+export type MergeSide = 'cloud' | 'folder';
+export interface MergedFile { text: string | null; conflict: boolean }
+
+type Json = unknown;
+const same = (a: Json, b: Json): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const sorted = (v: Json): Json => Array.isArray(v) ? v.map(sorted)
+  : v !== null && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1).map(([k, x]) => [k, sorted(x)])) : v;
+const isObject = (v: Json): v is Record<string, Json> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Identity of each entry of a list of records (nodes, edges, manifest items), or `null` when it has none. */
+function keyed(list: Json): Map<string, Json> | null {
+  if (list === undefined) return new Map();
+  if (!Array.isArray(list)) return null;
+  const map = new Map<string, Json>();
+  for (const item of list) {
+    if (!isObject(item)) return null;
+    const base = item.id ?? item.slug ?? (typeof item.from === 'string' && typeof item.to === 'string' ? `${item.from}>${item.to}>${item.label ?? ''}` : undefined);
+    if (typeof base !== 'string') return null;
+    let key = base;
+    for (let n = 2; map.has(key); n++) key = `${base}#${n}`;
+    map.set(key, item);
+  }
+  return map;
+}
+
+function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, state: { conflict: boolean }): Json {
+  if (same(cloud, folder)) return cloud;
+  if (same(cloud, base)) return folder;
+  if (same(folder, base)) return cloud;
+  if (isObject(cloud) && isObject(folder)) {
+    const before = isObject(base) ? base : {};
+    const out: [string, Json][] = [];
+    for (const key of new Set([...Object.keys(cloud), ...Object.keys(folder)])) {
+      const own = (o: Record<string, Json>) => Object.hasOwn(o, key) ? o[key] : undefined;
+      const value = mergeValue(own(before), own(cloud), own(folder), prefer, state);
+      if (value !== undefined) out.push([key, value]);
+    }
+    return Object.fromEntries(out);
+  }
+  if (Array.isArray(cloud) && Array.isArray(folder)) {
+    const [b, c, f] = [keyed(base), keyed(cloud), keyed(folder)];
+    if (b && c && f) return [...new Set([...c.keys(), ...f.keys()])]
+      .map((key) => mergeValue(b.get(key), c.get(key), f.get(key), prefer, state))
+      .filter((value) => value !== undefined);
+  }
+  state.conflict = true;
+  return prefer === 'cloud' ? cloud : folder;
+}
+
+/** For each line of `base` kept in `other`, its index there (longest common subsequence); `null` when too large. */
+function matches(base: string[], other: string[]): Map<number, number> | null {
+  const out = new Map<number, number>();
+  let start = 0, endBase = base.length, endOther = other.length;
+  while (start < endBase && start < endOther && base[start] === other[start]) { out.set(start, start); start++; }
+  while (endBase > start && endOther > start && base[endBase - 1] === other[endOther - 1]) out.set(--endBase, --endOther);
+  const rows = endBase - start, columns = endOther - start;
+  if (rows * columns > 4_000_000) return null;
+  const table = Array.from({ length: rows + 1 }, () => new Uint32Array(columns + 1));
+  for (let i = rows - 1; i >= 0; i--) for (let j = columns - 1; j >= 0; j--) {
+    table[i]![j] = base[start + i] === other[start + j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+  }
+  for (let i = 0, j = 0; i < rows && j < columns;) {
+    if (base[start + i] === other[start + j]) out.set(start + i++, start + j++);
+    else if (table[i + 1]![j]! >= table[i]![j + 1]!) i++;
+    else j++;
+  }
+  return out;
+}
+
+function mergeLines(base: string, cloud: string, folder: string, prefer: MergeSide): MergedFile {
+  const [b, c, f] = [base.split('\n'), cloud.split('\n'), folder.split('\n')];
+  const inCloud = matches(b, c), inFolder = matches(b, f);
+  if (!inCloud || !inFolder) return { text: prefer === 'cloud' ? cloud : folder, conflict: true };
+  const out: string[] = [];
+  let conflict = false, i = 0, j = 0, k = 0;
+  // Lines of `base` present on both sides anchor the files; each stretch between two anchors is decided alone.
+  for (let anchor = 0; anchor <= b.length; anchor++) {
+    const atCloud = anchor === b.length ? c.length : inCloud.get(anchor), atFolder = anchor === b.length ? f.length : inFolder.get(anchor);
+    if (atCloud === undefined || atFolder === undefined) continue;
+    const before = b.slice(i, anchor), ours = c.slice(j, atCloud), theirs = f.slice(k, atFolder);
+    const equal = (x: string[], y: string[]) => x.length === y.length && x.every((line, n) => line === y[n]);
+    if (equal(ours, before)) out.push(...theirs);
+    else if (equal(theirs, before) || equal(ours, theirs)) out.push(...ours);
+    else { conflict = true; out.push(...(prefer === 'cloud' ? ours : theirs)); }
+    if (anchor < b.length) out.push(b[anchor]!);
+    [i, j, k] = [anchor + 1, atCloud + 1, atFolder + 1];
+  }
+  return { text: out.join('\n'), conflict };
+}
+
+/** `base` is `null` when the file did not exist at the last synchronization; a `null` side removed it. */
+export function mergeFile(path: string, base: string | null, cloud: string | null, folder: string | null, prefer: MergeSide): MergedFile {
+  const chosen = prefer === 'cloud' ? cloud : folder;
+  if (cloud === folder) return { text: cloud, conflict: false };
+  if (cloud === null || folder === null) return { text: chosen, conflict: true };
+  // Positions are not worth asking about: the Joinlet's win.
+  const layout = path.endsWith('.layout.json');
+  if (path.endsWith('.json')) {
+    try {
+      const state = { conflict: false };
+      const value = mergeValue(base === null ? undefined : JSON.parse(base), JSON.parse(cloud), JSON.parse(folder), layout ? 'cloud' : prefer, state);
+      let text = JSON.stringify(value, null, 2) + '\n';
+      if (path.endsWith('.strukt.json')) {
+        const parsed = parseDiagramJson(text);
+        // Both sides are fine alone but not together (an edge to a node the other side removed).
+        if (parsed.diagnostics.some((d) => d.severity === 'error')) return { text: chosen, conflict: true };
+        text = printDiagramJson(parsed.model);
+      }
+      return { text, conflict: state.conflict && !layout };
+    } catch {
+      return { text: chosen, conflict: true };
+    }
+  }
+  return mergeLines(base ?? '', cloud, folder, prefer);
+}

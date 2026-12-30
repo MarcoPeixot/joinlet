@@ -179,19 +179,34 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   };
   const COMPUTER_TITLE = 'Conectar este computador';
   const invalidComputer = `<p class="${TEXT}">Rode joinlet connect de novo no terminal.</p>`;
-  app.get('/connect', (req, res) => {
+  /** The workspace already drawn from this folder in the browser, so that connecting it continues the same project. */
+  const drawnFrom = async (workspaces: { id: string; name: string }[], folder: string) => {
+    const matches: { id: string; rank: number }[] = [];
+    for (const w of workspaces) {
+      const storage = hosted.store.adapter(w.id);
+      if ((await storage.read('repository-state.json')) === null) continue;
+      let recorded: unknown;
+      try { recorded = JSON.parse((await storage.read('repository.json')) ?? '{}').folder; } catch { continue; }
+      if (recorded === folder || w.name === folder) matches.push({ id: w.id, rank: recorded === folder ? 0 : 1 });
+    }
+    return matches.sort((a, b) => a.rank - b.rank)[0]?.id;
+  };
+  app.get('/connect', async (req, res) => {
     const request = computerRequest(req.query as Record<string, unknown>);
     if (!request) return sendConsent(res, 400, 'Pedido inválido', invalidComputer);
     const token = cookie(req.headers.cookie, 'joinlet_session');
     const session = token ? auth.webSession(token) : null;
     const intro = `<p class="${TEXT}">O <code>joinlet</code> neste computador quer sincronizar a pasta <strong class="text-ink">${html(request.name)}</strong> com um workspace. A arquitetura e os documentos da pasta vão para o workspace; com um provedor de IA configurado na conta, arquivos do código também são enviados para análise. Autorize apenas se você acabou de rodar <code>joinlet connect</code>.</p>`;
     if (!session) return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<p class="${TEXT}">Entre no Joinlet neste navegador e volte para continuar.</p><div class="flex flex-wrap gap-2"><a class="${PRIMARY}" href="${options.siteUrl ? '/' : '/app/'}" target="_blank" rel="noopener">Entrar no Joinlet</a><a class="${SECONDARY}" href="${html(req.originalUrl)}">Já entrei, continuar</a></div>`);
-    const existing = hosted.store.listWorkspaces(session.userId, false)
+    const all = hosted.store.listWorkspaces(session.userId, false);
+    const same = await drawnFrom(all.filter((w) => !repositories.queue.forWorkspace(w.id)), request.name);
+    const existing = all
       .map((w) => repositories.queue.forWorkspace(w.id)
         ? `<option value="${html(w.id)}" disabled>${html(w.name)} (já conectado)</option>`
-        : `<option value="${html(w.id)}">${html(w.name)}</option>`).join('');
+        : `<option value="${html(w.id)}"${w.id === same ? ' selected' : ''}>${html(w.name)}</option>`).join('');
+    const kept = same ? `<p class="text-caption text-muted">${request.locale === 'pt-BR' ? 'O workspace escolhido já foi desenhado desta pasta: o que está nele é mantido.' : 'The selected workspace was already drawn from this folder: what is in it is kept.'}</p>` : '';
     const hidden = Object.entries({ ...request, csrf: session.csrf }).map(([key, value]) => `<input type="hidden" name="${key}" value="${html(value)}">`).join('');
-    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label><p class="text-caption text-muted">Em um workspace existente, o conteúdo passa a ser o da pasta.</p><button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
+    return sendConsent(res, 200, COMPUTER_TITLE, `${intro}<form method="post" action="/connect" class="flex w-full flex-col gap-4">${hidden}<label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}"><option value="new">Novo workspace “${html(request.name)}”</option>${existing}</select></label>${kept || '<p class="text-caption text-muted">Em um workspace existente, o conteúdo passa a ser o da pasta.</p>'}<button type="submit" class="${PRIMARY} w-full">Autorizar</button></form>`);
   });
   app.post('/connect', (req, res) => {
     const token = cookie(req.headers.cookie, 'joinlet_session');

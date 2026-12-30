@@ -15,6 +15,9 @@ self.onmessage = async ({ data }: MessageEvent<AnalyzeRequest>) => {
   try {
     const storage = createMemoryAdapter(data.seed ?? data.current);
     const result = await new RepositoryEngine(folderReader(data.folder), storage).run({ name: data.name, locale: data.locale });
+    // Which folder drew this workspace: `joinlet connect` in it later offers this same workspace.
+    const config = await storage.read('repository.json');
+    if (config) await storage.write('repository.json', JSON.stringify({ ...JSON.parse(config), folder: data.folder.name }, null, 2) + '\n');
     const changes: FileMutation[] = [];
     for (const path of await storage.list()) {
       const text = await storage.read(path);
