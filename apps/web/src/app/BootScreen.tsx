@@ -24,7 +24,14 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
   // How many kept texts are on screen; null until the server says who is asking.
   const [kept, setKept] = useState<number | null>(null);
   const denied = phase.kind === 'failed' && !!phase.denied;
-  const shown = useCallback((texts: number) => { setKept(texts); if (denied && texts === 0) sawEndedInvite(); }, [denied]);
+  const next = phase.kind === 'before-invite' ? phase.next : null;
+  const shown = useCallback((texts: number) => {
+    setKept(texts);
+    if (texts !== 0) return;
+    if (denied) sawEndedInvite();
+    // Nothing of this person's to show before the new invite.
+    if (next) location.replace(next);
+  }, [denied, next]);
   /** Both exits drop the access that shows the kept text: the person decides. */
   const leaving = (go: () => void) => () => {
     if (kept === 0 || !hasSavedText() || window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) go();
@@ -38,6 +45,13 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
         {phase.kind === 'needs-remote-auth' && <ChunkBoundary><Suspense fallback={<p>{uiText('Carregando…')}</p>}><AuthForm mcpUrl={phase.mcpUrl} /></Suspense></ChunkBoundary>}
         {/* Nobody is signed in: say that text is waiting, show none of it. */}
         {phase.kind === 'needs-remote-auth' && hasSavedText() && <p role="status" className="text-caption text-muted">{uiText("Há texto não enviado guardado neste navegador. Entre com a mesma conta que o digitou para recuperá-lo.")}</p>}
+        {phase.kind === 'before-invite' && (
+          <m.div role="alert" className="sk-float flex flex-col items-center gap-4 rounded-[18px] p-6" {...POP}>
+            <p>{uiText("Você tem texto que não foi enviado. Copie antes de continuar: no novo convite ele não aparece.")}</p>
+            <SavedTexts onShown={shown} />
+            <Button variant="primary" onClick={() => { if (kept !== null || window.confirm(uiText("Continuar sem ver o texto não enviado? Depois ele não aparece mais aqui."))) location.assign(phase.next); }}>{uiText("Continuar para o novo convite")}</Button>
+          </m.div>
+        )}
         {phase.kind === 'failed' && (
           <m.div role="alert" className="sk-float flex flex-col items-center gap-4 rounded-[18px] p-6" {...POP}>
             <p className="text-danger">{phase.message}</p>

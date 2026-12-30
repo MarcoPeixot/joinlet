@@ -4,6 +4,7 @@ import { BetaLimitError, StorageConflict, snapshotFiles } from "@strukt/workspac
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
 import type { RemoteAuth, RemoteAuthOptions } from "./auth";
+import { INVITE_PAGE_CSP, inviteEndedPage } from "./inviteEndedPage";
 import {
   createHostedStore,
   HostedError,
@@ -164,12 +165,14 @@ export function createHostedBackend(
         if (!/^[\w-]{43}$/.test(value))
           throw new HostedError(401, "Invalid invitation.", "invite_ended");
         const current = heldCookie(req.headers.cookie, "joinlet_guest");
-        const guest = store.join(value, current);
+        const app = options.siteUrl ? "/" : "/app/";
+        const guest = store.join(value, current, req.query.go === undefined && req.accepts(["json", "html"]) === "html");
+        if (!guest) return res.redirect(`${app}#join=${encodeURIComponent(`/join/${value}`)}`);
         res.cookie("joinlet_guest", guest, {
           ...cookieOptions,
           maxAge: 86400_000,
         });
-        return res.redirect(options.siteUrl ? "/" : "/app/");
+        return res.redirect(app);
       }
       const handled =
         req.path.startsWith("/api/remote/") ||
@@ -384,6 +387,9 @@ export function createHostedBackend(
         const done = req.query.leave !== undefined || (req.query.seen !== undefined && !!account && !!auth.webSession(account));
         if (error.code === "invite_ended" && req.path === "/api/remote/session" && done)
           res.clearCookie("joinlet_guest", { path: "/" });
+        if (error.code === "invite_ended" && req.path.startsWith("/join/") && req.accepts(["json", "html"]) === "html")
+          return res.status(error.status).set("Content-Security-Policy", INVITE_PAGE_CSP).type("html")
+            .send(inviteEndedPage(req.acceptsLanguages("pt", "en") === "pt", options.siteUrl ? "/" : "/app/"));
         const member = req.path === "/api/remote/session" ? whoIs(req.headers.cookie) : undefined;
         return res.status(error.status).json({
           ...(member ? { member } : {}),

@@ -47,8 +47,8 @@ function matches(a: string | undefined | null, b: string): boolean {
   return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 }
 
-function cookie(header: string | null): string | undefined {
-  return header?.split(';').map((part) => part.trim()).find((part) => part.startsWith('strukt_collab='))?.slice('strukt_collab='.length);
+function cookie(header: string | null, name = 'strukt_collab'): string | undefined {
+  return header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -367,6 +367,15 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     });
   };
 
+  const frontend = async (url: URL): Promise<Response> => {
+    const path = url.pathname === '/' ? 'index.html' : /^\/app\/?$/.test(url.pathname) ? 'app/index.html' : /^\/setup\/?$/.test(url.pathname) ? 'setup/index.html' : /^\/docs(?:\/[a-zA-Z0-9-]+)*\/?$/.test(url.pathname) ? `${url.pathname.slice(1).replace(/\/$/, '')}/index.html` : decodeURIComponent(url.pathname.slice(1));
+    const file = resolve(dist, path);
+    if (file !== dist && !file.startsWith(`${dist}${sep}`)) return response({ error: 'Caminho inválido.' }, 400);
+    if (path === 'index.html' || path === 'app/index.html') return new Response((await readFile(file, 'utf8')).replace('</head>', '<meta name="strukt-mode" content="remote"></head>'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    if (path === 'setup/index.html') return new Response(await readFile(file, 'utf8'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    return await options.asset(file) ?? new Response('Não encontrado.', { status: 404 });
+  };
+
   const handle = async (request: Request, upgrade: CollaborationUpgrade, info: RequestInfo | undefined, admission: { cookie: string | null }): Promise<Response | undefined> => {
     const url = new URL(request.url);
     const ip = addressOf(request, info);
@@ -374,19 +383,37 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       const entered = authenticate(request, url.searchParams.get('token'), ip);
       if (entered instanceof Response) return entered;
       const { invite } = entered;
+      const secure = originFor(request).startsWith('https:') ? '; Secure' : '';
+      // Another invite replaces who this browser is: a person first sees, in the app, what is unsent under the old one.
+      const before = cookie(request.headers.get('cookie'));
+      const old = before && before !== invite.token ? options.invites.resolve(before) : null;
+      const wantsPage = (request.headers.get('accept') ?? '').includes('text/html');
+      if (old && old.status !== 'unknown' && wantsPage && !url.searchParams.has('go')) {
+        return new Response(null, { status: 302, headers: {
+          location: `/app/#join=${encodeURIComponent(`/join?token=${encodeURIComponent(invite.token)}`)}`,
+          // Lets the app load while the old invite, which still says who typed, is over.
+          'set-cookie': `strukt_next=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600${secure}`,
+          'referrer-policy': 'no-referrer',
+          'cache-control': 'no-store',
+        } });
+      }
       admission.cookie = participant(request, invite).cookie;
       audit.record({ type: 'join', invite: invite.name, inviteId: invite.id, role: invite.role, ip: audit.hashIp(ip) });
       // The cookie never outlives the invite (nor a day: the link opens it again).
       const lifetime = invite.expiresAt === null ? COOKIE_SECONDS : Math.max(1, Math.min(COOKIE_SECONDS, Math.floor((invite.expiresAt - now()) / 1000)));
       return new Response(null, { status: 302, headers: {
         location: '/app/',
-        'set-cookie': `strukt_collab=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime}${originFor(request).startsWith('https:') ? '; Secure' : ''}`,
+        'set-cookie': `strukt_collab=${invite.token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime}${secure}`,
         'referrer-policy': 'no-referrer',
         'cache-control': 'no-store',
       } });
     }
     // No cookie is not a wrong guess: nothing to count (a browser without the invite just asks for it).
     const held = cookie(request.headers.get('cookie'));
+    const next = cookie(request.headers.get('cookie'), 'strukt_next');
+    // Only the public frontend: everything under /api still asks the invite this browser is in.
+    if (next && held && request.method === 'GET' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mcp')
+      && options.invites.resolve(held).status === 'dead' && options.invites.resolve(next).status === 'live') return frontend(url);
     if (!held) return refuse(request, 401, 'Abra o convite de colaboração para entrar.');
     const entered = authenticate(request, held, ip);
     if (entered instanceof Response) return entered;
@@ -431,12 +458,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     }
     if (url.pathname === '/api/remote/workspace' && request.method === 'POST') return write(request, invite, ip);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/mcp')) return response({ error: 'Endpoint indisponível nesta sessão.' }, 404);
-    const path = url.pathname === '/' ? 'index.html' : /^\/app\/?$/.test(url.pathname) ? 'app/index.html' : /^\/setup\/?$/.test(url.pathname) ? 'setup/index.html' : /^\/docs(?:\/[a-zA-Z0-9-]+)*\/?$/.test(url.pathname) ? `${url.pathname.slice(1).replace(/\/$/, '')}/index.html` : decodeURIComponent(url.pathname.slice(1));
-    const file = resolve(dist, path);
-    if (file !== dist && !file.startsWith(`${dist}${sep}`)) return response({ error: 'Caminho inválido.' }, 400);
-    if (path === 'index.html' || path === 'app/index.html') return new Response((await readFile(file, 'utf8')).replace('</head>', '<meta name="strukt-mode" content="remote"></head>'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
-    if (path === 'setup/index.html') return new Response(await readFile(file, 'utf8'), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
-    return await options.asset(file) ?? new Response('Não encontrado.', { status: 404 });
+    return frontend(url);
   };
 
   return async (request: Request, upgrade: CollaborationUpgrade, info?: RequestInfo): Promise<Response | undefined> => {
