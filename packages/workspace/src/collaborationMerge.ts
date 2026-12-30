@@ -1,11 +1,11 @@
 /** Past this many differences the changed region is not aligned (see `changes`). */
 const MAX_EDITS = 3_000;
-const WARNING = '> Aviso do Joinlet: este trecho mudou no arquivo e aqui ao mesmo tempo. Ficaram as duas versões.';
 
 /** The range `[start, end)` of the base replaced by `add`. */
 interface Change { start: number; end: number; add: string[] }
 
-const words = (text: string): string[] => text.match(/[\p{L}\p{N}_]+|\n|[^\S\n]+|./gu) ?? [];
+/** A flag or a joined emoji is one word, as is a letter with the accent written after it: never half of one. */
+const words = (text: string): string[] => text.match(/\p{RI}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[\p{L}\p{M}\p{N}_]+|\n|[^\S\n]+|./gu) ?? [];
 const lines = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
 /**
@@ -76,34 +76,24 @@ const lineChanges = (from: string[], to: string[]) => changes(from, to, true).fl
   ? [change]
   : change.add.map((line, i) => ({ start: change.start + i, end: change.start + i + 1, add: [line] })));
 
-const holds = (whole: string[], part: string[]) => !part.length || whole.some((_, at) => part.every((word, index) => whole[at + index] === word));
-
 /** Lines and `;`-ended statements: what counts as already there when the base may be old. */
-const pieces = (list: string[]) => list.reduce<string[][]>((out, word) => {
-  const last = out[out.length - 1];
-  if (!last || /^[\n;]$/.test(last[last.length - 1]!)) out.push([word]);
-  else last.push(word);
-  return out;
-}, []);
+const pieces = (text: string): string[] => text.match(/[^\n;]*[\n;]|[^\n;]+$/g) ?? [];
+
+/** Whole words, not letters: `b` is not inside `banana`. */
+const inside = (whole: string, part: string) => `\0${words(whole).join('\0')}\0`.includes(`\0${words(part).join('\0')}\0`);
 
 /**
- * `behind`: a save failed, so what is taken as the base may be older than what was written. `reopened`: that may be so
- * too, and nobody saw the two texts meet.
- */
-export type MergeCase = 'live' | 'behind' | 'reopened';
-
-/**
- * Two texts for the same place: both stay, ours first, once if they are equal. Behind, a whole piece of theirs that
- * ours has does not come a second time.
+ * Two texts for the same place: both stay, ours first, once if they are equal. `behind` (the base may be older than what
+ * was written), a whole piece of theirs that ours has does not come a second time.
  */
 function join(ours: string, theirs: string, behind: boolean, between: string): string {
   if (ours === theirs || !theirs) return ours;
   if (!ours) return theirs;
   let extra = theirs;
   if (behind) {
-    const a = words(ours), b = words(theirs);
-    if (holds(b, a)) return theirs;
-    extra = holds(a, b) ? '' : pieces(b).filter((piece) => !piece.join('').trim() || !holds(a, piece)).flat().join('');
+    if (inside(theirs, ours)) return theirs;
+    const have = new Set(pieces(ours));
+    extra = inside(ours, theirs) ? '' : pieces(theirs).filter((piece) => !piece.trim() || !have.has(piece)).join('');
     if (!extra.trim()) return ours;
   }
   return ours + between + extra;
@@ -147,28 +137,46 @@ function clusters(list: Sided[], length: number): { start: number; end: number; 
 }
 
 /** Both sides took away the same words, or one wrote inside what the other took away. */
-const clash = (group: Sided[]) => group.some((a) => a.side === 0 && group.some((b) => b.side === 1 && a.start < b.end && b.start < a.end));
+function clash(group: Sided[]): boolean {
+  const [mine, file] = [0, 1].map((side) => group.filter((change) => change.side === side));
+  // Each side's changes are in order and apart, so one pass over both finds any overlap.
+  for (let i = 0, j = 0; i < mine!.length && j < file!.length;) {
+    const a = mine![i]!, b = file![j]!;
+    if (a.start < b.end && b.start < a.end) return true;
+    if (a.end <= b.start) i++;
+    else j++;
+  }
+  return false;
+}
 
 /**
- * Three-way merge of a text: what each side changed since `base`, nothing refused and nothing lost. Where both rewrote
- * the same words, both lines stay whole, one below the other; a reopened room gets a warning there. The result is never
- * longer than the base plus what each side added.
+ * Three-way merge of a text: what each side changed since `base`, nothing refused, nothing lost and nothing added to it.
+ * Where both rewrote the same words, both lines stay whole, one below the other; of the side that changed less, only the
+ * lines it wrote, so a change too large to align does not double the text.
  */
-export function mergeTexts(base: string, ours: string, theirs: string, how: MergeCase = 'live'): string {
-  const from = words(base), behind = how !== 'live';
+export function mergeTexts(base: string, ours: string, theirs: string, behind = false): string {
+  const from = words(base);
   const all: Sided[] = [ours, theirs].flatMap((text, side) => wordChanges(base, text).map((change) => ({ ...change, side })));
-  const marks = clusters(all, from.length).filter(({ start, end, group }) => {
-    const text = (side: number) => apply(group.filter((change) => change.side === side), start, end);
-    return clash(group) && text(0) !== text(1);
-  }).map(({ start, end }): Sided => {
-    while (start > 0 && from[start - 1] !== '\n') start--;
-    while (end < from.length && from[end - 1] !== '\n') end++;
-    return { start, end, add: [], side: -1 };
-  });
   function apply(list: Change[], start: number, end: number): string {
-    let out: string[] = [], at = start;
-    for (const change of list) { out = out.concat(from.slice(at, change.start), change.add); at = change.end; }
-    return out.concat(from.slice(at, end)).join('');
+    const out: string[] = [];
+    let at = start;
+    for (const change of list) {
+      for (; at < change.start; at++) out.push(from[at]!);
+      for (const word of change.add) out.push(word);
+      at = change.end;
+    }
+    for (; at < end; at++) out.push(from[at]!);
+    return out.join('');
+  }
+  const marks: Sided[] = [];
+  for (const { start, end, group } of clusters(all, from.length)) {
+    if (!clash(group) || apply(group.filter((c) => c.side === 0), start, end) === apply(group.filter((c) => c.side === 1), start, end)) continue;
+    let first = start, last = end;
+    // Inside the previous mark already: walking a very long line again for each place in it takes too long.
+    if (marks.length && last <= marks[marks.length - 1]!.end) continue;
+    while (first > 0 && from[first - 1] !== '\n') first--;
+    while (last < from.length && from[last - 1] !== '\n') last++;
+    marks.push({ start: first, end: last, add: [], side: -1 });
   }
   let out = '', done = 0;
   for (const { start, end, group } of clusters(marks.length ? all.concat(marks) : all, from.length)) {
@@ -178,13 +186,18 @@ export function mergeTexts(base: string, ours: string, theirs: string, how: Merg
     if (!file.length || a === b) merged = a;
     else if (!mine.length) merged = b;
     else if (group.some((change) => change.side < 0)) {
-      // Only the lines ours wrote, never its whole stretch: a change too large to align must not double the text.
-      const written = lineChanges(lines(from.slice(start, end).join('')), lines(a)).flatMap((change) => change.add).join('');
-      const gap = written.endsWith('\n') ? '' : '\n';
-      merged = join(written, b, behind, how === 'reopened' ? `${gap}\n${WARNING}\n\n` : gap);
+      const stretch = lines(from.slice(start, end).join(''));
+      const written = (text: string) => lineChanges(stretch, lines(text)).flatMap((change) => change.add).join('');
+      const oursWrote = written(a), theirsWrote = written(b);
+      // The side that changed more stays whole; ours comes first either way.
+      const [first, second] = oursWrote.length <= theirsWrote.length ? [oursWrote, b] : [a, theirsWrote];
+      merged = join(first, second, behind, first.endsWith('\n') ? '' : '\n');
     } else if (group.every((change) => change.start === start && change.end === start)) {
-      // Both only added here: one after the other, on separate lines when they add whole lines.
-      merged = join(a, b, behind, (!start || from[start - 1] === '\n') && !a.endsWith('\n') ? '\n' : '');
+      // Both only added here. Whole lines (the place is an empty line or the end of one) stay apart, ours first. Inside
+      // a line, live, theirs goes first: right after ours is where the person's cursor is, and it would split a word.
+      const ownLine = (!start || from[start - 1] === '\n') && (start === from.length || from[start] === '\n');
+      if (ownLine) merged = join(a, b, behind, a.endsWith('\n') ? '' : '\n');
+      else merged = behind || a.endsWith('\n') ? join(a, b, behind, '') : join(b, a, false, '');
     } else merged = apply(group, start, end);
     out += from.slice(done, start).join('') + merged;
     done = end;
