@@ -3,6 +3,10 @@ import { once } from 'node:events';
 import express from 'express';
 import { expect, it } from 'vitest';
 import { webHosting } from './webHosting';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildFiles } from './webHosting';
 
 it('routes the public site and app with fixed origins, preserving legacy queries', async () => {
   const hosting = webHosting('https://app.joinlet.co', 'https://joinlet.co');
@@ -60,3 +64,23 @@ it('adds hosted analytics only when explicitly configured and identifies the app
 });
 
 it("marks optional editor entry without changing site pages or default hosting",async()=>{const root=new URL("../../web/",import.meta.url).pathname;const optional=webHosting("http://localhost:8788",undefined,undefined,true);expect(await optional.page(root,"app/index.html")).toContain('name="joinlet-optional-login" content="true"');expect(await optional.page(root,"index.html")).not.toContain("joinlet-optional-login");expect(await webHosting("http://localhost:8788").page(root,"app/index.html")).not.toContain("joinlet-optional-login");});
+
+it('lets a browser keep the hashed build files, and only those', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'joinlet-assets-'));
+  await mkdir(join(dist, 'assets'));
+  await writeFile(join(dist, 'assets/app-abc.js'), 'export default 1;');
+  await writeFile(join(dist, 'robots.txt'), 'x');
+  const app = express();
+  app.use(buildFiles(dist));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  try {
+    const cache = async (path: string) => (await fetch(`http://127.0.0.1:${port}${path}`)).headers.get('cache-control');
+    expect(await cache('/assets/app-abc.js')).toBe('public, max-age=31536000, immutable');
+    expect(await cache('/robots.txt')).not.toContain('immutable');
+  } finally {
+    await new Promise<void>((done) => server.close(() => done()));
+    await rm(dist, { recursive: true, force: true });
+  }
+});
