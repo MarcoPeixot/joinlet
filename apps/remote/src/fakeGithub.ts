@@ -19,6 +19,8 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
   const pulls: Pull[] = [];
   type Failure = 'down' | 'timeout' | 'cut' | '500' | '502' | '401' | 'forbidden' | 'protected' | 'gone' | 'ratelimit' | 'refuse-pull' | 'lost-answer';
   let failure: Failure | null = null;
+  let calls: string[] = [];
+  let before: { match: RegExp; run: () => void } | null = null;
 
   const ancestors = (id: string): string[] => [id, ...(commits.get(id)?.parents.flatMap(ancestors) ?? [])];
   /** An open PR's head follows its branch; a finished one keeps the commit it finished with. */
@@ -30,6 +32,8 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     const url = new URL(String(input)), path = decodeURIComponent(url.pathname), method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (url.hostname === 'github.com') return json({ access_token: 'synthetic' });
+    calls.push(`${method} ${path}`);
+    if (before?.match.test(`${method} ${path}`)) { const { run } = before; before = null; run(); }
     if (failure === 'down') throw Object.assign(new TypeError('fetch failed'), { code: 'ConnectionRefused' });
     if (failure === 'timeout') throw new DOMException('The operation timed out.', 'TimeoutError');
     if (failure === 'cut') return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }), { status: 200 });
@@ -129,10 +133,14 @@ export function createFakeGithub(files: Record<string, string> = { 'package.json
     fetch: fetch as typeof globalThis.fetch,
     repo, pulls, refs,
     fail(next: Failure | null) { failure = next; },
+    /** Runs once, right before the first request that matches: something that happens in the middle of a publication. */
+    before(match: RegExp, run: () => void) { before = { match, run }; },
+    /** The requests made since the last call. */
+    calls() { const made = calls; calls = []; return made; },
     /** A commit made by a person on GitHub. */
-    push(branch: string, changes: Record<string, string>) {
+    push(branch: string, changes: Record<string, string | null>) {
       const next = new Map(filesAt(branch));
-      for (const [path, text] of Object.entries(changes)) next.set(path, blob(text));
+      for (const [path, text] of Object.entries(changes)) if (text === null) next.delete(path); else next.set(path, blob(text));
       refs.set(branch, commit(next, [refs.get(branch)!]));
     },
     text(branch: string, path: string) { const id = filesAt(branch).get(path); return id ? blobs.get(id)! : null; },

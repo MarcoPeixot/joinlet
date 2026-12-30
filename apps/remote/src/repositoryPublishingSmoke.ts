@@ -27,7 +27,7 @@ try {
   assert.equal(await callback('code=synthetic'), 'connected');
 
   const connected = await (await request('/api/repositories/github', { repo: 'org/repo', branch: 'main', locale: 'pt-BR' })).json() as { id: string };
-  const view = async () => (await (await request(`/api/repositories/${connected.id}`)).json()) as { phase: string; problem?: string; error?: string; pendingWrites: number; pending: string[]; pullRequest?: { url: string; state: string }; persistedRevision: string | null };
+  const view = async () => (await (await request(`/api/repositories/${connected.id}`)).json()) as { phase: string; problem?: string; conflicts: string[]; error?: string; pendingWrites: number; pending: string[]; pullRequest?: { url: string; state: string }; persistedRevision: string | null };
   const run = async () => { assert.equal(await remote.repositories.runNext(), true, 'there was a job to run'); return view(); };
   const manifest = async () => JSON.parse((await storage.read('strukt.json'))!) as { name: string };
   const workBranch = () => JSON.parse(queue.get(connected.id)!.data).workBranch as string;
@@ -127,21 +127,21 @@ try {
   assert.equal(github.pulls.length, 3);
   assert.equal(published(), 'PR recusado');
 
-  // A real conflict is called one, and goes away once it is solved.
+  // A real conflict is called one, keeps both versions, and goes away once it is solved.
   const theirs = JSON.stringify({ ...await manifest(), name: 'Mudado no GitHub' }, null, 2) + '\n';
   github.push(workBranch(), { '.arch/strukt.json': theirs });
   await rename('Mudado no editor');
   state = await run();
-  assert.equal(state.problem, 'conflict', state.error);
-  assert.equal(state.phase, 'conflict');
-  github.finish(3, 'close');
-  await later();
-  state = await run();
   assert.equal(state.problem, undefined, state.error);
-  assert.equal(state.error, undefined);
-  assert.equal((await manifest()).name, 'Mudado no editor', 'closing the pull request loses nothing');
+  assert.equal(state.phase, 'conflict');
+  assert.deepEqual(state.conflicts, ['strukt.json']);
+  assert.equal(published(), 'Mudado no GitHub');
+  assert.equal((await manifest()).name, 'Mudado no editor');
+  const seen = await (await request(`/api/repositories/${connected.id}/conflicts?path=strukt.json`)).json() as { version: string };
+  assert.equal((await request(`/api/repositories/${connected.id}/conflicts`, { path: 'strukt.json', choice: 'cloud', version: seen.version })).status, 200);
+  state = await run();
+  assert.deepEqual(state.conflicts, []);
   assert.equal(published(), 'Mudado no editor');
-  assert.equal(github.pulls.length, 4);
   console.log('Joinlet GitHub publishing smoke passed: causes, retries, renames, merges and real conflicts.');
 } finally {
   remote.drain();

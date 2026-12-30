@@ -17,6 +17,8 @@ export interface StorageAdapter {
   /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
+  /** For a read that may be thrown away: call the result to forget what was read since, so the next write is checked against what the app still has. */
+  checkpoint?(): () => void;
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**

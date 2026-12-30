@@ -24,6 +24,7 @@ const fake=async(input:RequestInfo|URL,init?:RequestInit)=>{
  if(path==='/repos/org/repo')return json({id:1,default_branch:'main',permissions:{push:true}});
  if(path==='/repos/org/repo/pulls'&&method==='GET')return json(pulls);
  if(path==='/repos/org/repo/pulls'&&method==='POST'){pullCount++;const p={html_url:'https://github.com/org/repo/pull/1',body:body.body,head:{ref:body.head,repo:{full_name:'org/repo'}}};pulls.push(p);return json(p);}
+ if(path==='/repos/org/repo/pulls/1')return json({...pulls[0],state:'open'});
  const ref=path.match(/^\/repos\/org\/repo\/git\/ref\/heads\/(.+)$/);
  if(ref)return refs.has(ref[1]!)?json({object:{sha:refs.get(ref[1]!)}}):json({},404);
  if(path==='/repos/org/repo/git/refs'&&method==='POST'){refs.set(body.ref.replace('refs/heads/',''),body.sha);return json({});}

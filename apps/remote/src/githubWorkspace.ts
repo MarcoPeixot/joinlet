@@ -245,11 +245,13 @@ export async function openGithubWorkspace(options: {
   const files = new Map<string, string>();
   const projectFiles = new Map<string, string>();
   const fetchBlob = async (sha: string, path: string) => {
-    const known = blobs.get(`${repo}:${sha}`);
-    if (known !== undefined) return known;
+    const cached = /^[0-9a-f]{40}$/.test(sha) ? `${repo}:${sha}` : null;
+    const known = cached && blobs.get(cached);
+    if (typeof known === 'string') return known;
     const blob = await api<Blob>(`${base}/git/blobs/${sha}`);
     if (blob.encoding !== 'base64') throw new Error(`Formato inesperado em ${path}.`);
-    return remember(`${repo}:${sha}`, Buffer.from(blob.content.replace(/\s/g, ''), 'base64').toString('utf8'));
+    const text = Buffer.from(blob.content.replace(/\s/g, ''), 'base64').toString('utf8');
+    return cached ? remember(cached, text) : text;
   };
   for (const entry of entries) {
     if (entry.path.startsWith('.arch/')) archive.set(entry.path.slice('.arch/'.length), entry.sha);
@@ -412,7 +414,7 @@ export async function openGithubWorkspace(options: {
           } catch (error) {
             if (!(error instanceof GithubHttpError) || ![409, 422].includes(error.status)) throw error;
             if (PROTECTED.test(error.detail)) throw problemError('protected', 'Uma regra de proteção de branch recusou a publicação. Libere as branches strukt/* nas regras do repositório.');
-            throw Object.assign(Error('A branch mudou no GitHub durante a escrita. Releia a arquitetura antes de repetir.'), { transient: true });
+            throw Object.assign(Error('A branch mudou no GitHub durante a escrita. Releia a arquitetura antes de repetir.'), { transient: 'github' });
           }
           headSha = commit.sha;
           treeSha = nextTree.sha;

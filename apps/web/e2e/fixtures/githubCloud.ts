@@ -30,6 +30,16 @@ const control = createServer((request, response) => {
   const action = request.url?.slice(1);
   if (action === 'archive' || action === 'unarchive') github.repo.archived = action === 'archive';
   if (action === 'merge') github.finish(1, 'merge');
+  // A colleague adds a document on GitHub, listed in the manifest.
+  const added = /^colleague\/(\w+)$/.exec(action ?? '')?.[1];
+  if (added) {
+    const work = github.pulls.at(-1)!.head.ref, manifest = JSON.parse(github.text(work, '.arch/strukt.json')!);
+    manifest.docs.push({ slug: added.toLowerCase(), title: added });
+    github.push(work, { '.arch/strukt.json': JSON.stringify(manifest, null, 2) + '\n', [`.arch/docs/${added.toLowerCase()}.md`]: `# ${added}\n` });
+    // The base branch moves too, which is what makes the server look again by itself.
+    github.push('main', { [`src/${added.toLowerCase()}.ts`]: 'export const added = true;\n' });
+    offset += 6 * 60_000;
+  }
   // Some minutes go by: the worker looks at the repository again.
   if (action === 'later') { offset += 6 * 60_000; }
   const branch = github.pulls.at(-1)?.head.ref;
