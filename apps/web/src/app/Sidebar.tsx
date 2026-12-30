@@ -1,4 +1,5 @@
 import { siteUrl } from '../ui/urls';
+import AgentTrash from './AgentTrash';
 import { isBrowserGuest } from '../settings/publicAccess';
 import { CloudSignIn } from '../auth/GuestCloudPrompt';
 import { openSettings } from '../settings/store';
@@ -37,7 +38,6 @@ import type { Editing, FolderEditing } from './SidebarSection';
 
 export { sectionLabel } from './SidebarSection';
 
-const AgentTrash = lazyWithRetry(() => import('./AgentTrash'));
 
 /** Sections listed in the sidebar, in order. */
 const SECTIONS: ItemKind[] = ['diagram', 'doc', 'sketch'];
@@ -219,7 +219,7 @@ export function Sidebar({ divider }: { divider?: ReactNode }) {
         {SECTIONS.map((kind) => (
           <Section key={kind} kind={kind} editing={editing} setEditing={setEditing} folderEditing={folderEditing} setFolderEditing={setFolderEditing} />
         ))}
-        {!isViewOnly() && <ChunkBoundary><Suspense fallback={null}><AgentTrash /></Suspense></ChunkBoundary>}
+        {!isViewOnly() && <AgentTrash />}
       </div>
       <ReviewLinks />
       <Checklist />
