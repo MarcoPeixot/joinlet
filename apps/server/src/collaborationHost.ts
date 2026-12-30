@@ -113,6 +113,7 @@ export async function startCollaborationHost(options: {
     presence, ownerInvite: () => ownerInviteId,
     archDir: opened.archDir,
     adapter,
+    flush: () => rooms.flush(opened.root),
     invites,
     audit,
     now,

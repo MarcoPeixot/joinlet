@@ -3,7 +3,7 @@ import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
 import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
-import { ACCESS_ENDED, accessEnded } from './accessEnded';
+import { ACCESS_ENDED, accessEnded, checkSession } from './accessEnded';
 import { mergeManifestTexts } from './manifestMerge';
 
 export interface RemoteSession {
@@ -18,7 +18,7 @@ export interface RemoteSession {
   /** The plan as `/api/remote/plan` would answer it. */
   beta?: { plan?: unknown; accountPlan?: unknown };
 }
-export type RemoteConnection = { kind: 'ready'; session: RemoteSession } | { kind: 'login'; mcpUrl: string } | { kind: 'ended'; message: string } | null;
+export type RemoteConnection = { kind: 'ready'; session: RemoteSession } | { kind: 'login'; mcpUrl: string } | { kind: 'ended'; message: string } | { kind: 'denied' } | null;
 
 /** Cloud storage has a display label rather than the workspace's private scope ID. */
 export function matchesRemoteSource(session: RemoteSession, label?: string): boolean {
@@ -37,6 +37,8 @@ export async function remoteSession(): Promise<RemoteConnection> {
     return typeof body.mcpUrl === 'string' ? { kind: 'login', mcpUrl: body.mcpUrl } : null;
   }
   if (response.status === 403) {
+    // A link to a workspace this account is not in: the boot screen offers another account or the way back.
+    if (requested) return { kind: 'denied' };
     const body = await response.json();
     throw new Error(systemMessage(body.error ?? 'Workspace unavailable.'));
   }
@@ -77,6 +79,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     const data = await response.json() as Record<string, unknown>;
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
+      else if (response.status === 401 || response.status === 403) void checkSession(session);
       const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
       throw response.status === 409 ? new StorageConflict(message) : new Error(message);
     }

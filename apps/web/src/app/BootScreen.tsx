@@ -10,11 +10,13 @@ import { POP } from '../ui/motion';
 import { Toast } from '../ui/Toast';
 import { bootWorkspace, reopenFolder, switchToBrowserStorage } from '../workspace/boot';
 import type { BootExits, BootPhase } from '../workspace/boot';
-import { returnToCloud, signOut } from '../workspace/remoteAccount';
+import { leaveLink, returnToCloud, signOut, switchAccount } from '../workspace/remoteAccount';
+import { readPlace } from '../workspace/place';
 import { showToast } from '../ui/uiStore';
 import { appUrl } from '../ui/urls';
 import { showProjects } from '../workspace/catalog';
 
+const SavedTexts = lazyWithRetry(() => import('./SavedTexts').then(module => ({ default: module.SavedTexts })));
 const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => ({ default: module.AuthForm })));
 
 /** Shown until the workspace is open: loading, the "Reabrir pasta" banner (spec §11) or a failure. */
@@ -27,11 +29,19 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
         </m.div>
         {phase.kind === 'loading' && <p className="sk-shimmer font-medium">{uiText("Abrindo workspace…")}</p>}
         {phase.kind === 'needs-remote-auth' && <ChunkBoundary><Suspense fallback={<p>{uiText('Carregando…')}</p>}><AuthForm mcpUrl={phase.mcpUrl} /></Suspense></ChunkBoundary>}
+        {phase.kind === 'needs-remote-auth' && <Leftover />}
         {phase.kind === 'failed' && (
           <m.div role="alert" className="sk-float flex flex-col items-center gap-4 rounded-[18px] p-6" {...POP}>
             <p className="text-danger">{phase.message}</p>
+            <Leftover />
+            {phase.denied && (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" onClick={leaveLink}>{uiText("Ir para o meu workspace")}</Button>
+                <Button onClick={() => void switchAccount().catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)))}>{uiText("Entrar com outra conta")}</Button>
+              </div>
+            )}
             <div className="flex gap-2">
-              <Button variant="primary" onClick={() => void bootWorkspace()}>{uiText("Tentar de novo")}</Button>
+              <Button variant={phase.denied ? 'ghost' : 'primary'} onClick={() => void bootWorkspace()}>{uiText("Tentar de novo")}</Button>
               {!phase.remote && <><Button onClick={() => void switchToBrowserStorage()}>{uiText("Usar o navegador")}</Button><Button onClick={showProjects}>{uiText("Meus projetos")}</Button></>}
             </div>
             {phase.exits && <RemoteExits exits={phase.exits} />}
@@ -52,6 +62,13 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
       <Toast />
     </div>
   );
+}
+
+/** Text this tab typed and could not send before the reload that ended here. */
+function Leftover() {
+  const session = readPlace<{ repo: string; member?: string }>('session');
+  if (!session) return null;
+  return <ChunkBoundary quiet><Suspense fallback={null}><SavedTexts repo={session.repo} member={session.member} /></Suspense></ChunkBoundary>;
 }
 
 /** A hosted workspace that cannot open (e.g. GitHub unavailable) still lets its owner leave it. */

@@ -1,4 +1,4 @@
-import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket } from '@strukt/workspace/collaboration';
+import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket } from '@strukt/workspace/collaboration';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { uiStore } from '../ui/uiStore';
@@ -109,7 +109,11 @@ describe('CollaborationClient', () => {
     socket.receive(collaborationPacket(COLLAB_ERROR, new TextEncoder().encode('Falha ao publicar.')));
     expect(client.status).toBe('error');
     expect(onDiscard).not.toHaveBeenCalled();
-    client.retire();
+    // The file is behind: never "Salvo" until the host says it wrote it.
+    expect(unsentStore.getState().sync).toBe('unwritten');
+    socket.receive(collaborationPacket(COLLAB_PROJECTED));
+    expect(unsentStore.getState().sync).toBe('saved');
+    client.destroy();
   });
 
   it('ignores unknown message types', async () => {

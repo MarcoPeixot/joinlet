@@ -279,6 +279,19 @@ export function createCollaborationStore(options: {
       if (entry) entry.since ??= Date.now();
       schedule(name);
     },
+    /** Writes now what the debounce still holds for `scope`, so that a page opened right after reads the latest files. */
+    async flush(scope) {
+      await Promise.all([...active].filter(([name]) => parts(name).scope === scope).map(async ([name, entry]) => {
+        if (entry.since === undefined && !entry.projection) return;
+        await entry.projection?.catch(() => {});
+        clearTimeout(entry.timer);
+        entry.since = undefined;
+        await project(name).catch((error: unknown) => {
+          options.onError?.(name, error);
+          schedule(name, 10_000);
+        });
+      }));
+    },
     async release(name) {
       const entry = active.get(name);
       if (!entry) return;

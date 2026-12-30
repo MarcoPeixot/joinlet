@@ -158,6 +158,23 @@ describe('collaboration file projection', () => {
     expect(readCollaborativeDiagram(reopened)!.model.elements.API!.description).toBe('299'.padEnd(100_000, 'x'));
   }, 60_000);
 
+  it('flush writes what the debounce still holds for that workspace, so a page opened now reads it', async () => {
+    vi.useFakeTimers();
+    const adapter = createMemoryAdapter({ 'docs/notes.md': 'base' });
+    const store = createCollaborationStore({
+      adapter: async () => adapter,
+      persistence: { load: async () => null, append: async () => {}, replace: async () => {}, baseline: async () => {} }, delayMs: 60_000,
+    });
+    const room = collaborationRoomName('team', 'doc:notes');
+    const doc = await store.load(room);
+    doc.getText('content').insert(4, ' typed');
+    store.project(room, doc);
+    await store.flush!('other');
+    expect(await adapter.read('docs/notes.md')).toBe('base');
+    await store.flush!('team');
+    expect(await adapter.read('docs/notes.md')).toBe('base typed');
+  });
+
   it('release projects what changed while a projection was in flight', async () => {
     vi.useFakeTimers();
     let unblock!: () => void;

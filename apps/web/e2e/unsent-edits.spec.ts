@@ -196,7 +196,7 @@ test('what a closed tab left unsent is delivered by the tab still open, before i
   await b.keyboard.type('da aba B. ');
   await a.close();
   await start();
-  await expect(b.getByRole('status').filter({ hasText: 'Salvo' })).toHaveCount(1, { timeout: 45_000 });
+  await expect(b.getByRole('status').filter({ hasText: /^Salvo$/ })).toHaveCount(1, { timeout: 45_000 });
   await expect.poll(() => saved(b, 'docs/plano.md'), { timeout: 10_000 }).toContain('da aba B.');
   const text = await saved(b, 'docs/plano.md');
   expect([once(text, 'da aba A.'), once(text, 'da aba B.')]).toEqual([1, 1]);

@@ -1,4 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
+import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore } from './unsent';
 import { linkedItem } from './openLink';
@@ -46,7 +47,7 @@ export type BootPhase =
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
-  | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits };
+  | { kind: 'failed'; message: string; remote?: boolean; exits?: BootExits; denied?: boolean };
 
 /** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
 export interface BootExits { csrf: string; repo?: string }
@@ -253,16 +254,23 @@ export async function bootWorkspace(): Promise<void> {
     }
     const remote = preview ? null : await remoteSession();
     if (remote?.kind === 'login') {
-      if (optional && query.get('account') !== 'login' && !query.has('workspace')) return await openBrowserGuest();
+      // A tab that was signed in until now (the session expired) asks to sign in again, never a blank local workspace.
+      if (optional && query.get('account') !== 'login' && !query.has('workspace') && !readPlace('session')) return await openBrowserGuest();
       bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: remote.mcpUrl } });
       return;
     }
     if (remote?.kind === 'ended') {
-      bootStore.setState({ phase: { kind: 'failed', message: remote.message, remote: true } });
+      bootStore.setState({ phase: { kind: 'failed', message: remote.message, remote: true, denied: true } });
+      return;
+    }
+    if (remote?.kind === 'denied') {
+      bootStore.setState({ phase: { kind: 'failed', message: uiText("A conta em uso neste navegador não tem acesso a este workspace."), remote: true, denied: true } });
       return;
     }
     if (remote?.kind === 'ready') {
       opening = remote.session;
+      // For a failed reload of this tab: whose unsent text it may offer to copy.
+      writePlace('session', { repo: remote.session.repo, member: remote.session.member });
       if (optional && query.has('account')) { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(null, '', url.href); }
       // The session already carries the plan; only a host that sends none (a shared link) is asked.
       if (remote.session.beta) acceptAccessPlan(remote.session.beta);
@@ -275,10 +283,8 @@ export async function bootWorkspace(): Promise<void> {
       sharedSession = remote.session;
       catalogStore.setState({cloud:remote.session.mode==='cloud'&&remote.session.owner===true});
       // The invite may be revoked or expire while this tab is open: the workspace turns read-only and says why.
-      setAccessEndedHandler((message) => {
-        enforceViewOnly(diagramStore);
-        showToast(message);
-      });
+      // `LiveNotices` shows why; this only stops the editing.
+      setAccessEndedHandler(() => enforceViewOnly(diagramStore));
       if (remote.session.readOnly) enforceViewOnly(diagramStore);
       const remoteAdapter = createRemoteAdapter(remote.session);
       const warnings = await openWith(remoteAdapter, () => {

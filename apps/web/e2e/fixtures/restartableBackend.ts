@@ -21,7 +21,8 @@ if (first) {
   await storage.write('docs/plano.md', 'base\n');
   await storage.write('diagrams/mapa.strukt.json', JSON.stringify({ nodes: [{ id: 'Web' }, { id: 'API' }], connections: [{ from: 'Web', to: 'API' }] }));
   await storage.write('diagrams/mapa.layout.json', JSON.stringify({ nodes: { Web: { x: 60, y: 80 }, API: { x: 360, y: 120 } } }));
-  await writeFile(seed, JSON.stringify({ token: remote.auth.createWebSession(user.id).token, workspace }));
+  const outsider = remote.auth.accounts.register('outsider@example.test', 'synthetic')!;
+  await writeFile(seed, JSON.stringify({ token: remote.auth.createWebSession(user.id).token, workspace, outsider: remote.auth.createWebSession(outsider.id).token }));
 }
 
 const server = remote.app.listen(Number(new URL(origin).port), '127.0.0.1', async () => console.log(await readFile(seed, 'utf8')));
