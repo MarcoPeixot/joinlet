@@ -2,6 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
+// Its tests do not depend on each other: CI may split this file between parts (see ci.yml).
+test.describe.configure({ mode: 'parallel' });
+
 // The one list every tab and agent writes: what was created and not deleted stays in it, and nothing else.
 let server: ChildProcess;
 let origin: string;
