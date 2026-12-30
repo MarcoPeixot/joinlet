@@ -197,6 +197,18 @@ test.describe('a browser in Portuguese', () => {
     await expect(page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' })).toHaveCount(0);
   });
 
+  test('the example of the front page, only opened, is not offered; changed, it is', async ({ page }) => {
+    await page.goto(origin + '/app/?example=orders&lang=pt-BR');
+    await expect(page.locator('.react-flow__node').first()).toBeVisible();
+    await expect(page).not.toHaveURL(/example=/);
+    await page.waitForTimeout(1500);
+    await page.goto(origin + '/app/?account=login');
+    await signUp(page);
+    await expect(nav(page)).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' })).toHaveCount(0);
+  });
+
   test('a link sets the language for the visit; the chosen one is kept', async ({ page }) => {
     await page.goto(origin + '/app/?lang=en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -299,6 +311,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
 });
 
 test('a ZIP exported without an account is imported in the Cloud, whole or not at all', async ({ page }) => {
+  test.setTimeout(90000);
   await page.goto(origin + '/app/?lang=pt-BR');
   await newItem(page, 'documento', 'Levado no zip');
   await page.locator('.cm-content:visible').click();
@@ -328,6 +341,11 @@ test('a ZIP exported without an account is imported in the Cloud, whole or not a
   await page.reload();
   await nav(page).getByRole('button', { name: 'Levado no zip', exact: true }).click();
   await expect(page.locator('.cm-content:visible')).toContainText('texto da conta');
+  // Something from outside writes the open document before the import: the ZIP's text must still come in only once.
+  const session = await (await page.request.get(origin + '/api/remote/session')).json() as { repo: string; csrf: string };
+  const written = await page.request.post(origin + '/api/remote/workspace', { headers: { 'x-strukt-csrf': session.csrf }, data: { repo: session.repo, path: 'docs/levado-no-zip.md', text: 'mexido por fora', expected: (await files()).contents['docs/levado-no-zip.md'] } });
+  expect(written.ok()).toBe(true);
+  await expect(page.locator('.cm-content:visible')).toContainText('mexido por fora');
   const before = await files();
   page.on('dialog', (dialog) => void dialog.accept());
   // The connection fails on the write: the open workspace stays as it was.
@@ -345,6 +363,24 @@ test('a ZIP exported without an account is imported in the Cloud, whole or not a
   await expect(page.locator('.cm-content:visible')).toContainText('texto do zip');
   await page.waitForTimeout(2000);
   const after = (await files()).contents['docs/levado-no-zip.md'];
-  expect(after).toContain('texto do zip');
-  expect(after).not.toContain('texto da conta');
+  expect(after!.trim()).toBe('# Levado no zip\n\ntexto do zip');
+  // Someone else has the document open and goes on typing: the next import still brings the text once.
+  await page.reload();
+  await nav(page).getByRole('button', { name: 'Levado no zip', exact: true }).click();
+  const other = await page.context().newPage();
+  await other.goto(origin + '/app/?lang=pt-BR');
+  await nav(other).getByRole('button', { name: 'Levado no zip', exact: true }).click();
+  await other.locator('.cm-content:visible').click();
+  await other.keyboard.press('ControlOrMeta+End');
+  await other.keyboard.type(' de outra pessoa');
+  await expect.poll(async () => (await files()).contents['docs/levado-no-zip.md']).toContain('de outra pessoa');
+  await expect(page.locator('.cm-content:visible')).toContainText('de outra pessoa');
+  await page.locator('input[type="file"][accept*="zip"]').setInputFiles(zip);
+  await expect(page.locator('.cm-content:visible')).not.toContainText('de outra pessoa');
+  await other.keyboard.type(' e mais');
+  await expect.poll(async () => (await files()).contents['docs/levado-no-zip.md']).toContain('e mais');
+  await page.waitForTimeout(2000);
+  expect((await files()).contents['docs/levado-no-zip.md']!.split('texto do zip')).toHaveLength(2);
+  await expect(page.locator('.cm-content:visible')).toContainText('e mais');
+  await other.close();
 });

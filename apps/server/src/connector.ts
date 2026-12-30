@@ -11,6 +11,7 @@ import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/rep
 import { RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
 import { loadConnectorCredentials, saveConnectorCredentials, saveConnectorStatus, type ConnectorCredentials, type ConnectorStatus } from './connectorCredentials';
 import { authorizeInBrowser, openInBrowser } from './connectorAuthorize';
+import { retryWhileBusy } from './connectorRetry';
 
 interface Io { out(text: string): void; err(text: string): void }
 /** The local editor, no account (`joinlet open`). */
@@ -74,9 +75,14 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const saveCredentials=()=>saveConnectorCredentials(origin.origin,credentials);
   await saveCredentials();
   directory=directory??credentials.root??await chooseRepositoryFolder();
+  const stopping=new AbortController();
   let stopped=false, current:string|null=null, lastStatus:RepositoryStatus|null=null, archStop:(()=>void)|undefined;
   const post=async(path:string,body:unknown)=>{
-    const response=await fetch(origin.origin+path,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:`Bearer ${credentials.token}`},body:JSON.stringify(body),signal:AbortSignal.timeout(240_000)});
+    const text=JSON.stringify(body);
+    const response=await retryWhileBusy(()=>fetch(origin.origin+path,{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:`Bearer ${credentials.token}`},body:text,signal:AbortSignal.timeout(240_000)}),stopping.signal,seconds=>{
+      const message=`O Joinlet está ocupado; o envio será repetido em ${seconds} s. / Joinlet is busy; sending again in ${seconds} s.`;
+      io.err(message);void report({error:message});
+    });
     if(response.status===401||response.status===403){stopped=true;throw Error('Connector authorization was revoked.');}
     if(response.status===409 && path==='/api/repository-connector/analyze')throw new RepositoryProviderNotConfigured();
     if(!response.ok)throw Error(`Joinlet connector request failed (${response.status}).`);
@@ -115,7 +121,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   if(directory)await select(directory);
   io.out(`Joinlet conectado a ${credentials.workspaceName?`"${credentials.workspaceName}" em `:''}${origin.origin}. Deixe este processo rodando; "joinlet status" mostra o andamento.`);
   await report({seenAt:Date.now()});
-  const stop=()=>{stopped=true;clearTimeout(uploadTimer);service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
+  const stop=()=>{stopped=true;stopping.abort();clearTimeout(uploadTimer);service.close();archStop?.();};process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{
     while(!stopped){
       try{

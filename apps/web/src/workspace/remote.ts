@@ -131,6 +131,12 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   /** Files whose stored text is a merge this tab's data does not have: what the tab has, and what is stored. */
   const diverged = new Map<string, { app: string; server: string }>();
   const warned = new Set<string>();
+  /** The old text of a replaced file goes as its hash: with both texts, a workspace within the limit passes the request's. */
+  const hashExpected = async <T extends {expected:string|null}>({ expected, ...change }: T) => {
+    if (expected === null) return { ...change, expected };
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected));
+    return { ...change, expectedHash: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('') };
+  };
   /** Every read, alone or from a snapshot, is what the next write of that file is checked against. */
   const remember = (path: string, text: string | null) => {
     baseline.set(path, text);
@@ -180,7 +186,7 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       try {
         for(let attempt=0;sent.length;attempt++) {
           try {
-            await post('/api/remote/workspace', {changes:sent, merges:true});
+            await post('/api/remote/workspace', {changes:options?.exact?await Promise.all(sent.map(hashExpected)):sent, merges:true});
             break;
           } catch(error) {
             if(!(error instanceof StorageConflict)||options?.exact||attempt>=MANIFEST_RETRIES)throw error;

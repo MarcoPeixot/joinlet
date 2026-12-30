@@ -19,6 +19,7 @@ import { createStore } from 'zustand/vanilla';
 import { downloadBlob } from '../export/png';
 import { flushCodeEdits, hasPendingCodeEdits, hasUnappliedCodeEdits } from '../code/registry';
 import { exampleSnapshot } from '../samples/example';
+import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { diagramStore } from '../state/appStore';
 import { clearSnapshot, loadSnapshot } from '../state/persist';
 import { enforceViewOnly } from '../state/viewOnly';
@@ -670,7 +671,9 @@ export async function importZip(file: File): Promise<void> {
     // A version comparison locks the diagram store the same way, but it is not the AI lock below: end
     // it first, so only a real pending AI draft still refuses the import.
     versionStore.getState().stopCompare();
-    if (diagramStore.getState().readOnly) {
+    // A diagram behind a shared document waits for its room for as long as it is not on screen: not a pending draft.
+    const lock = diagramStore.getState().readOnly;
+    if (lock && lock !== COLLAB_WAITING_LOCK) {
       showToast(uiText("Aplique ou descarte a proposta da IA antes de importar."));
       return;
     }

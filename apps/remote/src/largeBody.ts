@@ -1,4 +1,5 @@
 import type { Request, RequestHandler } from 'express';
+import { AsyncResource } from 'node:async_hooks';
 
 /** Bodies up to this go through the ordinary parser, for everyone. */
 export const SMALL_BODY = 1024 * 1024;
@@ -89,7 +90,7 @@ export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeout
     let mark = 0;
     const upload = { since: Date.now(), drop: () => stop(408, SLOW) };
     arriving.add(upload);
-    const stop = (status: number, error: string) => { req.off('data', onData).off('end', onEnd); release(); refuse(status, error); };
+    const stop = (status: number, error: string) => { req.off('data', onData).off('end', ended); release(); refuse(status, error); };
     const onData = (chunk: Buffer) => {
       if (size + chunk.length > limit) return stop(413, 'Request body is too large.');
       if (held + chunk.length > budget) for (const other of arriving) if (other !== upload && Date.now() - other.since >= stallMs) other.drop();
@@ -114,9 +115,11 @@ export function largeBodies({ budget = 96 * 1024 * 1024, perAccount = 2, timeout
       (req as Request & { _body?: boolean })._body = true;
       next();
     };
+    // Bound: `end` fires outside the request's async context, and the handlers after `next` need it.
+    const ended = AsyncResource.bind(onEnd);
     const timer = setTimeout(() => stop(408, SLOW), timeoutMs);
     // Held until the answer is sent (or the connection is gone): the handler still has the body in memory until then.
     res.once('close', release);
-    req.on('data', onData).on('end', onEnd);
+    req.on('data', onData).on('end', ended);
   };
 }

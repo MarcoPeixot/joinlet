@@ -76,6 +76,8 @@ export function createHostedStore(
     const columns=db.query('PRAGMA table_info(hosted_workspaces)').all() as {name:string}[];
     if(!columns.some(c=>c.name==='opened'))db.exec('ALTER TABLE hosted_workspaces ADD COLUMN opened INTEGER NOT NULL DEFAULT 0');
     db.exec('CREATE INDEX IF NOT EXISTS hosted_workspaces_owner ON hosted_workspaces(owner)');
+    // A trigger, so that a previous version of the server deleting an account leaves no import record behind.
+    db.exec('CREATE TRIGGER IF NOT EXISTS hosted_imports_gone AFTER DELETE ON hosted_workspaces BEGIN DELETE FROM hosted_imports WHERE workspace=OLD.id; END');
   }).immediate();
   const crypto = privateValues(encryptionKey);
   const audit = (

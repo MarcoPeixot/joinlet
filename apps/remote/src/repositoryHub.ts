@@ -189,7 +189,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const acknowledgedChanges=acknowledged?JSON.parse(acknowledged.data).changes as {path:string;text:string|null}[]|undefined:undefined;
     if(!status || typeof status.phase!=='string')throw Error('Invalid connector status.');
     if(files){
-      if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>20_000_000)throw Error('Invalid workspace snapshot.');
+      if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>60_000_000)throw Error('Invalid workspace snapshot.');
       const storage=hosted.store.adapter(c.workspace),previous=await snapshot(c.workspace);
       const baseline=Object.fromEntries((db.query('SELECT path,text FROM repository_baseline WHERE connection=?').all(c.id) as {path:string;text:string}[]).map(r=>[r.path,r.text]));
       const changes=[];

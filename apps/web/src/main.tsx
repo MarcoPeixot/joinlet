@@ -10,7 +10,7 @@ import { App } from './App';
 import { diagramStore } from './state/appStore';
 import { createRouteRunner } from './state/routeRunner';
 import { startRouting } from './state/routing';
-import { bootWorkspace, guardUnsavedChanges, getBootPhase, collaborationSession, createBrowserWorkspace } from './workspace/boot';
+import { bootWorkspace, guardUnsavedChanges, getBootPhase, collaborationSession, createBrowserWorkspace, pristineExamples } from './workspace/boot';
 import { isBrowserPreview } from './settings/publicAccess';
 import { showToast } from './ui/uiStore';
 import { startAnalytics, analyticsEditorReady, analyticsEdit, trackAnalytics } from './analytics/client';
@@ -46,6 +46,8 @@ void bootWorkspace().then(async () => {
   const source = modelFor(applied ? 'applied' : 'idle');
   const elements = Object.fromEntries(Object.entries(source.elements).map(([id, element]) => [id, { ...element, label: uiText(element.label ?? id) }]));
   let inNewWorkspace = false;
+  const { openingExample } = await import('./auth/drafts');
+  await openingExample(async () => {
   if (!isBrowserPreview()) {
     try {
       await createBrowserWorkspace(uiText('Exemplo do Joinlet'));
@@ -56,6 +58,7 @@ void bootWorkspace().then(async () => {
   }
   await workspace.create('diagram', uiText('Pedidos'), { model: { ...source, elements }, layout: { nodes: Object.fromEntries(Object.entries(POSITIONS).filter(([id]) => id in elements)), edges: {} } });
   await workspace.flush();
+  }, pristineExamples());
   url.searchParams.delete('example'); url.searchParams.delete('stage');
   history.replaceState(null, '', url);
   showToast(inNewWorkspace ? uiText('Exemplo aberto em um novo workspace.') : uiText('Exemplo aberto no workspace atual.'));

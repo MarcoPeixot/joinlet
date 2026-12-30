@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { Request, Response, NextFunction } from "express";
 import { BetaLimitError, StorageConflict, snapshotFiles } from "@strukt/workspace";
@@ -310,8 +311,14 @@ export function createHostedBackend(
           throw new HostedError(405, "Method not allowed.");
         if (Array.isArray(req.body?.changes)) {
           if(access.role !== 'edit' || req.body.changes.length > 10_000) throw new HostedError(403,'Batch editing is unavailable.');
-          const changes=req.body.changes as {path:string;text:string|null;expected:string|null}[];
-          if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
+          const changes=req.body.changes as {path:string;text:string|null;expected:string|null;expectedHash?:unknown}[];
+          if(changes.some(c=>!c || typeof c.path!=='string' || (c.text!==null&&typeof c.text!=='string') || (c.expected!==null&&typeof c.expected!=='string'&&typeof c.expectedHash!=='string'))) throw new HostedError(400,'Invalid workspace batch.');
+          // A replacement of the whole workspace names what it replaces by its hash, so the request holds only the new text.
+          for(const change of changes) if(typeof change.expectedHash==='string') {
+            const current=await storage.read(change.path);
+            if(current===null || createHash('sha256').update(current).digest('hex')!==change.expectedHash) throw new HostedError(409,'Workspace changed during the batch.');
+            change.expected=current;
+          }
           await writeBatch(storage,changes); await refreshGeneratedContext(storage);
           for(const change of changes) changed(access.workspace,change.path);
           return res.json({ok:true,revision:store.revision(access.workspace)});

@@ -4,18 +4,8 @@ import { getLocale } from '../i18n';
 import { Button } from '../ui/Button';
 import { uiStore, useUi } from '../ui/uiStore';
 import type { RemoteSession } from '../workspace/remote';
-import { browserDrafts, draftId, fitDraft, hasOwnWork, itemTitles } from './drafts';
+import { browserDrafts, copied, draftId, fitDraft, hasOwnWork, itemTitles, markCopied } from './drafts';
 import type { BrowserDraft } from './drafts';
-
-/** Contents already copied by some account on this browser: offered to no other until changed again without one. */
-const COPIED_KEY = 'joinlet:drafts-copied';
-function copied(): string[] {
-  try { const list = JSON.parse(localStorage.getItem(COPIED_KEY) ?? '[]'); return Array.isArray(list) ? list : []; }
-  catch { return []; }
-}
-function markCopied(id: string): void {
-  try { localStorage.setItem(COPIED_KEY, JSON.stringify([...copied(), id].slice(-50))); } catch { /* Asked again next time; the server still makes one copy. */ }
-}
 
 /** After signing in: offers to copy what was made without an account into a new Cloud workspace. */
 export function DraftOffer({ session, examples }: { session: RemoteSession; examples: () => Record<string, string>[] }) {

@@ -28,6 +28,30 @@ export async function browserDrafts(): Promise<BrowserDraft[]> {
   return found;
 }
 
+/** Contents not to offer: copied by some account on this browser, or an example only opened. Offered once changed again. */
+const COPIED_KEY = 'joinlet:drafts-copied';
+export function copied(): string[] {
+  try { const list = JSON.parse(localStorage.getItem(COPIED_KEY) ?? '[]'); return Array.isArray(list) ? list : []; }
+  catch { return []; }
+}
+export function markCopied(id: string): void {
+  try { localStorage.setItem(COPIED_KEY, JSON.stringify([...copied(), id].slice(-50))); } catch { /* Asked again next time; the server still makes one copy. */ }
+}
+
+/**
+ * Runs `open`, which puts an example in the browser, and keeps what it wrote from being offered as the person's work.
+ * A workspace that already held work before stays offered.
+ */
+export async function openingExample(open: () => Promise<void>, pristine: Record<string, string>[]): Promise<void> {
+  const before = await browserDrafts();
+  await open();
+  for (const draft of await browserDrafts()) {
+    const old = before.find((other) => other.namespace === draft.namespace);
+    if (old && (JSON.stringify(old.files) === JSON.stringify(draft.files) || (pristine.every((example) => hasOwnWork(old.files, example)) && !copied().includes(await draftId(old.files))))) continue;
+    markCopied(await draftId(draft.files));
+  }
+}
+
 /** Any difference from what a first visit writes by itself: an edit, a move, a rename, a logo, a new file. */
 export function hasOwnWork(files: Record<string, string>, pristine: Record<string, string>): boolean {
   // Generated files (schema, agent context) change with the app, not with the person.
