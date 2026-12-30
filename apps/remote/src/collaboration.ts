@@ -80,6 +80,7 @@ export function createRemoteCollaboration(
     if (!publishingProjection) projectExternal(workspace, path);
   });
   onGithubChanged?.(projectExternal);
+  hosted?.onRead((workspace) => rooms.flush(workspace));
   const reconcile=setInterval(()=>{if(!hosted)return;for(const[room,state]of watchedRooms){if(state.peers===0&&Date.now()-state.lastActive>120_000){watchedRooms.delete(room);continue;}let revision:number;try{revision=hosted.store.revision(state.workspace);}catch{watchedRooms.delete(room);continue;}/* the workspace was deleted with its account */if(revision!==state.revision){state.revision=revision;store.project(room);}}},1000);reconcile.unref();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
   const accessChecks=new Map<import('ws').WebSocket,()=>boolean>();

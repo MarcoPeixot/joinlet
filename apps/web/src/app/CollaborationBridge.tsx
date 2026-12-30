@@ -11,6 +11,7 @@ import { collaborationSession } from '../workspace/boot';
 import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { KeptTextNotice } from './KeptTextNotice';
+import { LiveNotices } from './LiveNotices';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
 const LOCAL_DIAGRAM = Symbol('local diagram');
@@ -117,5 +118,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return <KeptTextNotice repo={collaborationSession()?.repo} />;
+  return <><KeptTextNotice repo={collaborationSession()?.repo} /><LiveNotices /></>;
 }

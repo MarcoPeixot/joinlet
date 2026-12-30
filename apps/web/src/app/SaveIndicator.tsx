@@ -34,6 +34,13 @@ export function SaveIndicator() {
       </span>
     );
   }
+  if (sync === 'unwritten') {
+    return (
+      <span className="flex items-center gap-1.5 px-1 text-caption text-danger" role="status" aria-live="polite" title={uiText("O servidor tem o texto, mas ainda não conseguiu gravá-lo no arquivo.")}>
+        <span className={`${dot} bg-danger`} />{uiText("Não salvo no arquivo")}
+      </span>
+    );
+  }
   if (sync === 'offline') {
     return (
       <span className="flex items-center gap-1.5 px-1 text-caption text-danger" role="status" aria-live="polite" title={uiText("As mudanças ainda não chegaram ao servidor. Elas ficam guardadas neste navegador e são enviadas quando a conexão voltar.")}>

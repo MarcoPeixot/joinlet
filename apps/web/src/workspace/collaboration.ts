@@ -5,7 +5,7 @@ import * as Y from 'yjs';
 import { COLLAB_ACK, COLLAB_CLOSE_NOT_FOUND, COLLAB_CLOSE_REVOKED, COLLAB_ERROR, COLLAB_GONE, COLLAB_PRESENCE, COLLAB_PROJECTED, COLLAB_SYNC, COLLAB_UPDATE, collaborationPacket, readCollaborativeDiagram, sanitizePresence } from '@strukt/workspace/collaboration';
 import type { PresenceState } from '@strukt/workspace/collaboration';
 import { showToast } from '../ui/uiStore';
-import { ACCESS_ENDED, accessEnded } from './accessEnded';
+import { ACCESS_ENDED, accessEnded, accessStore, checkSession } from './accessEnded';
 import { bumpCollaborationEpoch } from './collaborationView';
 import { nudgeManifestSync } from './manifestSync';
 import type { RemoteSession } from './remote';
@@ -57,6 +57,8 @@ export class CollaborationClient {
   /** Held while this page lives: a copy whose lock is free was left behind. */
   private release: (() => void) | null = null;
   private stored = true;
+  /** True after the host said it could not write the room to its file, until it does. */
+  unwritten = false;
   /** True once this socket's room state arrived and what it lacked was sent; before that the host may not be listening. */
   private synced = false;
   private serverVector: Uint8Array | null = null;
@@ -94,7 +96,7 @@ export class CollaborationClient {
       if (origin === this) return;
       this.unsent = this.unsent ? Y.mergeUpdates([this.unsent, update]) : update;
       this.text = this.content() || this.text;
-      this.stored = writeUnsent(this.unsentKey, this.unsent, this.text);
+      this.stored = writeUnsent(this.unsentKey, this.unsent, this.text, this.session.member);
       if (this.synced && this.socket?.readyState === WebSocket.OPEN) this.send(update);
       // Left out of this connection: a later ACK must not count it as confirmed.
       else this.synced = false;
@@ -109,7 +111,7 @@ export class CollaborationClient {
     // A viewer's updates are never accepted, so there is nothing it could deliver.
     if (this.session.readOnly) return null;
     const taken: { key: string; update: Uint8Array }[] = [];
-    for (const { key, update, text } of readUnsent(this.room)) {
+    for (const { key, update, text } of readUnsent(this.room, this.session.member)) {
       if (key === this.unsentKey) continue;
       try { Y.applyUpdate(this.doc, update, this); } catch { removeUnsent(key); continue; }
       this.text = !this.text || this.text === text ? text : `${this.text}\n\n---\n\n${text}`;
@@ -118,7 +120,7 @@ export class CollaborationClient {
     if (!taken.length) return null;
     const added = Y.mergeUpdates(taken.map((copy) => copy.update));
     this.unsent = this.unsent ? Y.mergeUpdates([this.unsent, added]) : added;
-    if (writeUnsent(this.unsentKey, this.unsent, this.content() || this.text)) for (const { key } of taken) removeUnsent(key);
+    if (writeUnsent(this.unsentKey, this.unsent, this.content() || this.text, this.session.member)) for (const { key } of taken) removeUnsent(key);
     return added;
   }
 
@@ -252,8 +254,25 @@ export class CollaborationClient {
 
   private emit() { publishSync(); for (const listener of this.listeners) listener(); }
 
+  /** "Tentar de novo": drops whatever attempt is under way and opens a new connection now. */
+  retryNow(): void {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.expect(0);
+    if (this.socket) {
+      this.socket.onopen = this.socket.onmessage = this.socket.onerror = this.socket.onclose = null;
+      this.socket.close();
+    }
+    this.attempt = 0;
+    this.openedAt = 0;
+    this.synced = false;
+    this.connect();
+  }
+
   private connect() {
     if (this.stopped) return;
+    const { ended } = accessStore.getState();
+    if (ended) return this.giveUp(ended.message);
     this.status = 'connecting';
     this.emit();
     const url = new URL(`${this.session.apiBase ?? '/api'}/collaboration`, window.location.href);
@@ -271,6 +290,7 @@ export class CollaborationClient {
       this.synced = false;
       this.serverVector = null;
       this.error = null;
+      this.unwritten = false; // the host says so again on join if the file is still behind
       this.expect(JOIN_TIMEOUT_MS);
       socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
       this.sendPresence();
@@ -304,6 +324,7 @@ export class CollaborationClient {
       } else if (packet[0] === COLLAB_ERROR) {
         // A projection failure only shows; a refused update is followed by a 1011 close (see onclose), which rebuilds.
         this.status = 'error';
+        this.unwritten = true;
         this.error = new TextDecoder().decode(data) || uiText("O servidor recusou a alteração.");
       } else if (packet[0] === COLLAB_GONE) {
         // Deleted by someone (or `git rm`): the host no longer writes it; never keep editing or reconnecting.
@@ -317,6 +338,7 @@ export class CollaborationClient {
       } else if (packet[0] === COLLAB_PROJECTED) {
         this.status = 'connected';
         this.error = null;
+        this.unwritten = false;
       }
       this.emit();
     };
@@ -324,6 +346,8 @@ export class CollaborationClient {
       this.synced = false;
       this.expect(0);
       if (this.stopped) return;
+      // 4401, or refused before opening again and again: the session may be over, which no retry fixes.
+      if (event?.code === 4401 || (!this.openedAt && this.attempt > 0)) void checkSession(this.session);
       if (this.openedAt && Date.now() - this.openedAt >= STABLE_MS) this.attempt = 0;
       this.openedAt = 0;
       if (event?.code === 4429) {
@@ -386,14 +410,16 @@ const clients = new Map<string, CollaborationClient>();
 const live = new Set<CollaborationClient>();
 type Exists = (kind: string, slug: string) => boolean;
 /** The open session, to also count what other tabs of this browser left unsent. */
-let watched: { repo: string; exists: Exists } | null = null;
+let watched: { repo: string; member?: string; exists: Exists } | null = null;
 const present = (exists: Exists, item: string) => { const [kind, slug] = item.split(':'); return exists(kind!, slug!); };
 
 function publishSync(): void {
   const dirty = [...live].filter((client) => client.dirty);
   const mine = new Set([...live].map((client) => client.unsentKey));
-  const elsewhere = watched !== null && unsentEntries(watched.repo).some(({ key, item }) => !mine.has(key) && present(watched!.exists, item));
-  const sync = !dirty.length && !elsewhere ? 'saved' : dirty.every((client) => client.status === 'connected') ? 'saving' : 'offline';
+  const elsewhere = watched !== null && unsentEntries(watched.repo, watched.member).some(({ key, item }) => !mine.has(key) && present(watched!.exists, item));
+  const sync = dirty.some((client) => client.status !== 'connected' && !client.unwritten) ? 'offline'
+    : [...live].some((client) => client.unwritten) ? 'unwritten'
+    : dirty.length || elsewhere ? 'saving' : 'saved';
   unsentStore.setState({ sync, volatile: dirty.some((client) => client.volatile) });
 }
 
@@ -407,7 +433,7 @@ async function sweepUnsent(session: RemoteSession, exists: Exists): Promise<void
   // Without Web Locks (plain http on a LAN) every copy is taken over; applying one twice changes nothing.
   const held = new Set((await globalThis.navigator?.locks?.query())?.held?.map((lock) => lock.name));
   if (watched?.repo !== session.repo) return;
-  for (const { key, item } of unsentEntries(session.repo)) {
+  for (const { key, item } of unsentEntries(session.repo, session.member)) {
     if (held.has(key) || !present(exists, item)) continue;
     const client = clients.get(JSON.stringify([session.repo, item]));
     if (!client) collaborationClient(session, item);
@@ -417,7 +443,7 @@ async function sweepUnsent(session: RemoteSession, exists: Exists): Promise<void
 
 export function watchUnsentEdits(session: RemoteSession, exists: Exists): () => void {
   if (session.readOnly) return () => {};
-  watched = { repo: session.repo, exists };
+  watched = { repo: session.repo, member: session.member, exists };
   const sweep = () => void sweepUnsent(session, exists);
   const timer = setInterval(sweep, SWEEP_MS);
   window.addEventListener?.('storage', publishSync);
@@ -429,6 +455,15 @@ export function watchUnsentEdits(session: RemoteSession, exists: Exists): () => 
     publishSync();
   };
 }
+
+// No access any more: every room stops, keeping in this browser what it still had to send.
+accessStore.subscribe(({ ended }) => {
+  if (!ended) return;
+  for (const client of clients.values()) {
+    client.retire();
+    client.giveUp(ended.message);
+  }
+});
 
 export function collaborationClient(session: RemoteSession, item: string): CollaborationClient {
   const key = JSON.stringify([session.repo, item]);

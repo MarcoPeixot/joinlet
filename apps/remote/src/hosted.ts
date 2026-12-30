@@ -35,6 +35,7 @@ export function createHostedBackend(
   };
   let changed: (workspace: string, path: string) => void = () => {};
   let accessChanged: () => void = () => {};
+  let beforeRead: (workspace: string) => Promise<void> = async () => {};
   let nextCleanup = 0;
   const writeRates = new Map<string, { at: number; n: number }>();
   const attempts = new Map<string, { at: number; n: number }>();
@@ -288,6 +289,7 @@ export function createHostedBackend(
             "This session cannot access that workspace.",
           );
         const storage = store.adapter(access.workspace);
+        if (req.method === "GET") await beforeRead(access.workspace);
         if (req.method === "GET" && req.query.all)
           return res.json(await snapshotFiles(storage));
         if (req.method === "GET")
@@ -385,6 +387,8 @@ export function createHostedBackend(
     store,
     context,
     notify(workspace: string, path: string) { changed(workspace, path); },
+    /** Runs before the workspace's files are read: live edits not yet written to them go there first. */
+    onRead(listener: typeof beforeRead) { beforeRead = listener; },
     onChanged(listener: typeof changed) {
       const previous = changed;
       changed = (workspace, path) => { previous(workspace, path); listener(workspace, path); };

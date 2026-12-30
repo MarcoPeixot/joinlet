@@ -1,4 +1,5 @@
 import '../onboarding/journeyMessages';
+import { DRAFT_LOCK } from '../state/locks';
 import {useStore} from 'zustand';
 import { journey } from '../onboarding/journey';
 import { uiText } from '../i18n';
@@ -453,7 +454,7 @@ export function Inspector() {
   // While it animates out (selection cleared, element deleted) it keeps showing what it last showed.
   const present = useIsPresent();
   const last = useRef<ReactNode>(null);
-  const content = readOnly ? (
+  const content = readOnly === DRAFT_LOCK ? (
     <LockedPanel reason={readOnly} />
   ) : element ? (
     <ElementPanel key={element.id} el={element} />

@@ -167,6 +167,8 @@ export function guestWriteRule(path: string): Rule | null {
 }
 
 export interface CollaborationHandlerOptions {
+  /** Writes the live edits still waiting to be projected, before the files are read. */
+  flush?(): Promise<void>;
   accessPlan?: AccessPlan;
   root: string;
   archDir: string;
@@ -423,6 +425,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     if (url.pathname === '/api/remote/workspace' && request.method === 'GET') {
       if (url.searchParams.get('repo') !== name) return response({ error: 'Sessão inválida.' }, 401);
       const path = url.searchParams.get('path');
+      await options.flush?.();
       try { return path ? response({ text: await options.adapter().read(path) }) : response({ files: await options.adapter().list() }); }
       catch { return response({ error: 'Caminho inválido.' }, 400); }
     }

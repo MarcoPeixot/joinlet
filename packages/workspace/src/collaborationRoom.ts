@@ -56,6 +56,7 @@ export interface CollaborationRoomStore {
   /** Schedules the room's projection; a room that is not open is left alone. */
   project(room: string, doc?: Y.Doc): void;
   release?(room: string): Promise<void>;
+  flush?(scope: string): Promise<void>;
   validate?(room: string, doc: Y.Doc): void;
   /** Writes the repairs the room's content needs into `doc` (one transaction, origin `COLLAB_REPAIR`) and returns
    * that update, or null when there is nothing to repair (no transaction at all). */
@@ -69,6 +70,8 @@ interface Room {
   peers: Map<CollaborationPeer, PresenceInfo & { at?: number }>;
   queue: Promise<void>;
   eviction?: ReturnType<typeof setTimeout>;
+  /** The projection failure peers were told about: whoever joins before it is solved is told too. */
+  failure?: Uint8Array;
   /** A copy of `doc` where each update is tried first; kept in step with `doc`, rebuilt after a refused update. */
   candidate?: Y.Doc;
 }
@@ -114,6 +117,11 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
   };
 
   return {
+    /** Before a workspace is read: applies the updates in flight, then writes what is still waiting to be projected. */
+    async flush(scope: string): Promise<void> {
+      await Promise.all([...rooms.values()].map(async (pending) => (await pending.catch(() => null))?.queue.catch(() => {})));
+      await store.flush?.(scope);
+    },
     /** Everyone connected to any room, once each (by client id; a guest without one counts once per connection). */
     async people(): Promise<{ name: string; color: string }[]> {
       const opened = await Promise.all([...rooms.values()].map((pending) => pending.catch(() => null)));
@@ -126,6 +134,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
     async projected(name: string): Promise<void> {
       const room = await rooms.get(name)?.catch(() => null);
       if (!room) return;
+      room.failure = undefined;
       for (const peer of room.peers.keys()) peer.send(collaborationPacket(COLLAB_PROJECTED));
     },
     async gone(name: string): Promise<void> {
@@ -137,6 +146,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       const room = await rooms.get(name)?.catch(() => null);
       if (!room) return;
       const packet = collaborationPacket(COLLAB_ERROR, encoder.encode(guestMessage(error, 'Falha ao gravar as mudanças no host.', report)));
+      room.failure = packet;
       for (const peer of room.peers.keys()) peer.send(packet);
     },
     /** Rejects when the room cannot open; a `CollaborationRefusal` is told to the peer first (the host then closes it). */
@@ -153,6 +163,7 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
       peer.send(collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(room.doc)));
       announce(room);
       if (store.gone?.(name)) peer.send(collaborationPacket(COLLAB_GONE));
+      if (room.failure) peer.send(room.failure);
     },
     /** Only a peer that joined may send: never opens a room (one that failed to open is not retried) and never rejects
      * for a room that did not open, whatever a guest sends before or after its join fails. */
