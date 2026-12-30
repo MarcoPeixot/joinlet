@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
 import { mergeTexts, textSplices } from './collaborationMerge';
+import type { MergeCase } from './collaborationMerge';
 import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
@@ -85,26 +86,28 @@ export function projectedCollaborationFiles(
 export function writtenByRoom(updates: Uint8Array[], baseline: string, disk: string): boolean {
   const replay = new Y.Doc();
   try {
+    const text = replay.getText('content');
+    // The text is only built when its length fits: building a large one after every update takes too long.
+    const is = (value: string) => text.length === value.length && text.toString() === value;
     let passed = false;
     for (const update of updates) {
       Y.applyUpdate(replay, update);
-      const text = replay.getText('content').toString();
-      if (text === baseline) passed = true;
-      else if (passed && text === disk) return true;
+      if (is(baseline)) passed = true;
+      else if (passed && is(disk)) return true;
     }
     return false;
   } finally { replay.destroy(); }
 }
 
 /** Import a file edit made by CLI/MCP; a text the doc also moved on from is merged with it (see `mergeTexts`). */
-export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>): void {
+export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>, how: MergeCase = 'live'): void {
   if (item.kind === 'doc') {
     const old = before[docPath(item.slug)] ?? '';
     const file = after[docPath(item.slug)] ?? '';
     if (old === file) return;
     const text = doc.getText('content');
     const current = text.toString();
-    const next = current === old ? file : mergeTexts(old, current, file);
+    const next = current === old ? file : mergeTexts(old, current, file, how);
     // Only what differs is touched, so a peer's concurrent typing stays where it was. Insert before deleting: the new
     // text keeps the removed text as its right neighbour, so an insert after that text stays after it.
     doc.transact(() => {

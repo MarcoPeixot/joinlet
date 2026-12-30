@@ -10,9 +10,19 @@ describe('mergeTexts', () => {
     expect(mergeTexts('inicio\n', 'inicio\nAAA BBB ', 'inicio\nAAA ')).toBe('inicio\nAAA BBB ');
     expect(mergeTexts('inicio\n', 'inicio\nEXT;BBB;', 'inicio\nEXT;')).toBe('inicio\nEXT;BBB;');
   });
-  it('keeps both sides of the same place, what they share once', () => {
-    const merged = mergeTexts('', 't1;t2;', 't1;x3;');
-    for (const piece of ['t1;', 't2;', 'x3;', 'Aviso do Joinlet']) expect(merged.split(piece)).toHaveLength(2);
+  const warned = (text: string) => text.includes('Aviso do Joinlet');
+  it('keeps both of what was added at the same point, whole and without a warning', () => {
+    for (const how of ['live', 'reopened'] as const) {
+      expect(mergeTexts('# Lista\n', '# Lista\n- item da ana\n', '# Lista\n- item do agente\n', how)).toBe('# Lista\n- item da ana\n- item do agente\n');
+    }
+    expect(mergeTexts('', 't1;t2;', 't1;x3;', 'behind')).toBe('t1;t2;x3;');
+  });
+  it('adds nothing to the text of a live room, even where both rewrote', () => {
+    expect(mergeTexts('um dois tres', 'um aqui tres', 'um fora tres')).toBe('um aquifora tres');
+  });
+  it('warns a reopened room only where both rewrote the same stretch', () => {
+    expect(warned(mergeTexts('um dois tres', 'um aqui tres', 'um fora tres', 'reopened'))).toBe(true);
+    expect(warned(mergeTexts('um dois tres', 'um aqui tres', 'um dois tres fim', 'reopened'))).toBe(false);
   });
   it('handles a large text with small changes', () => {
     const base = 'linha de texto\n'.repeat(20_000);

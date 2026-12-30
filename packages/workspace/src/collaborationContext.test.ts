@@ -51,7 +51,13 @@ async function host(wrap: (disk: StorageAdapter) => StorageAdapter & { flush?: (
       await rooms.receive(ROOM, peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc, vector)));
       await vi.advanceTimersByTimeAsync(wait);
     };
-    return { rooms, type, screen, got, errors };
+    /** Rewrites `word`; the server stops before writing it anywhere but the database. */
+    const rewrite = async (word: string, by: string) => {
+      const vector = Y.encodeStateVector(doc), at = screen().indexOf(word);
+      doc.transact(() => { doc.getText('content').delete(at, word.length); doc.getText('content').insert(at, by); });
+      await rooms.receive(ROOM, peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc, vector)));
+    };
+    return { rooms, type, rewrite, screen, got, errors };
   };
   return { disk, database, start, file: () => disk.read(FILE) };
 }
@@ -132,9 +138,17 @@ describe('a room whose host stopped with the file and the database apart', () =>
     expect(await killed({ after: 'agente\ninicio\nAAA ' })).toBe('agente\ninicio\nAAA BBB ');
   });
 
-  it('keeps both texts of one place changed on both sides, with a warning', async () => {
-    const text = await killed({ after: 'inicio\nAAA ZZZ ' });
-    for (const piece of ['inicio', 'AAA', 'BBB', 'ZZZ', 'Aviso do Joinlet']) expect(text.split(piece)).toHaveLength(2);
+  it('keeps both of what was added at the same point, without a warning', async () => {
+    expect(await killed({ after: 'inicio\nAAA ZZZ ' })).toBe('inicio\nAAA BBB ZZZ ');
+  });
+
+  it('keeps both texts of a stretch both sides rewrote, with a warning', async () => {
+    const { disk, start } = await host((files) => files);
+    const first = await start();
+    await first.rewrite('inicio', 'da sala');
+    vi.clearAllTimers();
+    await disk.write(FILE, 'de fora\n');
+    const text = (await start(disk)).screen();
+    for (const piece of ['da sala', 'de fora', 'Aviso do Joinlet']) expect(text.split(piece)).toHaveLength(2);
   });
 });
-

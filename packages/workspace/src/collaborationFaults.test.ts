@@ -135,6 +135,18 @@ describe('an outside write when the save that follows it fails', () => {
   });
 });
 
+describe('an agent appending while the person types at the end', () => {
+  it('keeps both, with nothing else in the document', async () => {
+    const room = await world(false);
+    await room.connect();
+    await room.type('minha nota\n');
+    await room.outside('- item do agente\n');
+    await room.wait(35_000);
+    expect(room.screen()).toBe('inicio\nminha nota\n- item do agente\n');
+    expect(await room.file()).toBe(room.screen());
+  });
+});
+
 describe('writes, failures and restarts in any order', () => {
   it('always opens, with each piece once', async () => {
     const failures: string[] = [];
