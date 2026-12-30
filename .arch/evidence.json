@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 704,
+        "line": 708,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 35,
+        "line": 36,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -655,7 +655,7 @@
     "edge:repo_86104d06094ed0→repo_4c5a34d0f0b789": [
       {
         "contains": "'@strukt/mcp'",
-        "line": 13,
+        "line": 14,
         "path": "apps/remote/src/app.ts",
         "snippet": "337f97b8"
       }
@@ -671,7 +671,7 @@
     "edge:repo_86104d06094ed0→repo_d4ff4b28356bed": [
       {
         "contains": "'@strukt/workspace'",
-        "line": 15,
+        "line": 16,
         "path": "apps/remote/src/app.ts",
         "snippet": "695de5dd"
       }
@@ -2281,9 +2281,9 @@
     "Editor": [
       {
         "contains": "export function RepositoryConnection",
-        "line": 27,
+        "line": 34,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
-        "snippet": "6171a99d"
+        "snippet": "a8628d8c"
       },
       {
         "contains": "export function matchesRemoteSource",
@@ -2371,13 +2371,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 41,
+        "line": 48,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 50,
+        "line": 57,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2693,7 +2693,7 @@
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 100,
+        "line": 107,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "057c4717"
       }
@@ -2701,7 +2701,7 @@
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 39,
+        "line": 46,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }

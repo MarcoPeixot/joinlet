@@ -214,9 +214,17 @@ test('the panel\'s button confirms what was created and offers the agent step, e
   await pickerReturns(page, PROJECT);
   await openNewWorkspace(page);
   await openConnectPanel(page);
+  // Progress lasts a moment on this machine: record every status that shows up.
+  await page.evaluate(() => {
+    const seen = ((window as { seen?: string[] }).seen = [] as string[]);
+    new MutationObserver(() => { for (const status of document.querySelectorAll('[role=status]')) seen.push(status.textContent ?? ''); }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await page.getByRole('button', { name: 'Choose project folder', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: /Architecture created from \d+ files\. To update it/ })).toBeVisible({ timeout: 60000 });
   await expect(page.getByLabel('Next step')).toBeVisible();
+  const seen = (await page.evaluate(() => (window as { seen?: string[] }).seen!)).join('\n');
+  expect(seen).toContain('Preparing the analyzer…');
+  expect(seen).toMatch(/Reading files: \d+ of \d+/);
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.getByText(/Architecture created from \d+ files\. To update it/)).toHaveCount(0);

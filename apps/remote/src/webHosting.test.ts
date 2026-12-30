@@ -3,6 +3,11 @@ import { once } from 'node:events';
 import express from 'express';
 import { expect, it } from 'vitest';
 import { webHosting } from './webHosting';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
+import { compressedAssets, IMMUTABLE } from './webHosting';
 
 it('routes the public site and app with fixed origins, preserving legacy queries', async () => {
   const hosting = webHosting('https://app.joinlet.co', 'https://joinlet.co');
@@ -60,3 +65,39 @@ it('adds hosted analytics only when explicitly configured and identifies the app
 });
 
 it("marks optional editor entry without changing site pages or default hosting",async()=>{const root=new URL("../../web/",import.meta.url).pathname;const optional=webHosting("http://localhost:8788",undefined,undefined,true);expect(await optional.page(root,"app/index.html")).toContain('name="joinlet-optional-login" content="true"');expect(await optional.page(root,"index.html")).not.toContain("joinlet-optional-login");expect(await webHosting("http://localhost:8788").page(root,"app/index.html")).not.toContain("joinlet-optional-login");});
+
+it('sends build files brotli-compressed and cacheable forever, and leaves the rest to the next handler', async () => {
+  const dist = await mkdtemp(join(tmpdir(), 'joinlet-assets-')), code = 'export const value = 1;\n'.repeat(200);
+  await mkdir(join(dist, 'assets'));
+  await writeFile(join(dist, 'assets/app-abc.js'), code);
+  await writeFile(join(dist, 'secret.js'), 'outside');
+  const app = express();
+  app.use(compressedAssets(dist));
+  app.use((_req, res) => res.status(418).end());
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as { port: number };
+  const get = (path: string, encoding = 'br') => new Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+    const call = request({ hostname: '127.0.0.1', port, path, headers: { 'accept-encoding': encoding } }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, body: Buffer.concat(chunks) }));
+    });
+    call.on('error', reject); call.end();
+  });
+  try {
+    const sent = await get('/assets/app-abc.js');
+    expect(sent.headers).toMatchObject({ 'content-encoding': 'br', 'cache-control': IMMUTABLE, vary: 'Accept-Encoding' });
+    expect(sent.headers['content-type']).toContain('javascript');
+    expect(sent.body.length).toBeLessThan(code.length / 4);
+    expect(brotliDecompressSync(sent.body).toString()).toBe(code);
+    expect((await get('/assets/app-abc.js', 'gzip')).status).toBe(418);
+    for (const path of ['/assets/missing.js', '/secret.js', '/assets/../secret.js', '/assets/%2e%2e/secret.js']) {
+      const other = await get(path);
+      expect(other.status, path).toBe(418);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(dist, { recursive: true, force: true });
+  }
+});

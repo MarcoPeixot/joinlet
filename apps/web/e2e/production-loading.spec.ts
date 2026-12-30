@@ -1,4 +1,4 @@
-import {INITIAL_JS_BYTES,INITIAL_JS_REQUESTS} from '../build/loadingBudget';
+import {EDITOR_JS_BYTES,INITIAL_JS_REQUESTS} from '../build/loadingBudget';
 import {writeFile} from 'node:fs/promises';
 import {expect,test} from '@playwright/test';
 
@@ -14,7 +14,7 @@ test('cold production editor stays within the complete JavaScript loading budget
  const report={ready,bytes,requests:requests.length,resources:requests.sort((a,b)=>b.bytes-a.bytes),timings:await page.evaluate(()=>({ready:performance.now(),navigation:performance.getEntriesByType('navigation').map(entry=>entry.toJSON())}))};
  await writeFile(testInfo.outputPath('javascript-budget.json'),JSON.stringify(report,null,2));
  await testInfo.attach('javascript-budget.json',{body:JSON.stringify(report,null,2),contentType:'application/json'});
- expect(errors).toEqual([]);expect(bytes).toBeLessThanOrEqual(INITIAL_JS_BYTES);expect(requests.length).toBeLessThanOrEqual(INITIAL_JS_REQUESTS);
+ expect(errors).toEqual([]);expect(bytes).toBeLessThanOrEqual(EDITOR_JS_BYTES);expect(requests.length).toBeLessThanOrEqual(INITIAL_JS_REQUESTS);
  expect(requests.some(r=>/tree-sitter|\.wasm|codemirror|simple-icons-/.test(r.url))).toBe(false);
  await page.getByRole('button',{name:'Mostrar/ocultar código'}).click();await expect(page.locator('.cm-editor').first()).toBeVisible();expect(await page.locator('.react-flow__node').count()).toBeGreaterThan(0);
  // Opening the panel persists workspace UI state; reload after that write is durable.
