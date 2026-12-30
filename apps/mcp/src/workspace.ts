@@ -23,6 +23,8 @@ export interface McpWorkspace {
   repositoryAnalyzer?: RepositoryAnalyzer;
   requestRepositorySync?: () => Promise<unknown>;
   onSaved?: (paths: string[]) => Promise<void>;
+  /** What to tell the agent when there is no workspace to reload, instead of the default. */
+  missing?: string;
 }
 
 export type McpEvent =
@@ -42,7 +44,7 @@ export async function openMcpWorkspace(start: string): Promise<McpWorkspace | { 
 /** Stdio clients stay alive across editor writes; reload before each operation. */
 export async function refresh(ws: McpWorkspace): Promise<void> {
   const loaded = await loadWorkspace(ws.adapter);
-  if (!loaded) throw new Error('O workspace não existe mais no disco.');
+  if (!loaded) throw new Error(ws.missing ?? 'O workspace não existe mais no disco.');
   ws.data = loaded.data;
   ws.warnings = loaded.warnings;
   ws.disk = await diskFiles(ws.adapter, loaded.data);

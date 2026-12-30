@@ -6,6 +6,7 @@ const english: Readonly<Record<string, string>> = {
   'Depois de entrar, você volta para a autorização do agente.': 'After signing in, you go back to the agent authorization.',
   'Agentes conectados': 'Connected agents',
   'Nenhum agente tem acesso à sua conta.': 'No agent has access to your account.',
+  'Token MCP (avançado)': 'MCP token (advanced)',
   'Somente leitura': 'Read only',
   'Ler e escrever': 'Read and write',
   'Autorizado em {0}': 'Authorized on {0}',
