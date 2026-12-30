@@ -1,4 +1,4 @@
-import { MANIFEST_PATH, parseManifest, printManifest, StorageConflict, type StorageAdapter } from '@strukt/workspace';
+import { ITEM_LIST, listTrash, MANIFEST_PATH, parseManifest, printManifest, StorageConflict, type StorageAdapter } from '@strukt/workspace';
 import { coordinateWrite, writeBatch } from '@strukt/workspace/repository-transaction';
 
 type Changes = Parameters<typeof writeBatch>[1];
@@ -14,6 +14,9 @@ export function createItem(storage: StorageAdapter, changes: Changes, path: stri
   const key = JSON.stringify([storage.label, id]);
   return coordinateWrite(`create:${storage.label}`, async () => {
     if (applied.has(key)) return;
+    // A name in the trash is taken too: the old item's versions and comments stay under it until it is restored.
+    const [, list, slug] = /^(docs|diagrams|sketches)\/([^/.]+)\./.exec(path) ?? [];
+    if ((await listTrash(storage)).some((entry) => ITEM_LIST[entry.kind] === list && entry.slug === slug)) throw new StorageConflict(`${path} is taken.`);
     await writeBatch(storage, await onCurrentList(storage, changes, path));
     applied.add(key);
     if (applied.size > 2000) applied.delete(applied.values().next().value!);
