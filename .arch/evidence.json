@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 704,
+        "line": 705,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 35,
+        "line": 38,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 245,
+        "line": 246,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 255,
+        "line": 256,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -1540,10 +1540,16 @@
         "snippet": "55b590d7"
       },
       {
-        "contains": "import { anyChange, diffRefs, diffWorktree, renderDiffMarkdown } from './diff';",
+        "contains": "import { access, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';",
         "line": 1,
         "path": "packages/git/src/publish.ts",
-        "snippet": "1b818389"
+        "snippet": "a9fb6f00"
+      },
+      {
+        "contains": "'node:path'",
+        "line": 2,
+        "path": "packages/git/src/publish.ts",
+        "snippet": "abb64694"
       },
       {
         "contains": "import { execFile } from 'node:child_process';",
@@ -1552,10 +1558,16 @@
         "snippet": "21428736"
       },
       {
-        "contains": "import type { CommandResult, CommandRunner } from './run';",
+        "contains": "import { execFileSync } from 'node:child_process';",
         "line": 1,
         "path": "packages/git/src/testing.ts",
-        "snippet": "8dfcb120"
+        "snippet": "ff18bd9f"
+      },
+      {
+        "contains": "'node:fs'",
+        "line": 2,
+        "path": "packages/git/src/testing.ts",
+        "snippet": "41ec76bf"
       }
     ],
     "repo_86104d06094ed0": [
@@ -2287,19 +2299,19 @@
       },
       {
         "contains": "export function matchesRemoteSource",
-        "line": 24,
+        "line": 25,
         "path": "apps/web/src/workspace/remote.ts",
         "snippet": "e741e1e6"
       },
       {
         "contains": "!matchesCollaborationSession(source?.label, session)",
-        "line": 27,
+        "line": 37,
         "path": "apps/web/src/app/CollaborationBridge.tsx",
         "snippet": "2c738011"
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 177,
+        "line": 178,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
@@ -2641,7 +2653,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 277,
+        "line": 279,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2649,7 +2661,7 @@
     "edge:CLI→Architecture": [
       {
         "contains": "await writeBatch(ws.adapter",
-        "line": 71,
+        "line": 73,
         "path": "apps/mcp/src/workspace.ts",
         "snippet": "1445915e"
       }
@@ -2753,9 +2765,9 @@
     "edge:Hub→Runtime": [
       {
         "contains": "queue.command(c.id,{type:'apply'",
-        "line": 317,
+        "line": 326,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "04b8c5ef"
+        "snippet": "73e4fce8"
       }
     ],
     "edge:Knowledge→Architecture": [
@@ -2777,13 +2789,13 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 296,
+        "line": 298,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "a34f0271"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 297,
+        "line": 299,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "e5714f98"
       }
@@ -2791,7 +2803,7 @@
     "edge:Worker→GitHub": [
       {
         "contains": "const pullRequest=await target.flush()",
-        "line": 303,
+        "line": 305,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "39d40dc0"
       }
@@ -2799,7 +2811,7 @@
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 279,
+        "line": 281,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }
