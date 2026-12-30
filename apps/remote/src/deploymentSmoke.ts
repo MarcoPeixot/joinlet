@@ -65,7 +65,10 @@ try {
   assert.equal(tools.status, 200);
   assert.doesNotMatch(await tools.text(), /"name":"(write_doc|apply_ops|create_diagram|request_repository_sync)"/);
   assert.match(await (await rpc('tools/call', { name: 'write_doc', arguments: { title: 'x', markdown: 'x' } })).text(), /not found/);
-  assert.match(await (await rpc('tools/call', { name: 'list_diagrams', arguments: {} })).text(), /"text"/);
+  for (const name of ['list_diagrams', 'get_architecture', 'get_overview']) {
+    const answer = await (await rpc('tools/call', { name, arguments: {} })).text();
+    assert.match(answer, /ainda não tem arquitetura.*has no architecture in Joinlet yet/, name);
+  }
   assert.equal(branchCreated || pullCreated, false);
 
   const authorize = await request(`/authorize?${query}`);
