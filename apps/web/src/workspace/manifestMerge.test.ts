@@ -1,7 +1,7 @@
 import { printManifest } from '@strukt/workspace';
 import type { Manifest } from '@strukt/workspace';
 import { describe, expect, it } from 'vitest';
-import { mergeManifests, mergeManifestTexts, mergeJsonTexts } from './manifestMerge';
+import { mergeBoardTexts, mergeManifests, mergeManifestTexts, mergeJsonTexts } from './manifestMerge';
 
 const manifest = (diagrams: Manifest['diagrams'], extra: Partial<Manifest> = {}): Manifest =>
   ({ version: 1, name: 'Loja', diagrams, docs: [], sketches: [], ...extra });
@@ -94,5 +94,19 @@ describe('mergeJsonTexts', () => {
   it('refuses to guess between two texts that are not JSON', () => {
     expect(mergeJsonTexts('a', 'b', 'c')).toBeNull();
     expect(mergeJsonTexts('a', 'a', 'c')).toBe('c');
+  });
+});
+
+describe('mergeBoardTexts', () => {
+  const merged = (base: object, mine: object, theirs: object) => JSON.parse(mergeBoardTexts(JSON.stringify(base), JSON.stringify(mine), JSON.stringify(theirs))!.text);
+  const at = (x: number, extra: object = {}) => ({ cards: [{ id: 'a', x, ...extra }] });
+  const none = { cards: [] };
+  it('lets a removal win over a move, from either side', () => {
+    expect(merged(at(1), none, at(2))).toEqual(none);
+    expect(merged(at(1), at(2), none)).toEqual(none);
+  });
+  it('keeps what was rewritten over a removal, and takes mine when both changed one value', () => {
+    expect(merged(at(1, { text: 't' }), none, at(1, { text: 'new' }))).toEqual(at(1, { text: 'new' }));
+    expect(merged(at(1, { color: 'a' }), at(2, { color: 'b' }), at(3, { color: 'c' }))).toEqual(at(2, { color: 'b' }));
   });
 });
