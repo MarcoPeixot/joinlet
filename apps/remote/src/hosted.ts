@@ -1,7 +1,7 @@
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { createItem } from './creation';
 import type { Request, Response, NextFunction } from "express";
-import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles } from "@strukt/workspace";
+import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles, trashedName } from "@strukt/workspace";
 import type { SealedRoom } from "@strukt/workspace/collaboration";
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
@@ -299,10 +299,15 @@ export function createHostedBackend(
           read: async (path: string) => isTrashPath(path) ? null : stored.read(path),
           trashFiles: async () => [],
         };
+        // Comments and versions stay behind a deleted item: a guest is refused its name, without seeing the trash.
+        const reserved = async (path: string) => {
+          if (!access.owner && await trashedName(stored, path)) throw new StorageConflict(`${path} is taken.`);
+        };
         if (req.method === "GET" && req.query.trash)
           return res.json({ files: await storage.trashFiles!() });
         if (req.method === "GET" && req.query.all)
           return res.json(await snapshotFiles(storage));
+        if (req.method === "GET" && typeof req.query.path === "string") await reserved(req.query.path);
         if (req.method === "GET")
           return res.json(
             typeof req.query.path === "string"
@@ -323,7 +328,8 @@ export function createHostedBackend(
           // Tabs loaded before this send no `create` and keep the whole-batch rule.
           const create=req.body.create as {path?:unknown;id?:unknown}|undefined;
           const creating=typeof create?.path==='string'&&typeof create.id==='string';
-          if(creating) await createItem(storage,changes,create.path as string,create.id as string);
+          for (const change of changes) if (change.text !== null) await reserved(change.path);
+          if(creating) await createItem(storage,changes,create.path as string,create.id as string,stored);
           else await writeBatch(storage,changes);
           await refreshGeneratedContext(storage);
           for(const change of changes) changed(access.workspace,change.path);
@@ -334,6 +340,7 @@ export function createHostedBackend(
           (req.body.remove !== true && typeof req.body.text !== "string")
         )
           throw new HostedError(400, "Invalid file request.");
+        if (req.body.remove !== true) await reserved(req.body.path);
         await serializeWorkspaceWrite(storage.label, async () => {
           await store.write(
             access,

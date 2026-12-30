@@ -33,6 +33,8 @@ for (const sharing of [false, true]) {
     await put('comments/doc-notas.json', comment('sobre o texto'));
     await put('comments/diagram-mapa.json', comment('sobre o mapa'));
     await put('evidence.json', { version: 1, diagrams: { mapa: { API: [{ path: 'README.md' }] } } });
+    // As the app writes it: while sharing, the host rewrites the open diagram's files that way at any moment.
+    await put('diagrams/mapa.layout.json', { version: 1, ...await json('diagrams/mapa.layout.json') });
     const context = await portugueseContext(browser);
     await context.addInitScript((root) => localStorage.setItem('strukt:repo', root), await realpath(stack.root));
     const page = await context.newPage();
@@ -80,3 +82,74 @@ for (const sharing of [false, true]) {
     await context.close();
   });
 }
+
+test('a guest on the local network who creates an item under a deleted name leaves its comments alone', async ({ browser }) => {
+  test.setTimeout(90_000);
+  execFileSync('git', ['init', '--quiet'], { cwd: stack.root });
+  await put('comments/doc-notas.json', comment('sobre o texto'));
+  await put('comments/diagram-mapa.json', comment('sobre o mapa'));
+  const before = { doc: await json('comments/doc-notas.json'), diagram: await json('comments/diagram-mapa.json') };
+  // The person has the repository open: sharing is of the connected one.
+  const own = await portugueseContext(browser);
+  await own.addInitScript((root) => localStorage.setItem('strukt:repo', root), await realpath(stack.root));
+  const app = await own.newPage();
+  await app.goto(`${stack.owner}/app/`);
+  await expect(app.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notas', exact: true })).toBeVisible();
+  const started = await stack.api<{ invites: { role: string; url: string }[] }>('/api/share/start', { dir: await realpath(stack.root) });
+  expect(started.status).toBe(200);
+  const client = new Client({ name: 'e2e', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${stack.owner}/mcp`)));
+  for (const item of [{ kind: 'doc', slug: 'notas' }, { kind: 'diagram', slug: 'mapa' }]) {
+    const result = await client.callTool({ name: 'delete_item', arguments: item }) as { isError?: boolean };
+    expect(result.isError).toBeFalsy();
+  }
+  await client.close();
+  const context = await portugueseContext(browser);
+  const guest = await context.newPage();
+  const invite = new URL(started.body.invites.find((each) => each.role === 'edit')!.url);
+  await guest.goto(`${stack.collab}${invite.pathname}${invite.search}`);
+  const nav = guest.getByRole('navigation', { name: 'Workspace' });
+  for (const [button, field, title] of [['Novo documento', 'Nome do documento', 'Notas'], ['Novo diagrama', 'Nome do diagrama', 'Mapa']] as const) {
+    await nav.getByRole('button', { name: button, exact: true }).click();
+    await guest.getByRole('textbox', { name: field }).fill(title);
+    await guest.keyboard.press('Enter');
+    await expect(nav.getByRole('button', { name: title, exact: true })).toBeVisible();
+  }
+  await expect.poll(async () => (await json('strukt.json')).docs.map((each: { slug: string }) => each.slug)).toEqual(['notas-2']);
+  await expect.poll(async () => (await json('strukt.json')).diagrams.map((each: { slug: string }) => each.slug)).toEqual(['mapa-2']);
+  expect(await json('comments/doc-notas.json')).toEqual(before.doc);
+  expect(await json('comments/diagram-mapa.json')).toEqual(before.diagram);
+  await context.close();
+  await own.close();
+});
+
+test('two tabs of the local app restoring the same item bring it back once', async ({ browser }) => {
+  execFileSync('git', ['init', '--quiet'], { cwd: stack.root });
+  const client = new Client({ name: 'e2e', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${stack.owner}/mcp`)));
+  expect((await client.callTool({ name: 'delete_item', arguments: { kind: 'doc', slug: 'notas' } }) as { isError?: boolean }).isError).toBeFalsy();
+  await client.close();
+  const context = await portugueseContext(browser);
+  await context.addInitScript((root) => localStorage.setItem('strukt:repo', root), await realpath(stack.root));
+  const tabs = [await context.newPage(), await context.newPage()];
+  const restore = tabs.map((tab) => tab.getByRole('button', { name: 'Restaurar Notas', exact: true }));
+  for (const [index, tab] of tabs.entries()) {
+    await tab.goto(`${stack.owner}/app/`);
+    await expect(restore[index]!).toBeVisible();
+  }
+  // The second tab's write is held until the first is done: both decided on the same trash.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let waiting = () => {};
+  const asked = new Promise<void>((resolve) => { waiting = resolve; });
+  await tabs[1]!.route('**/api/workspace/batch', async (route) => { waiting(); await held; await route.continue(); });
+  await restore[1]!.click();
+  await asked;
+  await restore[0]!.click();
+  await expect.poll(async () => (await json('strukt.json')).docs.length).toBe(1);
+  await expect(restore[0]!).toHaveCount(0);
+  release();
+  await expect(tabs[1]!.getByText('Este item já voltou.')).toBeVisible();
+  for (const tab of tabs) await expect(tab.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notas', exact: true })).toBeVisible();
+  expect((await json('strukt.json')).docs.map((each: { slug: string }) => each.slug)).toEqual(['notas']);
+});

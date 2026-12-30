@@ -320,3 +320,90 @@ test('a new item does not take the name of one in the trash', async ({ page }) =
   await nav(page).getByRole('button', { name: 'Restaurar Ata', exact: true }).click();
   await expect.poll(() => cloud.read('docs/ata.md')).toContain('antiga');
 });
+
+const thread = (text: string, anchor: Record<string, unknown>) => `${JSON.stringify({ version: 1, threads: [{ id: 't1', anchor, by: 'u:ana', created: 1, messages: [{ id: 'c1', owner: 'u:ana', author: { name: 'Ana', color: '#336699' }, at: 1, text }] }] })}\n`;
+const create = async (page: Page, button: string, field: string, title: string) => {
+  await nav(page).getByRole('button', { name: button, exact: true }).click();
+  await page.getByRole('textbox', { name: field }).fill(title);
+  await page.keyboard.press('Enter');
+};
+
+test('a guest who creates an item under a deleted name leaves its comments alone', async ({ page, browser }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await call('write_doc', { title: 'Ata', markdown: '# Ata\n\nantiga\n' });
+  await call('create_diagram', { title: 'Rede', ops: [{ op: 'add_node', id: 'Sensor' }] });
+  const owner = await files(page);
+  const headers = { 'x-strukt-csrf': owner.csrf, origin };
+  for (const [path, anchor] of [['comments/doc-ata.json', { type: 'text', quote: 'antiga', prefix: '', suffix: '', from: 7 }], ['comments/diagram-rede.json', { type: 'point', x: 10, y: 10 }]] as const) {
+    const written = await page.request.post(`${origin}/api/remote/workspace`, { headers, data: { repo: owner.repo, path, text: thread(path, anchor), expected: null } });
+    expect(written.status(), await written.text()).toBe(200);
+  }
+  const doc = await owner.read('comments/doc-ata.json'), diagram = await owner.read('comments/diagram-rede.json');
+  expect((await call('delete_item', { kind: 'doc', slug: 'ata' })).error).toBe(false);
+  expect((await call('delete_item', { kind: 'diagram', slug: 'rede' })).error).toBe(false);
+  const made = await page.request.post(`${origin}/api/share/invites`, { headers, data: { repo: owner.repo, name: 'edit', role: 'edit', ttl: '1h' } });
+  const { invites } = await made.json() as { invites: { role: string; url: string }[] };
+  const context = await browser.newContext(), guest = await context.newPage();
+  await guest.goto(invites.find((invite) => invite.role === 'edit')!.url);
+  await expect(nav(guest)).toBeVisible();
+  await guest.goto(`${origin}/app/?lang=pt-BR`);
+  await create(guest, 'Novo documento', 'Nome do documento', 'Ata');
+  await expect(row(guest, 'Ata')).toBeVisible();
+  await create(guest, 'Novo diagrama', 'Nome do diagrama', 'Rede');
+  await expect(row(guest, 'Rede')).toBeVisible();
+  await expect.poll(owner.list).toEqual(expect.arrayContaining(['docs/ata-2.md', 'diagrams/rede-2.strukt.json']));
+  expect(await owner.read('comments/doc-ata.json')).toBe(doc);
+  expect(await owner.read('comments/diagram-rede.json')).toBe(diagram);
+  await context.close();
+});
+
+test('an agent can delete a sketch', async ({ page }) => {
+  await signUp(page);
+  const call = await agent(page);
+  await create(page, 'Novo sketch', 'Nome do sketch', 'Rascunho');
+  const cloud = await files(page);
+  await expect.poll(cloud.list).toContain('sketches/rascunho.excalidraw');
+  const result = await call('delete_item', { kind: 'sketch', slug: 'rascunho' });
+  expect(result.error, result.text).toBe(false);
+  expect(await cloud.list()).not.toContain('sketches/rascunho.excalidraw');
+});
+
+test('two tabs restoring the same item bring it back once', async ({ page, context }) => {
+  await signUp(page);
+  const call = await agent(page);
+  for (const title of ['Ata', 'Plano']) {
+    await call('write_doc', { title, markdown: `# ${title}\n` });
+    expect((await call('delete_item', { kind: 'doc', slug: title.toLowerCase() })).error).toBe(false);
+  }
+  await page.reload();
+  const other = await context.newPage();
+  await other.goto(`${origin}/app/?lang=pt-BR`);
+  // The second tab does not hear of the first one's restore: its button stays.
+  await other.route('**/api/remote/revision*', () => {});
+  const cloud = await files(page);
+  const restore = (tab: Page, title: string) => nav(tab).getByRole('button', { name: `Restaurar ${title}`, exact: true });
+  await expect(restore(other, 'Plano')).toBeVisible();
+  for (const title of ['Ata', 'Plano']) {
+    await expect(restore(other, title)).toBeVisible();
+    // Its write is held until the first tab is done: both decided on the same trash.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let waiting = () => {};
+    const asked = new Promise<void>((resolve) => { waiting = resolve; });
+    await other.route('**/api/remote/workspace', async (route) => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().changes) { waiting(); await held; }
+      await route.continue();
+    });
+    await restore(other, title).click();
+    await asked;
+    await restore(page, title).click();
+    await expect.poll(async () => (await cloud.trash()).filter((path) => path.endsWith(`${title.toLowerCase()}.md`))).toEqual([]);
+    release();
+    await expect(other.getByText('Este item já voltou.').last()).toBeVisible();
+    await expect(row(other, title)).toBeVisible();
+    await other.unroute('**/api/remote/workspace');
+    expect((await cloud.list()).filter((path) => path.startsWith(`docs/${title.toLowerCase()}`))).toEqual([`docs/${title.toLowerCase()}.md`]);
+    expect(await cloud.read(`docs/${title.toLowerCase()}.md`)).toBe(`# ${title}\n`);
+  }
+});
