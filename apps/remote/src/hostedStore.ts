@@ -97,6 +97,12 @@ export function createHostedStore(
     if (!row) throw new HostedError(404, "Workspace not found.");
     return row.owner;
   };
+  const size = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  /** Says the limit, how much is used and what takes the room, so whoever reads it can act. */
+  const full = (workspace: string, used: number) => {
+    const largest = db.query("SELECT path, length(CAST(text AS BLOB)) AS bytes FROM hosted_files WHERE workspace=? ORDER BY bytes DESC LIMIT 5").all(workspace) as { path: string; bytes: number }[];
+    return `Workspace storage limit reached: ${size(used)} of ${size(MAX_BYTES)} in use. Largest: ${largest.map((file) => `${file.path} (${size(file.bytes)})`).join(", ")}. Export or remove unused files.`;
+  };
   const adapter = (workspace: string): StorageAdapter => {
     const ownerId = owner(workspace);
     const read = (path: string) => {
@@ -141,10 +147,7 @@ export function createHostedStore(
             bytes - Buffer.byteLength(before ?? "") + Buffer.byteLength(text) >
               MAX_BYTES
           )
-            throw new HostedError(
-              413,
-              "Workspace storage limit reached (25 MB). Export or remove unused files.",
-            );
+            throw new HostedError(413, full(workspace, bytes));
           db.query(
             "INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)",
           ).run(workspace, path, text);
@@ -156,6 +159,7 @@ export function createHostedStore(
       batch: async changes => {
         db.transaction(() => {
           let bytes = (db.query("SELECT COALESCE(SUM(length(CAST(text AS BLOB))),0) AS bytes FROM hosted_files WHERE workspace=?").get(workspace) as {bytes:number}).bytes;
+          const used=bytes;
           for(const change of changes) {
             if(!validPath(change.path) || (change.text !== null && Buffer.byteLength(change.text)>1_000_000) || (change.text===null && change.path===MANIFEST_PATH)) throw new HostedError(400,'Invalid workspace batch.');
             const before=read(change.path);
@@ -163,7 +167,7 @@ export function createHostedStore(
             if(change.path===MANIFEST_PATH && change.text!==null) assertBetaManifest(before,change.text,auth.beta.accountPlan(ownerId));
             bytes += Buffer.byteLength(change.text??'')-Buffer.byteLength(before??'');
           }
-          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES) throw new HostedError(413,'Workspace storage limit reached.');
+          if(auth.beta.accountPlan(ownerId).id!=='administrator' && bytes>MAX_BYTES && bytes>used) throw new HostedError(413,full(workspace,used));
           for(const change of changes) {
             if(change.text===null) db.query('DELETE FROM hosted_files WHERE workspace=? AND path=?').run(workspace,change.path);
             else db.query('INSERT OR REPLACE INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(workspace,change.path,change.text);

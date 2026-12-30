@@ -8,7 +8,9 @@ import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
 import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { m } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { lazyWithRetry } from '../ui/lazyWithRetry';
+import { ChunkBoundary } from '../ui/ChunkBoundary';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
@@ -34,6 +36,8 @@ import { useEditors } from '../editor/session';
 import type { Editing, FolderEditing } from './SidebarSection';
 
 export { sectionLabel } from './SidebarSection';
+
+const AgentTrash = lazyWithRetry(() => import('./AgentTrash'));
 
 /** Sections listed in the sidebar, in order. */
 const SECTIONS: ItemKind[] = ['diagram', 'doc', 'sketch'];
@@ -215,6 +219,7 @@ export function Sidebar({ divider }: { divider?: ReactNode }) {
         {SECTIONS.map((kind) => (
           <Section key={kind} kind={kind} editing={editing} setEditing={setEditing} folderEditing={folderEditing} setFolderEditing={setFolderEditing} />
         ))}
+        {!isViewOnly() && <ChunkBoundary><Suspense fallback={null}><AgentTrash /></Suspense></ChunkBoundary>}
       </div>
       <ReviewLinks />
       <Checklist />

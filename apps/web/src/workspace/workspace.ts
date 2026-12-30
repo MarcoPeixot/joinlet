@@ -3,9 +3,9 @@ import { analyticsEdit, analyticsSave, analyticsWorkspaceChanged, analyticsEnabl
 import { isWorkspaceLogo, normalizeFolder, uniqueSlug } from '@strukt/workspace';
 import {
   SCHEMA_PATH, StorageConflict, organizeWorkspace, BOARD_PATH, CONCERNS_PATH, parseManifest, reconcileBoard, EVIDENCE_PATH, ITEM_KINDS, ITEM_LIST, MANIFEST_PATH, SHARED_PATH, addItem, applyEntity, applyRelation, createFolder, createSaver, deleteFolder, diagramPath, docPath, emptyDiagram, emptyShared, followRelationIds, flowsPath, layoutPath, loadWorkspace, moveItem,
-  deserializeDiagram, snapshotItem, printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary,
+  listTrash, restoreTrash, deserializeDiagram, snapshotItem, printBoard, printConcerns, printEvidence, printFlows, printLayout, printManifest, printShared, removeComments, removeItem, removeVersions, restoreItem, renameFlowSteps, renameFolder, renameItem, sketchPath, workspaceFiles, writeFiles, LIBRARY_PATH, parseLibrary, printLibrary,
 } from '@strukt/workspace';
-import type { ItemSnapshot, Board, Concern, DiagramSnapshot, Evidence, FileContent, Flow, ItemKind, SaveStatus, Saver, StorageAdapter, WorkspaceData, WorkspaceLibrary } from '@strukt/workspace';
+import type { ItemSnapshot, Board, Concern, DiagramSnapshot, Evidence, FileContent, Flow, ItemKind, SaveStatus, Saver, StorageAdapter, WorkspaceData, WorkspaceLibrary, TrashEntry } from '@strukt/workspace';
 import { ASSISTANTS_PATH, checkAssistants, printAssistants } from '@strukt/workspace';
 import { perspectivesPath, printPerspectives, renamePerspectiveNodes } from '@strukt/workspace';
 import type { Level, Perspective } from '@strukt/workspace';
@@ -175,6 +175,9 @@ export interface Workspace {
    * Pending writes are dropped first: they are stale and would overwrite what is on disk now.
    */
   reload(): Promise<string[]>;
+  /** What an agent deleted and can still be brought back. */
+  trash(): Promise<TrashEntry[]>;
+  restoreDeleted(id: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -669,6 +672,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // gets another file, and in a shared workspace the file is claimed on the host before anything is scheduled.
       const owner = session;
       const taken = new Set(data().manifest[ITEM_LIST[kind]].map((item) => item.slug));
+      // A name in the agent's trash stays reserved, so bringing that item back finds its history.
+      if (owner) for (const entry of await listTrash(owner.adapter).catch(() => [])) if (entry.kind === kind) taken.add(entry.slug);
       let slug = uniqueSlug(name, taken);
       let claimed: Record<string, string> = {};
       while (owner) {
@@ -1224,6 +1229,17 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
     dismissExternal() {
       store.setState({ external: null });
+    },
+
+    async trash() {
+      return session ? listTrash(session.adapter) : [];
+    },
+
+    async restoreDeleted(id) {
+      if (!session) return;
+      await saver?.flush();
+      await restoreTrash(session.adapter, id);
+      await api.reload();
     },
 
     async reload() {

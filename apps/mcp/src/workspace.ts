@@ -1,4 +1,5 @@
 import type { RepositoryReader, RepositoryAnalyzer } from '@strukt/workspace/repository-contracts';
+import { isAbsolute } from 'node:path';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import { writeGeneratedContext } from '@strukt/workspace/context-storage';
 import { own } from '@strukt/core';
@@ -17,6 +18,8 @@ export interface McpWorkspace {
   /** Set by the HTTP server (never by stdio): reports events worth a webhook (a version saved by an agent, a PR opened). */
   notify?: (event: McpEvent) => void;
   repositoryReader?: RepositoryReader;
+  /** Who is calling, when the host knows: what one agent read does not speak for another. */
+  agent?: string;
   listRepositoryFiles?: (options?:Parameters<typeof import('@strukt/workspace/repository-source-access').listRepositoryFiles>[1])=>ReturnType<typeof import('@strukt/workspace/repository-source-access').listRepositoryFiles>;
   readRepositorySource?: (path:string,start?:number,count?:number,revision?:string)=>ReturnType<typeof import('@strukt/workspace/repository-source-access').readRepositorySource>;
   inspectRepository?: () => Promise<unknown>;
@@ -24,6 +27,9 @@ export interface McpWorkspace {
   requestRepositorySync?: () => Promise<unknown>;
   onSaved?: (paths: string[]) => Promise<void>;
 }
+
+/** Whether this session can reach the repository's code: without it the source tools only answer errors. */
+export const hasSource = (ws: McpWorkspace) => isAbsolute(ws.root) || !!(ws.repositoryReader || ws.listRepositoryFiles || ws.inspectRepository || ws.requestRepositorySync);
 
 export type McpEvent =
   | { event: 'version'; diagram: string; message: string; author: 'agent' }

@@ -14,3 +14,6 @@ it.each(["cloud", "self-hosted"])("%s: isolates hosted accounts and providers, e
   );
   expect(output).toContain("Joinlet hosted smoke passed:");
 }, 50_000);
+it('says the limit, the usage and the largest files when a workspace is full',()=>{
+  expect(execFileSync('bun',[new URL('./storageFullSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:30_000})).toContain('Joinlet storage full smoke passed');
+},35_000);

@@ -103,10 +103,14 @@ Escrita (sempre dentro de `.arch/`, com validação pt-BR):
 | `reorganize_diagram` | Recalcula posições com ELK, respeitando grupos e legendas, sem alterar semântica, evidências ou fluxos |
 | `save_component` | Salva padrões de um nó na biblioteca própria do workspace |
 | `save_template` | Salva componentes, relações e posições de um diagrama como template local |
-| `write_doc` | Cria/atualiza um documento Markdown |
-| `save_version` | Salva uma versão do diagrama (autor `agent`); com `stage` (`planejado`/`transição`) e `target` (`AAAA-MM-DD`) salva um estado futuro |
+| `write_doc` | Cria ou substitui um documento Markdown. Ao substituir, passe a `revision` de `get_doc`: mudanças da pessoa são mescladas; se tocam o mesmo trecho (ou o texto não foi lido), a gravação é recusada com o texto atual. Sem `title`, o nome atual fica |
+| `edit_doc` | Troca trechos (`edits: [{find, replace}]`) sem reenviar o documento; trecho ausente ou repetido é recusado |
+| `delete_item` | Exclui documento, diagrama ou rascunho (destrutiva); a pessoa desfaz na barra lateral, em "Excluídos pelo agente" (guarda os 20 últimos) |
+| `save_version` | Salva uma versão do diagrama (autor `agent`); com `stage` (`planejado`/`transição`) e `target` (`AAAA-MM-DD`) salva um estado futuro, e `ops` monta esse estado sem tocar no diagrama atual |
 | `add_evidence` | Registra referências `path`/`line`/`contains` (1–20) como evidência de um componente ou `edge:<id>`; valida o caminho (sem `..`, absoluto, `C:`, NUL), mescla e deduplica com `evidence.json`, fixa o `snippet` lendo o arquivo sob a raiz do repositório (sem snippet se ilegível) e nunca devolve conteúdo de arquivo |
 | `generate_context` | Escreve/atualiza `.arch/context/` |
+
+As ferramentas de código (`get_sync_status`, `get_implementation_plan`, `request_repository_sync`, `get_repository_analysis_plan`, `list_repository_files`, `read_repository_file`) só são oferecidas quando a sessão alcança o código (checkout local ou conexão de repositório).
 
 Resources: `strukt://manifest`, `strukt://architecture`, `strukt://llms.txt`,
 `strukt://diagram/{slug}`, `strukt://doc/{slug}`; `ui://strukt/diagram.html` é a interface do MCP App.
@@ -270,4 +274,4 @@ A nova verificação reúne schema, evidências ancoradas no código, sincroniza
 ## Atualização do conhecimento
 `context --check` agora falha quando o contexto está ausente, diferente ou contém arquivos gerados de diagramas removidos. A geração remove arquivos obsoletos que pertencem ao gerador e preserva notas externas. Documentos ou diagramas fonte ausentes impedem uma verificação de atualidade bem-sucedida. Quando habilitado, o servidor de colaboração atualiza o contexto mesmo sem o navegador do dono aberto. A configuração inicial do agente no GitHub remoto habilita a geração; atualizações entram no mesmo commit da arquitetura.
 
-Sessões MCP hospedadas acessam `.arch/` pelo GitHub, mas não possuem checkout local do código. `get_sync_status` e `get_implementation_plan` informam essa limitação explicitamente. Execute a verificação na CI ou use MCP local para analisar as fontes. Copie e configure o workflow GitHub fornecido para automatizar a validação em PRs. Não existe observação automática de toda alteração arbitrária de código nem merge automático da implementação.
+Sessões MCP hospedadas sem conexão de repositório não possuem o código e não oferecem as ferramentas de código. Execute a verificação na CI ou use MCP local para analisar as fontes. Copie e configure o workflow GitHub fornecido para automatizar a validação em PRs. Não existe observação automática de toda alteração arbitrária de código nem merge automático da implementação.

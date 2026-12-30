@@ -11,9 +11,9 @@
     "Agents": [
       {
         "contains": "export function createStruktServer",
-        "line": 41,
+        "line": 43,
         "path": "apps/mcp/src/server.ts",
-        "snippet": "9cd3748e"
+        "snippet": "3e4db696"
       },
       {
         "contains": "export async function runInit",
@@ -149,7 +149,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 193,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
@@ -593,15 +593,15 @@
         "contains": "'@strukt/ops'",
         "line": 9,
         "path": "apps/mcp/src/tools.ts",
-        "snippet": "c6153ecb"
+        "snippet": "2f4d1516"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db": [
       {
         "contains": "'@strukt/core'",
-        "line": 7,
-        "path": "apps/mcp/src/tools.test.ts",
-        "snippet": "d97a1604"
+        "line": 3,
+        "path": "apps/mcp/src/reads.ts",
+        "snippet": "dcb758b2"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_e86a0d465b5caa": [
@@ -1332,6 +1332,12 @@
         "snippet": "76e45bd4"
       },
       {
+        "contains": "import { createHash } from 'node:crypto';",
+        "line": 1,
+        "path": "apps/mcp/src/reads.ts",
+        "snippet": "8f7d980b"
+      },
+      {
         "contains": "import {z} from 'zod';",
         "line": 1,
         "path": "apps/mcp/src/repositoryKnowledge.ts",
@@ -1378,12 +1384,6 @@
         "line": 2,
         "path": "apps/mcp/src/testing.ts",
         "snippet": "d7f12089"
-      },
-      {
-        "contains": "'node:path'",
-        "line": 3,
-        "path": "apps/mcp/src/testing.ts",
-        "snippet": "eb1516cb"
       },
       {
         "contains": "import { own } from '@strukt/core';",
@@ -1938,10 +1938,10 @@
         "snippet": "e689c402"
       },
       {
-        "contains": "import * as Y from 'yjs';",
+        "contains": "import { lineHunks } from '@strukt/core';",
         "line": 1,
         "path": "packages/workspace/src/collaborationFiles.ts",
-        "snippet": "cfad178e"
+        "snippet": "60eae020"
       },
       {
         "contains": "/**",
@@ -2235,7 +2235,7 @@
       },
       {
         "contains": "export function registerRepositoryKnowledge",
-        "line": 13,
+        "line": 15,
         "path": "apps/mcp/src/repositoryKnowledge.ts",
         "snippet": "3d2fa947"
       },
@@ -2461,7 +2461,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 193,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
@@ -2537,7 +2537,7 @@
       },
       {
         "contains": "server.registerTool('space_overview'",
-        "line": 28,
+        "line": 37,
         "path": "apps/mcp/src/repositoryKnowledge.ts",
         "snippet": "528c1d0d"
       },
@@ -2649,7 +2649,7 @@
     "edge:CLI→Architecture": [
       {
         "contains": "await writeBatch(ws.adapter",
-        "line": 71,
+        "line": 77,
         "path": "apps/mcp/src/workspace.ts",
         "snippet": "1445915e"
       }
