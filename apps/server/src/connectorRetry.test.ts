@@ -16,6 +16,14 @@ describe('the connector when the server says not now', () => {
     expect((await result).status).toBe(200);
     expect(waits).toEqual([60, 2, 5]);
   });
+  it('gives up on a refusal that never ends', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async () => answer(429));
+    const result = retryWhileBusy(send, new AbortController().signal, () => {});
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect((await result).status).toBe(429);
+    expect(send).toHaveBeenCalledTimes(6);
+  });
   it('returns any other answer at once, and stops waiting when the connector stops', async () => {
     const stop = new AbortController();
     expect((await retryWhileBusy(async () => answer(400), stop.signal, () => {})).status).toBe(400);

@@ -1,5 +1,6 @@
 import { SELF_HOSTED_PLAN, type AccessPlan, createBetaPresence } from '@strukt/workspace';
 import { randomUUID } from 'node:crypto';
+import { watch } from 'node:fs';
 import { chmod, mkdir, stat } from 'node:fs/promises';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -104,6 +105,12 @@ export async function startCollaborationHost(options: {
     onRepair: (room, repairs) => console.warn(`Colaboração: diagrama reparado no documento compartilhado (${room}): ${repairs.map((repair) => `${repair.kind} ${JSON.stringify(repair.id.slice(0, 80))}`).join(', ')}.`),
   });
   rooms = createCollaborationRooms(store);
+  // A branch switch or another program writes the files without going through the host: the open room re-reads its own.
+  const disk = watch(opened.archDir, { recursive: true }, (_event, name) => {
+    const [, folder, slug] = /^(docs|diagrams)\/([A-Za-z0-9_-]+)\.(?:md|strukt\.json|layout\.json)$/.exec(String(name ?? '').replaceAll('\\', '/')) ?? [];
+    if (slug) store.project(collaborationRoomName(opened.root, `${folder === 'docs' ? 'doc' : 'diagram'}:${slug}`));
+  });
+  disk.on('error', () => {}); // a watched folder that goes away must not take the host down
   const peers = new Map<string, { id: string; send(packet: Uint8Array): void; close(code: number): void }>();
   const dist = resolve(options.dist ?? fileURLToPath(new URL('../../web/dist/', import.meta.url)));
   await Promise.all([stat(join(dist, 'index.html')), stat(join(dist, 'app/index.html'))]).catch(() => { throw new Error('Frontend não compilado. Rode bun run build antes de iniciar a colaboração.'); });
@@ -188,6 +195,7 @@ export async function startCollaborationHost(options: {
   /** Stops accepting, closes the peers, writes every room's pending projection, then closes the database. */
   const stop = async () => {
     clearInterval(sweeper);
+    disk.close();
     server.stop(true);
     try { await rooms.shutdown(); }
     finally { db.close(); }

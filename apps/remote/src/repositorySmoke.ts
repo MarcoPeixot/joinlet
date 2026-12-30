@@ -35,6 +35,13 @@ try{
   const commands=await(await request('/api/repository-connector/poll',{},session,claim.token)).json() as {commands:{id:string;type:string;changes:{path:string;text:string}[]}[]};
   assert.equal(commands.commands.at(-1)!.type,'apply');assert.equal(commands.commands.at(-1)!.changes[0]!.text,'# Edited in cloud\n');
   const stale=await request('/api/repository-connector/update',{status:result.status,files:{'docs/repository-architecture.md':'# Stale local edit\n'}},session,claim.token);assert.notEqual(stale.status,200);assert.equal(await storage.read('docs/repository-architecture.md'),'# Edited in cloud\n');
+  // A reply is stored only while somebody waits for it, and one left behind does not stay.
+  const replies=()=>(remote.auth.database.query('SELECT id FROM repository_replies').all() as {id:string}[]).map(row=>row.id);
+  const reply=async(type:string)=>{const id=remote.repositories.queue.command(claim.id,{type});assert.equal((await request('/api/repository-connector/reply',{id,result:{large:'x'.repeat(1000)}},session,claim.token)).status,200);return id;};
+  remote.auth.database.query('INSERT INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run('left-behind',claim.id,'old',0);
+  for(const type of ['sync','apply','pick','review'])await reply(type);
+  assert.deepEqual(replies(),[]);
+  const asked=await reply('inspect');assert.deepEqual(replies(),[asked]);
   await request(`/api/repositories/${claim.id}/disconnect`,{});
   assert.notEqual((await request('/api/repository-connector/poll',{},session,claim.token)).status,200);
   console.log('Joinlet repository smoke passed: pairing, isolation, initialization, cloud outbox, conflicts and revocation.');
