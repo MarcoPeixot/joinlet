@@ -895,6 +895,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       if (!preview) throw taken();
       const owner = session;
       const shared = !!owner && isCollaborativeSource(owner.adapter.label);
+      // A deletion still waiting to be confirmed goes first, so the reads below see the host after it.
+      if (shared) await saver?.flush();
       // Read first: a failed read leaves everything as it was, and the person can undo again.
       // A file that is there is newer than this snapshot: it is kept, never written over.
       const entry = preview.manifest[ITEM_LIST[snapshot.kind]].find((item) => item.slug === snapshot.slug)!;
@@ -904,7 +906,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       if (!restored) throw taken();
       setData(stored ? stored(restored) : restored);
       // A removal the host applied may never have been confirmed: write the files again either way.
-      if (shared) for (const path of itemPaths(snapshot.kind, snapshot.slug)) saver?.forget(path);
+      // The list and the board too: unconfirmed, the saver still holds the old ones and would skip writing them.
+      if (shared) for (const path of [...itemPaths(snapshot.kind, snapshot.slug), MANIFEST_PATH, BOARD_PATH]) saver?.forget(path);
       scheduleItem(snapshot.kind, snapshot.slug);
       if (snapshot.kind === 'diagram') {
         scheduleFlows(snapshot.slug);
