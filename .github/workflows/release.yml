@@ -135,10 +135,38 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+  connector:
+    name: Release connector
+    needs: gate
+    if: needs.gate.outputs.digest == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.gate.outputs.revision }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile
+      - name: Build the joinlet packages the installer downloads
+        run: bun run build && bun scripts/build-connector.ts --all
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: connectors
+          path: |
+            dist/connectors/joinlet-darwin-*
+            dist/connectors/joinlet-linux-*
+          compression-level: 0
+          if-no-files-found: error
+
   production:
     name: Release production
-    needs: [gate, image]
-    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped')
+    needs: [gate, image, connector]
+    if: always() && needs.gate.result == 'success' && (needs.image.result == 'success' || needs.image.result == 'skipped') && (needs.connector.result == 'success' || needs.connector.result == 'skipped')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     environment:
@@ -204,13 +232,18 @@ jobs:
 
   notes:
     name: Release notes
-    needs: [gate, production]
+    needs: [gate, connector, production]
     if: always() && needs.production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.connector.result == 'success'
+        with:
+          name: connectors
+          path: ${{ runner.temp }}/connectors
       - name: Create the GitHub Release with the deployed digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,5 +260,30 @@ jobs:
           jq -r '"## Publicação\n\n- Revisão: `\(.revision)`\n- Imagem: `ghcr.io/marcopeixot/joinlet@\(.digest)` (linux/arm64, com attestation de proveniência)\n- Run: \(.ci.run)\n- Produção: https://app.joinlet.co\n"' \
             "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
           flags=(--latest); [[ "$PRERELEASE" == true ]] && flags=(--prerelease --latest=false)
-          gh release create "$VERSION" "$RUNNER_TEMP/release.json" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          shopt -s nullglob
+          gh release create "$VERSION" "$RUNNER_TEMP/release.json" "$RUNNER_TEMP"/connectors/joinlet-* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$VERSION" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+
+  installer:
+    name: Installer on a clean machine
+    needs: [gate, notes]
+    if: always() && needs.notes.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: The command on the connect screen downloads and runs
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"; mkdir "$HOME"
+          curl -fsSL https://app.joinlet.co/install.sh | sh | tee "$RUNNER_TEMP/install.log"
+          # A new release must be the one installed; a redeploy of an older tag installs the newest.
+          [[ "$EVENT" != push ]] || grep -qF "Joinlet $VERSION " "$RUNNER_TEMP/install.log"
+          "$HOME/.local/bin/joinlet" --help

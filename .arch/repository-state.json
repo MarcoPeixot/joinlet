@@ -2542,9 +2542,9 @@
       },
       "README.md": {
         "folder": "Repositório",
-        "hash": "cb52f53fd8aad0afaaa6556db800bce1bab7c73587dec5699e649682f3f12488",
+        "hash": "6896d8e9750710256e2ea60cebcbc4bc5c86bc377cba026a557ad9155d9b2495",
         "slug": "readme",
-        "sourceHash": "824883385722be46a6713204cb95dfba5dba6fbc758755ca27d708fb073c05e9",
+        "sourceHash": "8ce980c9d6f002144e909bf543a04e0ddd7f14bf9b2e443493cbdcf5629b947c",
         "title": "README — ."
       },
       "SECURITY.md": {
@@ -2598,9 +2598,9 @@
       },
       "deploy/README.md": {
         "folder": "Repositório/deploy",
-        "hash": "f164838836a04fbe2336a79fa34b55b023ca44f21ab490aedf0c9797eef4334c",
+        "hash": "d2038e474ceba3bf9580f2b7d271193e5da5f06d66bf3ffc17debe3a47651719",
         "slug": "publicacao-do-joinlet",
-        "sourceHash": "34e3a025d95e0ec32d0cedc931d41f68fcbb85158aba2e1c06c23a00adddc5ca",
+        "sourceHash": "807e6ff733e7770052a1ae88fc4d8cc981a4fd0fdee3b2fd4f45b3945f5a57ac",
         "title": "Publicação do Joinlet"
       },
       "docs/agents.md": {
@@ -2640,9 +2640,9 @@
       },
       "docs/releases.md": {
         "folder": "Repositório/docs",
-        "hash": "a8887dcc89d24652615241b15d21e48dc4e417bfcac2917a4d9008980087d34b",
+        "hash": "9ccd39001bf124e9e6bf0c952615397d619bb9634033f2a3961a7c12c189f288",
         "slug": "contributions-releases-and-the-official-service",
-        "sourceHash": "777e81d2ddd646ed5f0bf75db1c3a0fa66f4f90bbac5e8ba348698210ffd1124",
+        "sourceHash": "999fdf6026c88668ad50befe01610caef75daae4cb59987489611b8dded4e311",
         "title": "Contributions, releases and the official service"
       },
       "docs/third-party/cloud-icons.md": {

@@ -76,9 +76,17 @@ describe('release workflow: a v* tag on main is the only way into production', (
     expect(image.steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@') && s.with?.['push-to-registry'] === true)).toBe(true);
   });
 
+  it('attaches the connector packages to the release and then runs the installer on clean machines', () => {
+    const script = (name: string) => wf.jobs[name]!.steps.map((s) => s.run ?? '').join('\n');
+    expect(script('connector')).toContain('scripts/build-connector.ts --all');
+    expect(script('notes')).toContain('"$RUNNER_TEMP"/connectors/joinlet-*');
+    expect(wf.jobs.installer!.needs).toEqual(['gate', 'notes']);
+    expect(script('installer')).toContain('curl -fsSL https://app.joinlet.co/install.sh | sh');
+  });
+
   it('promotes the attested digest only after the gate and the image, then publishes notes', () => {
     const production = wf.jobs.production!;
-    expect(production.needs).toEqual(['gate', 'image']);
+    expect(production.needs).toEqual(['gate', 'image', 'connector']);
     const script = production.steps.map((s) => s.run ?? '').join('\n');
     expect(script).toContain('gh attestation verify "oci://$IMAGE@$DIGEST"');
     expect(script).toContain('--source-digest "$REVISION"');
