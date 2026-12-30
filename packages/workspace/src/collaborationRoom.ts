@@ -8,6 +8,8 @@ export const COLLAB_SYNC = 0;
 export const COLLAB_UPDATE = 1;
 export const COLLAB_PRESENCE = 2;
 export const COLLAB_ERROR = 3;
+/** The `COLLAB_ERROR` text of a file that stays unwritten until something is deleted. */
+export const COLLAB_WORKSPACE_FULL = 'O workspace está cheio e o arquivo não foi gravado.';
 export const COLLAB_ACK = 4;
 export const COLLAB_PROJECTED = 5;
 /** The room's item was deleted: the client stops syncing it and says so. */

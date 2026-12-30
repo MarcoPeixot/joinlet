@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +68,31 @@ async function liveBlocked(page: Page): Promise<{ allow(): void }> {
   await page.routeWebSocket(/\/api\/collaboration/, (socket) => { if (blocked) void socket.close(); else socket.connectToServer(); });
   return { allow: () => { blocked = false; } };
 }
+/** The properties of the selected node show their values, take no input and say why. */
+async function expectLockedFields(page: Page, why: RegExp): Promise<void> {
+  const panel = page.getByRole('complementary', { name: 'Propriedades' });
+  await panel.getByRole('tab', { name: 'Editar' }).click();
+  await expect(panel.getByRole('status').filter({ hasText: why })).toBeVisible();
+  await expect(panel.getByLabel('Rótulo')).toBeDisabled();
+  await expect(panel.getByLabel('Rótulo')).toHaveAttribute('placeholder', 'API');
+  await expect(panel.getByLabel('Descrição')).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Excluir', exact: true })).toHaveCount(0);
+}
+/** An invite of the seeded workspace, made with the owner's session. */
+async function share(owner: BrowserContext, path: string, body: object) {
+  const session = await (await owner.request.get(`${origin}/api/remote/session`)).json() as { csrf: string };
+  const response = await owner.request.post(`${origin}${path}`, { headers: { origin, 'x-strukt-csrf': session.csrf }, data: body });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return await response.json() as { invites: { id: string; url: string }[] };
+}
+async function visitor(browser: import('@playwright/test').Browser, token?: string): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext();
+  if (token) await context.addCookies([{ name: 'joinlet_session', value: token, url: origin }]);
+  await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+  return { context, page: await context.newPage() };
+}
+const keptText = (page: Page) => page.getByRole('textbox', { name: /que não foi enviado|Texto não aceito/ });
+const waitingNotice = (page: Page) => page.getByText('Entre com a mesma conta que o digitou');
 const banner = (page: Page) => page.getByRole('status').filter({ hasText: 'Sem conexão ao vivo' });
 
 test('a reload without a live connection shows what was just typed, read-only, and can try again', async ({ browser }) => {
@@ -97,6 +122,7 @@ test('a diagram without a live connection is shown with a notice, and no AI prop
   await page.locator('.react-flow__node[data-id="API"]').click();
   await expect(banner(page)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText('Proposta da IA')).toHaveCount(0);
+  await expectLockedFields(page, /Conectando/);
   await context.close();
 });
 
@@ -131,9 +157,15 @@ test('a session that ends says so, and signing in again brings back the item wit
   await start();
   const ended = page.getByRole('alertdialog', { name: 'Acesso encerrado' });
   await expect(ended).toContainText('Sua sessão terminou', { timeout: 45_000 });
-  await expect(ended.getByRole('textbox')).toHaveValue(/digitado sem sessao/);
+  // Signed out, nobody can be confirmed as who typed: it says text is waiting and shows none.
+  await expect(waitingNotice(ended)).toBeVisible();
+  await expect(keptText(page)).toHaveCount(0);
   await ended.getByRole('button', { name: 'Entrar de novo' }).click();
   await expect(page.getByRole('button', { name: 'Continuar com GitHub' })).toBeVisible();
+  await page.reload();
+  await expect(waitingNotice(page)).toBeVisible();
+  await expect(keptText(page)).toHaveCount(0);
+  await expect(page.getByText('digitado sem sessao')).toHaveCount(0);
   await context.addCookies([{ name: 'joinlet_session', value: seed.token, url: origin }]);
   await page.reload();
   await expect(editor(page)).toContainText('digitado sem sessao', { timeout: 20_000 });
@@ -145,13 +177,7 @@ test('a guest whose invite is revoked keeps the typed text to copy, also after a
   test.setTimeout(90_000);
   const owner = await browser.newContext(), host = await signedIn(owner);
   await openDoc(host);
-  const share = async (path: string, body: object) => {
-    const session = await (await owner.request.get(`${origin}/api/remote/session`)).json() as { csrf: string };
-    const response = await owner.request.post(`${origin}${path}`, { headers: { origin, 'x-strukt-csrf': session.csrf }, data: body });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return await response.json() as { invites: { id: string; url: string }[] };
-  };
-  const invite = (await share('/api/share/invites', { name: 'Convidado', role: 'edit', ttl: '24h' })).invites[0]!;
+  const invite = (await share(owner, '/api/share/invites', { name: 'Convidado', role: 'edit', ttl: '24h' })).invites[0]!;
   const context = await browser.newContext();
   await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
   const page = await context.newPage();
@@ -162,12 +188,21 @@ test('a guest whose invite is revoked keeps the typed text to copy, also after a
   await page.reload();
   await editor(page).click();
   await page.keyboard.type('do convidado ');
-  await share('/api/share/invites/revoke', { id: invite.id });
+  await share(owner, '/api/share/invites/revoke', { id: invite.id });
   const ended = page.getByRole('alertdialog', { name: 'Acesso encerrado' });
   await expect(ended).toContainText('convite foi revogado', { timeout: 45_000 });
   await expect(ended.getByRole('textbox')).toHaveValue(/do convidado/);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: /que não foi enviado/ })).toHaveValue(/do convidado/, { timeout: 20_000 });
+  await expect(keptText(page)).toHaveValue(/do convidado/, { timeout: 20_000 });
+  await page.reload();
+  await expect(keptText(page)).toHaveValue(/do convidado/, { timeout: 20_000 });
+  // Another account on the same browser does not even learn that it exists.
+  await context.addCookies([{ name: 'joinlet_session', value: seed.outsider, url: origin }]);
+  await context.clearCookies({ name: 'joinlet_guest' });
+  await page.goto(`${origin}/app/?lang=pt-BR&workspace=${encodeURIComponent(seed.workspace)}`);
+  await expect(page.getByRole('alert')).toContainText('não tem acesso a este workspace');
+  await expect(keptText(page)).toHaveCount(0);
+  await expect(waitingNotice(page)).toHaveCount(0);
   await context.close();
   await owner.close();
 });
@@ -180,6 +215,10 @@ test('a link this account cannot open says so in the screen language and offers 
   await page.goto(`${origin}/app/?lang=pt-BR&workspace=${encodeURIComponent(seed.workspace)}`);
   await expect(page.getByRole('alert')).toContainText('não tem acesso a este workspace');
   await expect(page.getByRole('button', { name: 'Entrar com outra conta' })).toBeVisible();
+  const theirs = await page.getByRole('alert').innerText();
+  await page.goto(`${origin}/app/?lang=pt-BR&workspace=cloud%3Anao-existe`);
+  await expect(page.getByRole('alert')).toContainText('não tem acesso');
+  expect(await page.getByRole('alert').innerText()).toBe(theirs);
   await page.getByRole('button', { name: 'Ir para o meu workspace' }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
   await context.close();
@@ -192,7 +231,8 @@ test('a file the server cannot write is never called saved', async ({ browser })
   sql("CREATE TRIGGER full BEFORE INSERT ON hosted_files WHEN NEW.path = 'docs/plano.md' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
   await page.keyboard.type('sem espaco');
   await expect(page.getByRole('status').filter({ hasText: 'Não salvo no arquivo' })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('status').filter({ hasText: 'workspace pode estar cheio' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'vai tentar de novo' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'workspace está cheio' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: 'Não salvo no arquivo' })).toBeVisible({ timeout: 20_000 });
   sql('DROP TRIGGER full');
@@ -288,5 +328,120 @@ test('the 1 MB limit of a Cloud file is said before it is passed', async ({ brow
   await expect(page.getByText('chegou ao limite de 1 MB')).toBeVisible();
   await page.waitForTimeout(5_000);
   expect(await saved(page, 'docs/plano.md')).not.toContain('bbbb');
+  await context.close();
+});
+
+test('a full workspace is said to be full', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  sql(`INSERT INTO hosted_files(workspace,path,text) VALUES ('${seed.workspace}', 'versions/x/a.json', hex(zeroblob(13200000)))`);
+  await page.keyboard.type('nao cabe');
+  await expect(page.getByRole('status').filter({ hasText: 'workspace está cheio' })).toBeVisible({ timeout: 20_000 });
+  await context.close();
+});
+
+test('"Salvo" comes back within 2 seconds of the last key', async ({ browser }) => {
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  const salvo = page.getByRole('status').filter({ hasText: /^Salvo$/ });
+  await expect(salvo).toBeVisible();
+  await page.keyboard.type('rapido');
+  const typed = Date.now();
+  await expect(salvo).toHaveCount(0);
+  await expect(salvo).toBeVisible({ timeout: 10_000 });
+  expect(Date.now() - typed).toBeLessThan(2_000);
+  expect(await saved(page, 'docs/plano.md')).toContain('rapido');
+  await context.close();
+});
+
+test('a read-only invite shows the properties and takes no input', async ({ browser }) => {
+  const owner = await browser.newContext();
+  await signedIn(owner);
+  const invite = (await share(owner, '/api/share/invites', { name: 'Leitor', role: 'view', ttl: '24h' })).invites[0]!;
+  const { context, page } = await visitor(browser);
+  await page.goto(invite.url);
+  await item(page, 'Mapa').click();
+  await page.locator('.react-flow__node[data-id="API"]').click();
+  await expectLockedFields(page, /somente leitura/);
+  await context.close();
+  await owner.close();
+});
+
+test('another account entering the same tab never sees what the first one typed', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  await stop();
+  await page.keyboard.type('SEGREDO DE A ');
+  await context.clearCookies();
+  await context.addCookies([{ name: 'joinlet_session', value: seed.outsider, url: origin }]);
+  await start();
+  const ended = page.getByRole('alertdialog', { name: 'Acesso encerrado' });
+  await expect(ended).toContainText('não tem acesso', { timeout: 45_000 });
+  await expect(keptText(page)).toHaveCount(0);
+  await page.goto(`${origin}/app/?lang=pt-BR&workspace=${encodeURIComponent(seed.workspace)}`);
+  await expect(page.getByRole('alert')).toContainText('não tem acesso');
+  await page.waitForTimeout(1_000);
+  await expect(keptText(page)).toHaveCount(0);
+  await expect(page.getByText('SEGREDO DE A')).toHaveCount(0);
+  await page.goto(`${origin}/app/?lang=pt-BR`);
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible({ timeout: 20_000 });
+  await expect(keptText(page)).toHaveCount(0);
+  // A comes back and the text is still theirs.
+  await context.addCookies([{ name: 'joinlet_session', value: seed.token, url: origin }]);
+  await openDoc(page);
+  await expect(editor(page)).toContainText('SEGREDO DE A', { timeout: 20_000 });
+  await context.close();
+});
+
+for (const change of ['delete-account', 'change-password'] as const) test(`after ${change} elsewhere, the sign-in screen shows nothing of what was typed`, async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  const net = await cutLive(page);
+  await openDoc(page);
+  await net.cut();
+  await page.keyboard.type('SO DA CONTA ');
+  const { csrf } = await (await context.request.get(`${origin}/api/auth/me`)).json() as { csrf: string };
+  const body = change === 'delete-account' ? { password: 'senha-do-teste!' } : { currentPassword: 'senha-do-teste!', password: 'outra-senha-1!' };
+  const response = await context.request.post(`${origin}/api/auth/${change}`, { headers: { origin, 'x-strukt-csrf': csrf }, data: body });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await page.reload();
+  await expect(waitingNotice(page)).toBeVisible({ timeout: 20_000 });
+  await expect(keptText(page)).toHaveCount(0);
+  await expect(page.getByText('SO DA CONTA')).toHaveCount(0);
+  await expect(page.getByText('Plano')).toHaveCount(0);
+  net.allow();
+  if (change === 'change-password') {
+    const login = await context.request.post(`${origin}/api/auth/login`, { headers: { origin }, data: { email: 'unsent@example.test', password: 'outra-senha-1!' } });
+    expect(login.ok(), await login.text()).toBeTruthy();
+    await openDoc(page);
+    await expect(editor(page)).toContainText('SO DA CONTA', { timeout: 20_000 });
+  }
+  await context.close();
+});
+
+test('what was typed after a restored backup goes to the recovery box', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  await openDoc(page);
+  const database = join(root, 'remote.sqlite');
+  const connected = () => expect(editor(page)).toHaveAttribute('contenteditable', 'true', { timeout: 30_000 });
+  await stop();
+  for (const suffix of ['', '-wal', '-shm']) await copyFile(database + suffix, `${database}${suffix}.copia`).catch(() => {});
+  await start();
+  await connected();
+  await page.keyboard.type('DEPOIS DA COPIA');
+  await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 20_000 }).toContain('DEPOIS DA COPIA');
+  await stop();
+  await start(); // the tab joins again, now knowing the room with that text
+  await page.waitForTimeout(8_000);
+  await stop();
+  for (const suffix of ['', '-wal', '-shm']) {
+    await rm(database + suffix, { force: true });
+    await copyFile(`${database}${suffix}.copia`, database + suffix).catch(() => {});
+  }
+  await start();
+  await expect(recovery(page).getByRole('textbox')).toHaveValue(/DEPOIS DA COPIA/, { timeout: 45_000 });
   await context.close();
 });

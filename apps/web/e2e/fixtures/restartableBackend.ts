@@ -12,7 +12,7 @@ const options = { deploymentMode: 'cloud' as const, publicUrl: origin, databaseP
 const remote = createRemoteApp(options), collaboration = createRemoteCollaboration(options, remote.auth, remote.hosted);
 
 if (first) {
-  const user = remote.auth.accounts.register('unsent@example.test', 'synthetic')!;
+  const user = remote.auth.accounts.register('unsent@example.test', await Bun.password.hash('senha-do-teste!'))!;
   const workspace = remote.hosted.store.workspaceFor(user.id), storage = remote.hosted.store.adapter(workspace);
   let data = (await loadWorkspace(storage))!.data;
   data = addItem(data, 'doc', 'Plano').data;

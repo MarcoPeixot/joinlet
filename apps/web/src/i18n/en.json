@@ -3217,7 +3217,6 @@
   "Ir para o seu workspace? O texto não enviado continua guardado neste navegador.": "Go to your workspace? The unsent text stays in this browser.",
   "Sem conexão ao vivo. Você vê a última versão salva, somente leitura; ela pode não ter as mudanças mais recentes.": "No live connection. You are seeing the last saved version, read-only; it may not have the latest changes.",
   "O texto guardado neste navegador é enviado quando a conexão voltar.": "The text kept in this browser is sent when the connection is back.",
-  "O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace pode estar cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.": "The server has the text, but it was not written to the file. The workspace may be full: delete items or versions you do not use. Joinlet keeps trying.",
   "Ainda não gravado no arquivo.": "Not written to the file yet.",
   "Não salvo no arquivo": "Not saved to the file",
   "O servidor tem o texto, mas ainda não conseguiu gravá-lo no arquivo.": "The server has the text but has not been able to write it to the file.",
@@ -3234,5 +3233,9 @@
   "Este item foi recriado no servidor. A tela foi atualizada.": "This item was recreated on the server. The screen was updated.",
   "O armazenamento do navegador está cheio: copie o texto antes de recarregar ou fechar.": "The browser storage is full: copy the text before you reload or close.",
   "Este documento chegou ao limite de 1 MB. Divida o conteúdo em outro documento.": "This document reached the 1 MB limit. Split the content into another document.",
-  "Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.": "This document is close to the 1 MB limit, the largest Joinlet Cloud writes."
+  "Este documento está perto do limite de 1 MB, o maior que o Joinlet Cloud grava.": "This document is close to the 1 MB limit, the largest Joinlet Cloud writes.",
+  "Há texto não enviado guardado neste navegador. Entre com a mesma conta que o digitou para recuperá-lo.": "There is unsent text kept in this browser. Sign in with the account that typed it to get it back.",
+  "Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui.": "Go to your workspace? Copy the unsent text first: after you leave this share it no longer shows up here.",
+  "O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace está cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.": "The text is kept on the server but was not written to the file. The workspace is full: delete items or versions you do not use. Joinlet keeps trying.",
+  "O texto está guardado no servidor, mas ainda não foi gravado no arquivo. O Joinlet vai tentar de novo sozinho.": "The text is kept on the server but is not written to the file yet. Joinlet will try again."
 }

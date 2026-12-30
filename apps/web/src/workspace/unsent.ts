@@ -9,7 +9,7 @@ import { createStore } from 'zustand/vanilla';
 /** `unwritten`: the server has the text but could not write it to the file (a full workspace). */
 export type SyncState = 'saved' | 'saving' | 'offline' | 'unwritten';
 
-export const unsentStore = createStore<{ sync: SyncState; /** localStorage refused a copy: leaving now would lose it. */ volatile: boolean }>()(() => ({ sync: 'saved', volatile: false }));
+export const unsentStore = createStore<{ sync: SyncState; /** localStorage refused a copy: leaving now would lose it. */ volatile: boolean; /** `unwritten` because the workspace is full. */ full: boolean }>()(() => ({ sync: 'saved', volatile: false, full: false }));
 export const useSyncState = () => useStore(unsentStore, (s) => s.sync);
 
 export const UNSENT_PREFIX = 'joinlet:unsent:';
@@ -29,6 +29,9 @@ export function readUnsent(room: string, member?: string): { key: string; update
     });
   } catch { return []; }
 }
+
+/** Whose text a session types: a GitHub repository session names its account apart from `member`, which also owns comments. */
+export const authorOf = (session: { member?: string; account?: string } | null | undefined): string | undefined => session?.member ?? session?.account;
 
 /** A copy typed under one account is never sent or shown under another. */
 export const otherAccount = (written: string | undefined, now: string | undefined) => written !== undefined && now !== undefined && written !== now;
@@ -52,6 +55,28 @@ export function writeUnsent(key: string, update: Uint8Array, text: string, membe
 
 export function removeUnsent(key: string): void {
   try { localStorage.removeItem(key); } catch { /* storage blocked: nothing was written either */ }
+}
+
+/** What `author` typed here and never reached a workspace. A copy of unknown author is nobody's to read. */
+export function textsOf(author: string): { key: string; item: string; text: string; title?: string }[] {
+  return everyText().filter((entry) => entry.member === author);
+}
+
+/** Whether anyone's text waits in this browser, without saying whose or what. */
+export const hasSavedText = (): boolean => everyText().length > 0;
+
+function everyText(): { key: string; item: string; text: string; title?: string; member?: string }[] {
+  const waiting: { key: string; item: string; text: string; title?: string; member?: string }[] = [];
+  try {
+    for (const key of Object.keys(localStorage).filter((key) => key.startsWith(UNSENT_PREFIX))) {
+      try {
+        const [, item] = JSON.parse(key.slice(UNSENT_PREFIX.length, key.lastIndexOf(':'))) as [string, string];
+        const { t, m, n } = JSON.parse(localStorage.getItem(key)!) as { t: string; m?: string; n?: string };
+        waiting.push({ key, item, text: String(t), title: n, member: m });
+      } catch { /* an unreadable copy is not offered */ }
+    }
+  } catch { /* storage blocked */ }
+  return [...waiting, ...keptStore.getState().kept].filter((entry) => entry.text);
 }
 
 /** Every copy of `repo` waiting in this browser, whichever tab left it. */

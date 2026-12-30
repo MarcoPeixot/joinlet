@@ -8,7 +8,7 @@ import { accessStore } from '../workspace/accessEnded';
 import { collaborationSession } from '../workspace/boot';
 import { useCollaborationView } from '../workspace/collaborationView';
 import { leaveShare, signInAgain, signOut } from '../workspace/remoteAccount';
-import { useSyncState } from '../workspace/unsent';
+import { unsentStore, useSyncState } from '../workspace/unsent';
 import { SavedTexts } from './SavedTexts';
 
 /** Longer than a normal connection takes, short enough that nobody stares at a blank screen. */
@@ -20,6 +20,7 @@ export function LiveNotices() {
   const ended = useStore(accessStore, (state) => state.ended);
   const { client, status } = useCollaborationView();
   const unwritten = useSyncState() === 'unwritten';
+  const full = useStore(unsentStore, (state) => state.full);
   const waiting = client !== null && !client.ready && !client.fatal;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -35,12 +36,12 @@ export function LiveNotices() {
     return (
       <div role="alertdialog" aria-label={uiText("Acesso encerrado")} className={`${card} top-20 max-h-[70vh] overflow-y-auto`}>
         <p>{ended.message}</p>
-        <SavedTexts repo={session.repo} member={session.member} />
+        <SavedTexts apiBase={session.apiBase} />
         <div className="flex flex-wrap justify-end gap-2">
           {ended.kind === 'signed-out'
             ? <Button variant="primary" onClick={() => signInAgain(session.mode === 'cloud' ? session.repo : null)}>{uiText("Entrar de novo")}</Button>
             // A guest has no account here to sign out of: just the way back to their own.
-            : !session.owner ? <Button variant="primary" onClick={() => { if (window.confirm(uiText("Ir para o seu workspace? O texto não enviado continua guardado neste navegador."))) void leaveShare(); }}>{uiText("Ir para o meu workspace")}</Button>
+            : !session.owner ? <Button variant="primary" onClick={() => { if (window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) void leaveShare(); }}>{uiText("Ir para o meu workspace")}</Button>
             : <>
               <Button onClick={() => { if (window.confirm(uiText("Sair da conta? O texto não enviado continua guardado neste navegador."))) leave(); }}>{uiText("Sair da conta")}</Button>
               <Button variant="primary" onClick={() => { if (window.confirm(uiText("Ir para o seu workspace? O texto não enviado continua guardado neste navegador."))) location.assign(appUrl()); }}>{uiText("Trocar de workspace")}</Button>
@@ -61,7 +62,7 @@ export function LiveNotices() {
   if (unwritten && status) {
     return (
       <div role="status" className={`${card} top-20`}>
-        <p>{uiText("O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace pode estar cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.")}</p>
+        <p>{full ? uiText("O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace está cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.") : uiText("O texto está guardado no servidor, mas ainda não foi gravado no arquivo. O Joinlet vai tentar de novo sozinho.")}</p>
       </div>
     );
   }

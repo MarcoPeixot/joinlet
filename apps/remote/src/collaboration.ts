@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Database } from 'bun:sqlite';
-import { CollaborationRefusal, collaborationRoomName, createCollaborationRooms, createCollaborationStore } from '@strukt/workspace/collaboration';
+import { COLLAB_WORKSPACE_FULL, CollaborationRefusal, collaborationRoomName, createCollaborationRooms, createCollaborationStore } from '@strukt/workspace/collaboration';
 import { createSqliteCollaborationPersistence } from '@strukt/workspace/collaboration-sqlite';
 import { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
@@ -57,7 +57,8 @@ export function createRemoteCollaboration(
       const github = await auth.githubForGrant(grant, true);
       return openGithubWorkspace({ ...github, userId: 0, fetch: options.fetch });
     },
-    onError: (room, error) => { saveFailed(error, 'projection'); void rooms.error(room, error); },
+    // A full workspace is the one failure the person can solve: it is told apart from the ones a retry solves.
+    onError: (room, error) => { saveFailed(error, 'projection'); void rooms.error(room, error instanceof HostedError && error.code === 'workspace_full' ? new CollaborationRefusal(COLLAB_WORKSPACE_FULL) : error); },
     onProjected: (room,paths) => {
       void rooms.projected(room);
       if(!hosted||!paths.length)return;
@@ -67,7 +68,8 @@ export function createRemoteCollaboration(
     onGone: (room) => void rooms.gone(room),
     // Room and element ids carry titles: only how many and of which kind.
     onRepair: (_room, repairs) => logEvent('repair', { event: 'collaboration_repair', repairs: repairs.length, kinds: [...new Set(repairs.map((repair) => repair.kind))] }),
-    delayMs: 2500,
+    // "Salvo" within 2 s of the last key: debounce, write and round trip.
+    delayMs: 1000,
   });
   rooms = createCollaborationRooms(store, (error) => saveFailed(error, 'edit'));
   const projectExternal = (workspace: string, path: string) => {

@@ -11,7 +11,7 @@ import { collaborationSession } from '../workspace/boot';
 import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { KeptTextNotice } from './KeptTextNotice';
-import { setTitleLookup } from '../workspace/unsent';
+import { authorOf, setTitleLookup } from '../workspace/unsent';
 import { LiveNotices } from './LiveNotices';
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
@@ -124,5 +124,5 @@ export function CollaborationBridge() {
     };
   }, [slug, source, epoch]);
 
-  return <><KeptTextNotice repo={collaborationSession()?.repo} member={collaborationSession()?.member} /><LiveNotices /></>;
+  return <><KeptTextNotice repo={collaborationSession()?.repo} member={authorOf(collaborationSession())} /><LiveNotices /></>;
 }

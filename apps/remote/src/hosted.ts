@@ -77,6 +77,13 @@ export function createHostedBackend(
     };
     return access;
   };
+  /** Who a refused session still belongs to, so that the app offers back only that person's unsent text. */
+  const whoIs = (cookies: string | undefined): string | undefined => {
+    const guest = heldCookie(cookies, "joinlet_guest");
+    if (guest) return store.guestMember(guest);
+    const token = heldCookie(cookies, "joinlet_session"), session = token ? auth.webSession(token) : null;
+    return session ? `u:${session.userId}` : undefined;
+  };
   const guard = (req: Request, access: { csrf: string }) => {
     if (req.method === "GET" || req.method === "HEAD") return;
     if (
@@ -371,9 +378,12 @@ export function createHostedBackend(
         return res.status(req.body?.merges ? 409 : 500).json({ error: "Workspace changed during the batch." });
       if (error instanceof HostedError) {
         noteError(res, error);
-        if (error.code === "invite_ended" && req.path.startsWith("/api/"))
+        // The dead cookie stays until its holder leaves: it is how the server still knows who typed in that visit.
+        if (error.code === "invite_ended" && req.path === "/api/remote/session" && req.query.leave !== undefined)
           res.clearCookie("joinlet_guest", { path: "/" });
+        const member = req.path === "/api/remote/session" ? whoIs(req.headers.cookie) : undefined;
         return res.status(error.status).json({
+          ...(member ? { member } : {}),
           error: error.message,
           ...(error.code ? { code: error.code } : {}),
         });
