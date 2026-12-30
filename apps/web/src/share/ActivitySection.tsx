@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
 import { RefreshCw } from 'lucide-react';
 import { IconButton } from '../ui/IconButton';
 import type { AuditEntry } from './client';
@@ -13,7 +14,7 @@ export function ActivityList({ entries, error, onRefresh }: { entries: readonly 
         <IconButton label={uiText("Atualizar atividade")} onClick={onRefresh}><RefreshCw /></IconButton>
       </div>
       {error ? (
-        <p className="rounded-control border border-dashed border-line px-3 py-3 text-muted">{error}</p>
+        <p className="rounded-control border border-dashed border-line px-3 py-3 text-muted"><ErrorText text={error} /></p>
       ) : entries.length ? (
         <ul aria-label={uiText("Eventos recentes")} className="flex max-h-56 flex-col overflow-y-auto rounded-control border border-line">
           {entries.map((entry, index) => {

@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { buildTimeline, readVersion, versionSnapshot } from '@strukt/workspace';
 import type { DiagramSnapshot, StorageAdapter, Timeline, TimelinePoint } from '@strukt/workspace';
 import type { EdgeRouter } from '@strukt/layout';
@@ -47,7 +48,7 @@ export interface TimelineDeps {
   notify?: (message: string) => void;
 }
 
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const reason = (err: unknown) => errorText(err);
 
 /** The time axis of the open diagram: pick two points, see the diff between them on the canvas. */
 export function createTimelineStore(deps: TimelineDeps) {

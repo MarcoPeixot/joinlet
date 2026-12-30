@@ -18,6 +18,7 @@ import { runSync } from './commands/sync';
 import { runImportCloud } from './commands/importCloud';
 import { runPublish } from './commands/publish';
 import { consoleIo } from './io';
+import { errorMessage } from './errorMessage';
 import type { CliIo } from './io';
 
 /** Runs one parsed command; the returned code is the process exit code. */
@@ -77,7 +78,7 @@ export async function run(argv: readonly string[], io: CliIo = consoleIo): Promi
         return 2;
     }
   } catch (err) {
-    io.err(`Erro: ${err instanceof Error ? err.message : String(err)}`);
+    io.err(errorMessage(err));
     return 2;
   }
 }

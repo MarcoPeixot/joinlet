@@ -1,7 +1,9 @@
 import { GitBranch, GitPullRequest, RefreshCw } from 'lucide-react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useEffect, useMemo, useState } from 'react';
 import { renderMarkdown, useMarkdownReady } from '../docs/markdown';
-import { systemMessage, uiText } from '../i18n';
+import { uiText } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
@@ -41,7 +43,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
     setRepoError('');
     void request<Repositories>('repositories', controller.signal)
       .then(value => { if (!controller.signal.aborted) setRepositories(value); })
-      .catch(error => { if (!controller.signal.aborted) setRepoError(systemMessage(error.message)); });
+      .catch(error => { if (!controller.signal.aborted) setRepoError(errorText(error)); });
     return () => controller.abort();
   }, [session.owner, version]);
   useEffect(() => {
@@ -50,7 +52,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
     setReviewError('');
     void request<Review>(`${reviewPath}${diff ? '&diff=1' : ''}`, controller.signal)
       .then(value => { if (!controller.signal.aborted) setReview(value); })
-      .catch(error => { if (!controller.signal.aborted) setReviewError(systemMessage(error.message)); });
+      .catch(error => { if (!controller.signal.aborted) setReviewError(errorText(error)); });
     return () => controller.abort();
   }, [current, reviewPath, diff, version]);
   if (session.owner === false || session.readOnly) return <p className="text-muted">{uiText("Entre no seu workspace para conectar um repositório GitHub.")}</p>;
@@ -60,7 +62,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
     setActionError('');
     setNotice('');
     try { await action(); }
-    catch (error) { setActionError(systemMessage(error instanceof Error ? error.message : String(error))); }
+    catch (error) { setActionError(errorText(error)); }
     finally { setBusy(false); }
   };
   const prepare = prepareToLeave;
@@ -81,7 +83,7 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
         <h2 className="flex items-center gap-2 font-semibold"><GitBranch size={14} />{current ?? 'Joinlet Cloud'}</h2>
         <Button variant="secondary" disabled={busy} onClick={sync} icon={<RefreshCw size={13} />}>{uiText("Atualizar")}</Button>
       </div>
-      {repoError && <p role="alert" className="text-danger">{repoError}</p>}
+      {repoError && <p role="alert" className="text-danger"><ErrorText text={repoError} /></p>}
       {!repositories && !repoError && <p role="status" className="text-muted">{uiText("Carregando repositórios…")}</p>}
       {repositories?.configured === false && <p className="text-muted">{uiText("A integração GitHub está desativada nesta instalação.")}</p>}
       {repositories?.configured && !repositories.webSession && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
@@ -102,11 +104,11 @@ export function RemoteGithubControls({ session }: { session: RemoteSession }) {
         {repositories.installUrl && <a href={repositories.installUrl} target="_blank" rel="noreferrer" className="text-accent hover:underline">{uiText("Gerenciar acesso aos repositórios no GitHub")}</a>}
         {current && repositories.canOpenCloud && <Button variant="secondary" disabled={busy} onClick={() => void select(null)}>{uiText("Voltar ao Joinlet Cloud")}</Button>}
       </>}
-      {actionError && <p role="alert" className="text-danger">{actionError}</p>}
+      {actionError && <p role="alert" className="text-danger"><ErrorText text={actionError} /></p>}
     </section>
     {current && <section className="flex flex-col gap-2 border-t border-line pt-3">
       <h2 className="flex items-center gap-2 font-semibold"><GitPullRequest size={14} />Pull request</h2>
-      {reviewError && <p role="alert" className="text-danger">{reviewError}</p>}
+      {reviewError && <p role="alert" className="text-danger"><ErrorText text={reviewError} /></p>}
       {!review && !reviewError && <p role="status" className="text-muted">{diff ? uiText("Calculando o diff…") : uiText("Consultando…")}</p>}
       {review?.pull && <>
         <a href={review.pull.url} target="_blank" rel="noreferrer" className="break-words text-accent hover:underline">#{review.pull.number} {review.pull.title}</a>

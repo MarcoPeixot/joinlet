@@ -38,20 +38,28 @@ export async function startShareStack(options: { admin?: boolean; cloud?: boolea
   await writeFile(join(arch, 'docs', 'notas.md'), 'Olá');
   await writeFile(join(arch, 'diagrams', 'mapa.strukt.json'), diagramJson(['Web', 'API', 'Banco']));
   await writeFile(join(arch, 'diagrams', 'mapa.layout.json'), JSON.stringify({ nodes: { Web: { x: 60, y: 80 }, API: { x: 320, y: 120 }, Banco: { x: 580, y: 160 } } }));
-  const [ownerPort, collabPort, clockPort] = [await freePort(), await freePort(), await freePort()];
-  const child: ChildProcess = spawn('bun', ['src/shareStack.ts'], {
-    cwd: resolve(import.meta.dirname, '../../../server'),
-    env: {
-      ...process.env, STRUKT_STACK_PLAN: options.cloud ? 'cloud' : 'self-hosted', STRUKT_STACK_ADMIN: options.admin ? '1' : '0', STRUKT_STACK_ROOT: root, STRUKT_STACK_OWNER_PORT: String(ownerPort), STRUKT_STACK_COLLAB_PORT: String(collabPort),
-      STRUKT_STACK_CLOCK_PORT: String(clockPort), STRUKT_STACK_DIST: DIST, STRUKT_STACK_CONFIG: join(dir, 'config'),
-    },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  let ready = false;
-  child.stdout!.on('data', (chunk) => { if (String(chunk).includes('stack-ready')) ready = true; });
-  const deadline = Date.now() + 20_000;
-  while (!ready && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-  if (!ready) throw new Error('share stack did not start');
+  let child!: ChildProcess;
+  let ownerPort = 0, collabPort = 0, clockPort = 0;
+  // A port is picked before the child binds it, so another process can take it in between: the child dies, pick again.
+  for (let attempt = 1; ; attempt++) {
+    [ownerPort, collabPort, clockPort] = [await freePort(), await freePort(), await freePort()];
+    child = spawn('bun', ['src/shareStack.ts'], {
+      cwd: resolve(import.meta.dirname, '../../../server'),
+      env: {
+        ...process.env, STRUKT_STACK_PLAN: options.cloud ? 'cloud' : 'self-hosted', STRUKT_STACK_ADMIN: options.admin ? '1' : '0', STRUKT_STACK_ROOT: root, STRUKT_STACK_OWNER_PORT: String(ownerPort), STRUKT_STACK_COLLAB_PORT: String(collabPort),
+        STRUKT_STACK_CLOCK_PORT: String(clockPort), STRUKT_STACK_DIST: DIST, STRUKT_STACK_CONFIG: join(dir, 'config'),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let ready = false, closed = false, log = '';
+    child.once('close', () => { closed = true; });
+    child.stdout!.on('data', (chunk) => { if (String(chunk).includes('stack-ready')) ready = true; });
+    child.stderr!.on('data', (chunk) => { log += chunk; process.stderr.write(chunk); });
+    const deadline = Date.now() + 20_000;
+    while (!ready && !closed && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    if (ready) break;
+    if (!(closed && attempt < 3 && log.includes('EADDRINUSE'))) throw new Error('share stack did not start');
+  }
   const owner = `http://127.0.0.1:${ownerPort}`;
   const stack: ShareStack = {
     owner, collab: `http://127.0.0.1:${collabPort}`, root,

@@ -33,7 +33,7 @@ afterEach(async () => {
 interface Invite { id: string; name: string; role: string; url: string; publicUrl: string | null; expiresAt: number | null }
 interface Status { active: boolean; invites: Invite[]; tunnel: { active: boolean; url?: string }; people: unknown[] }
 
-async function startStack() {
+async function startStack(pick = freePort) {
   dir = await mkdtemp(join(tmpdir(), 'strukt-stack-'));
   const root = join(dir, 'repo');
   const arch = join(root, '.arch');
@@ -44,20 +44,30 @@ async function startStack() {
   await writeFile(join(dir, 'dist/app/index.html'), '<html><head></head></html>');
   await writeFile(join(arch, 'strukt.json'), JSON.stringify({ version: 1, name: 'x', diagrams: [], docs: [{ slug: 'notas', title: 'Notas' }], sketches: [] }));
   await writeFile(join(arch, 'docs', 'notas.md'), 'Olá');
-  const [ownerPort, collabPort, clockPort] = [await freePort(), await freePort(), await freePort()];
   const config = join(dir, 'config');
   const log: string[] = [];
-  child = spawn('bun', ['src/shareStack.ts'], {
-    cwd: resolve(import.meta.dirname, '..'),
-    env: {
-      ...process.env, STRUKT_STACK_ROOT: root, STRUKT_STACK_OWNER_PORT: String(ownerPort), STRUKT_STACK_COLLAB_PORT: String(collabPort),
-      STRUKT_STACK_CLOCK_PORT: String(clockPort), STRUKT_STACK_DIST: join(dir, 'dist'), STRUKT_STACK_CONFIG: config,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.stdout!.on('data', (chunk) => log.push(String(chunk)));
-  child.stderr!.on('data', (chunk) => log.push(String(chunk)));
-  for (let i = 0; i < 150 && !log.join('').includes('stack-ready'); i++) await new Promise((r) => setTimeout(r, 100));
+  let ownerPort = 0, collabPort = 0, clockPort = 0;
+  // A port is picked before the child binds it, so another process can take it in between: the child dies, pick again.
+  for (let attempt = 1; ; attempt++) {
+    [ownerPort, collabPort, clockPort] = [await pick(), await pick(), await pick()];
+    log.length = 0;
+    const spawned = spawn('bun', ['src/shareStack.ts'], {
+      cwd: resolve(import.meta.dirname, '..'),
+      env: {
+        ...process.env, STRUKT_STACK_ROOT: root, STRUKT_STACK_OWNER_PORT: String(ownerPort), STRUKT_STACK_COLLAB_PORT: String(collabPort),
+        STRUKT_STACK_CLOCK_PORT: String(clockPort), STRUKT_STACK_DIST: join(dir, 'dist'), STRUKT_STACK_CONFIG: config,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child = spawned;
+    let closed = false;
+    spawned.once('close', () => { closed = true; });
+    spawned.stdout!.on('data', (chunk) => log.push(String(chunk)));
+    spawned.stderr!.on('data', (chunk) => log.push(String(chunk)));
+    // Shorter than the 10 s hook timeout, so a stack that fails to start shows its own log.
+    for (let i = 0; i < 80 && !closed && !log.join('').includes('stack-ready'); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!(closed && attempt < 3 && log.join('').includes('EADDRINUSE'))) break;
+  }
   expect(log.join('')).toContain('stack-ready');
 
   const owner = `http://127.0.0.1:${ownerPort}`;
@@ -89,6 +99,24 @@ async function startStack() {
   });
   return { owner, collab, api, advance, tokenOf, socketFor, raw, repo, config, log };
 }
+
+describe.skipIf(!hasBun)('starting the stack', () => {
+  it('picks other ports when one was taken between picking and binding it', async () => {
+    const taken = createServer().listen(0, '127.0.0.1');
+    await once(taken, 'listening');
+    let first = true;
+    try {
+      const stack = await startStack(async () => {
+        if (!first) return freePort();
+        first = false;
+        return (taken.address() as { port: number }).port;
+      });
+      expect((await stack.api('/api/share/start', { dir: join(dir, 'repo') })).status).toBe(200);
+    } finally {
+      taken.close();
+    }
+  });
+});
 
 describe.skipIf(!hasBun)('the real share stack', () => {
   let stack: Awaited<ReturnType<typeof startStack>>;
