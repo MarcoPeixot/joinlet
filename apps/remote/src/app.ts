@@ -20,7 +20,7 @@ import type { RemoteAuthOptions } from './auth';
 import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from './githubWorkspace';
 import { createHostedBackend } from './hosted';
 import { webHosting } from './webHosting';
-import { largeBodies } from './largeBody';
+import { largeBodies, refuseTooManyNodes } from './largeBody';
 import { accountDirectory } from './accountDirectory';
 import { noteError, requestLog } from './requestLog';
 
@@ -66,7 +66,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     return session ? `account:${session.userId}` : null;
   }));
   app.use('/api/repository-connector', large(22 * 1024 * 1024, (req) => repositories.connectorAccount(req)));
-  app.use(express.json({ limit: '1mb', inflate: false }));
+  app.use(express.json({ limit: '1mb', inflate: false, verify: refuseTooManyNodes }));
   app.use(express.urlencoded({ extended: false, limit: '16kb', inflate: false }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
   app.get('/ready', async (_req, res) => {
