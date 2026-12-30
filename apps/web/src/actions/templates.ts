@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { applyOps, emptyModel } from '@strukt/core';
 import { autoLayout } from '@strukt/layout';
 import type { DiagramSnapshot, DiagramTemplate } from '@strukt/workspace';
@@ -40,7 +41,7 @@ export async function applyTemplate(template: DiagramTemplate): Promise<boolean>
     requestFit();
     return true;
   } catch (error) {
-    showToast(error instanceof Error ? error.message : uiText("Não foi possível criar o diagrama."));
+    showToast(errorText(error));
     return false;
   }
 }

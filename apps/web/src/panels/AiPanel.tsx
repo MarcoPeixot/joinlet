@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { ErrorText } from '../ui/ErrorText';
 import type { ModelChanges } from '@strukt/core';
 import { ArrowUp, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
@@ -191,7 +192,7 @@ function ComposerCard() {
                   <m.span key="thinking" className="sk-shimmer font-medium" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>{uiText("Pensando…")}</m.span>
                 ) : notice ? (
                   <m.span key={notice.text} className={notice.kind === 'error' ? 'text-danger' : 'text-muted'} initial={{ opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }}>
-                    {notice.text}
+                    <ErrorText text={notice.text} />
                   </m.span>
                 ) : null}
               </AnimatePresence>

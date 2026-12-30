@@ -241,3 +241,33 @@ test('the Painéis menu groups the panels by intent and explains Precisão', asy
   await expect(menu.getByRole('group', { name: 'Explorar' }).getByRole('menuitemcheckbox', { name: /^Precisão/ })).toContainText('Apontamentos e evidências');
   await expect(menu.getByRole('group', { name: 'Publicar' }).getByRole('menuitemcheckbox', { name: /^GitHub/ })).toBeVisible();
 });
+
+test('raw errors become a sentence with the technical detail collapsed', async ({ page }) => {
+  await stubGit(page);
+  // What the person sees for each raw failure; `null` is the network going away.
+  const cases: [string | null, RegExp][] = [
+    [null, /Sem conexão com o Joinlet/],
+    ['fatal: invalid reference: feature x', /O Git recusou a operação/],
+    ['no git remotes found', /O Git recusou a operação/],
+    ["ENOENT: no such file or directory, lstat '/Users/ana/loja/.arch'", /Algo deu errado/],
+    ["EACCES: permission denied, lstat '/Users/ana/loja'", /Algo deu errado/],
+  ];
+  let failure = cases[0]![0];
+  await page.route('**/api/git/branches*', (route) => failure === null ? route.abort('internetdisconnected') : route.fulfill({ status: 400, json: { error: failure } }));
+  await togglePanel(page, 'GitHub');
+  const panel = page.getByRole('complementary', { name: 'GitHub' });
+  await panel.getByPlaceholder('/caminho/do/repositório').fill('/Users/ana/loja');
+  await panel.getByRole('button', { name: 'Conectar repositório' }).click();
+  const manage = panel.getByRole('button', { name: 'Gerenciar branches locais' });
+  for (const [raw, sentence] of cases) {
+    failure = raw;
+    await manage.click();
+    const alert = panel.getByRole('alert').filter({ hasText: sentence });
+    await expect(alert).toBeVisible();
+    const detail = alert.getByRole('button', { name: 'Detalhe técnico' });
+    await expect(detail).toHaveAttribute('aria-expanded', 'false');
+    await expect(alert).not.toContainText(raw ?? 'Failed to fetch');
+    await detail.click();
+    await expect(alert).toContainText(raw ?? 'Failed to fetch');
+  }
+});

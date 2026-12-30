@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { authText as uiText } from './messages';
 import { authFieldClass, authRequest } from './client';
 import { Button } from '../ui/Button';
@@ -27,7 +29,7 @@ export function AccountProfile({ csrf }: { csrf: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let active = true; setLoading(true); setError('');
-    void authRequest<Profile>('me').then(value => { if (active) { setProfile(value); setName(value.name); setAvatar(value.avatar); } }).catch(cause => { if (active) setError(cause.message); }).finally(() => { if (active) setLoading(false); });
+    void authRequest<Profile>('me').then(value => { if (active) { setProfile(value); setName(value.name); setAvatar(value.avatar); } }).catch(cause => { if (active) setError(errorText(cause)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [retry]);
   async function submit(event: FormEvent) {
@@ -35,7 +37,7 @@ export function AccountProfile({ csrf }: { csrf: string }) {
     try {
       const value = await authRequest<Profile>('profile', { name, avatar }, csrf);
       setProfile(value); setName(value.name); setAvatar(value.avatar); setSaved(true);
-    } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
+    } catch (cause) { setError(errorText(cause)); } finally { setBusy(false); }
   }
   return <section className="mt-4 border-t border-line pt-4" aria-label={uiText('Seu perfil')}>
     <h3 className="font-medium">{uiText('Seu perfil')}</h3>
@@ -49,7 +51,7 @@ export function AccountProfile({ csrf }: { csrf: string }) {
         <input ref={file} aria-label={uiText('Enviar foto do perfil')} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={event => {
           const selected = event.target.files?.[0]; event.target.value = ''; if (!selected) return;
           setBusy(true); setError(''); setSaved(false);
-          void readAvatar(selected).then(setAvatar).catch(cause => setError(cause.message)).finally(() => setBusy(false));
+          void readAvatar(selected).then(setAvatar).catch(cause => setError(errorText(cause))).finally(() => setBusy(false));
         }}/>
       </div>
       <p className="text-caption text-muted">{uiText('Seu nome e foto identificam você. PNG, JPG ou WebP, até 2 MB.')}</p>
@@ -58,6 +60,6 @@ export function AccountProfile({ csrf }: { csrf: string }) {
       <Button type="submit" variant="primary" disabled={busy || (name === profile.name && avatar === profile.avatar)}>{uiText(busy ? 'Aguarde…' : 'Salvar perfil')}</Button>
       {saved && <p role="status" className="text-caption text-muted">{uiText('Perfil atualizado.')}</p>}
     </form>}</> : <Button onClick={() => setRetry(value => value + 1)}>{uiText('Tentar novamente')}</Button>}
-    {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="mt-3 text-caption text-danger"><ErrorText text={error} /></p>}
   </section>;
 }

@@ -1,6 +1,8 @@
 import { Languages } from 'lucide-react';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from './errors';
 import { useState } from 'react';
-import { changeLocale, getLocale, systemMessage, type Locale } from './index';
+import { changeLocale, getLocale, type Locale } from './index';
 import './language.css';
 
 export function LanguagePicker() {
@@ -12,10 +14,10 @@ export function LanguagePicker() {
     <select aria-label={en ? 'Language' : 'Idioma'} value={getLocale()} disabled={busy} onChange={async event => {
       const next = event.target.value as Locale;
       setBusy(true); setError(null);
-      try { await changeLocale(next); } catch (cause) { setError(cause instanceof Error ? systemMessage(cause.message) : (en ? 'Could not save changes. Try again.' : 'Não foi possível salvar as mudanças. Tente novamente.')); setBusy(false); }
+      try { await changeLocale(next); } catch (cause) { setError(errorText(cause)); setBusy(false); }
     }}>
       <option value="pt-BR">PT-BR</option><option value="en">EN</option>
     </select>
-    {error && <span role="alert">{error}</span>}
+    {error && <span role="alert"><ErrorText text={error} /></span>}
   </span>;
 }
