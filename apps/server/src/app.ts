@@ -26,8 +26,8 @@ import { Hono } from 'hono';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createStruktServer, openMcpWorkspace, writeContext } from '@strukt/mcp';
 import { createFsAdapter, findArchDir } from '@strukt/workspace/fs';
-import { lstat, stat, mkdir, mkdtemp, rm, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, stat, mkdir, mkdtemp, rm, realpath, readdir } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -618,6 +618,8 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
       const storage = createFsAdapter(ws.archDir);
       if (path) return c.json({ text: await storage.read(path) });
       if (c.req.query('trash')) return c.json({ files: await storage.trashFiles!() });
+      // The disk versions the editor kept aside: hidden, so `list` leaves them out.
+      if (c.req.query('copies')) return c.json({ files: (await readdir(join(ws.archDir, '.joinlet-disco'), { recursive: true }).catch(() => [])).map((file) => `.joinlet-disco/${file.split(sep).join('/')}`) });
       const files = await storage.list();
       const stamps = Object.fromEntries(await Promise.all(files.filter((file) => !file.startsWith('versions/') && !file.startsWith('context/') && !file.startsWith('comments/')).map(async (file) => [file, (await stat(join(ws.archDir, file))).mtimeMs] as const)));
       return c.json({ files, stamps, root: ws.root });

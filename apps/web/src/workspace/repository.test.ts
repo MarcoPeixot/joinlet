@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StorageConflict } from '@strukt/workspace';
 import { createRepositoryAdapter } from './repository';
-import { keptStore } from './unsent';
 
 vi.mock('./repositoryEvents', () => ({ showMerged: vi.fn() }));
 
@@ -9,15 +7,22 @@ type Change = { path: string; text: string; expected: string | null };
 /** The local engine's file API: a write is refused when the file is not what the writer last saw. */
 function engine(disk: Map<string, string>) {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (!init) return Response.json({ text: disk.get(new URL(url, 'http://x').searchParams.get('path')!) ?? null });
-    const body = JSON.parse(String(init.body)) as Change & { changes?: Change[] };
+    if (!init) {
+      const query = new URL(url, 'http://x').searchParams;
+      if (query.has('copies')) return Response.json({ files: [...disk.keys()].filter((path) => path.startsWith('.joinlet-disco/')) });
+      return Response.json({ text: disk.get(query.get('path')!) ?? null });
+    }
+    const body = JSON.parse(String(init.body)) as Change & { changes?: Change[]; remove?: boolean };
+    if (body.remove && (body.expected === undefined || body.expected === (disk.get(body.path) ?? null))) { disk.delete(body.path); return Response.json({ ok: true }); }
     const changes = body.changes ?? [body];
-    if (changes.some((c) => (disk.get(c.path) ?? null) !== c.expected)) return Response.json({ error: 'mudou' }, { status: 409 });
-    for (const c of changes) disk.set(c.path, c.text);
+    if (changes.some((c) => c.expected !== undefined && (disk.get(c.path) ?? null) !== c.expected)) return Response.json({ error: 'mudou' }, { status: 409 });
+    for (const c of changes) if (c.text === null) disk.delete(c.path); else disk.set(c.path, c.text);
     return Response.json({ ok: true });
   });
 }
 const doc = (...lines: string[]) => lines.join('\n') + '\n';
+/** The disk versions kept aside for `path`. */
+const copies = (disk: Map<string, string>, path: string) => [...disk].filter(([name]) => name.startsWith(`.joinlet-disco/${path}.`)).map(([, text]) => text);
 
 describe('createRepositoryAdapter with two windows', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -55,9 +60,9 @@ describe('createRepositoryAdapter with two windows', () => {
     disk.set('docs/a.md', doc('de outro'));
     const reopened = createRepositoryAdapter('/p');
     await reopened.snapshot!();
-    expect(disk.get('docs/a.md')).toBe(doc('de outro'));
+    expect(disk.get('docs/a.md')).toBe(doc('da aba'));
     expect(disk.get('docs/b.md')).toBe(doc('B'));
-    expect(keptStore.getState().kept).toMatchObject([{ repo: '/p', item: 'file:docs/a.md', text: doc('da aba') }]);
+    expect(copies(disk, 'docs/a.md')).toEqual([doc('de outro')]);
     expect([...stored.keys()].filter((key) => key.startsWith('joinlet:pending:'))).toEqual([]);
   });
 
@@ -69,18 +74,33 @@ describe('createRepositoryAdapter with two windows', () => {
     const tabs = [createRepositoryAdapter('/two'), createRepositoryAdapter('/two')];
     for (const [i, tab] of tabs.entries()) { await tab.read('docs/a.md'); tab.stash!([['docs/a.md', doc(`aba ${i}`)]]); }
     await createRepositoryAdapter('/two').snapshot!();
-    expect(disk.get('docs/a.md')).toBe(doc('aba 0'));
-    expect(keptStore.getState().kept).toContainEqual(expect.objectContaining({ repo: '/two', text: doc('aba 1') }));
+    expect(disk.get('docs/a.md')).toBe(doc('aba 1'));
+    expect(copies(disk, 'docs/a.md')).toContain(doc('aba 0'));
     expect([...stored.keys()].filter((key) => key.startsWith('joinlet:pending:'))).toEqual([]);
   });
 
-  it('still refuses when both changed the same line', async () => {
+  it('writes what is on screen over the same line and keeps the disk version, for a write and a removal', async () => {
     const disk = new Map([['docs/a.md', doc('um')]]);
     engine(disk);
     const [first, second] = [createRepositoryAdapter('/p'), createRepositoryAdapter('/p')];
     await first.read('docs/a.md'); await second.read('docs/a.md');
     await first.write('docs/a.md', doc('primeira'));
-    await expect(second.write('docs/a.md', doc('segunda'))).rejects.toBeInstanceOf(StorageConflict);
-    expect(disk.get('docs/a.md')).toBe(doc('primeira'));
+    await second.write('docs/a.md', doc('segunda'));
+    expect(disk.get('docs/a.md')).toBe(doc('segunda'));
+    expect(copies(disk, 'docs/a.md')).toEqual([doc('primeira')]);
+    await first.remove('docs/a.md');
+    expect(disk.has('docs/a.md')).toBe(false);
+    expect(copies(disk, 'docs/a.md')).toContain(doc('segunda'));
+  });
+
+  it('does not bring back a document that left the disk and its list, and keeps only the last three', async () => {
+    const disk = new Map([['docs/a.md', doc('um')], ['strukt.json', '{"docs":[]}']]);
+    engine(disk);
+    const adapter = createRepositoryAdapter('/p');
+    await adapter.read('docs/a.md');
+    disk.delete('docs/a.md');
+    for (let i = 0; i < 5; i++) { await adapter.write('docs/a.md', doc(`digitado ${i}`)); await new Promise((done) => setTimeout(done, 2)); }
+    expect(disk.has('docs/a.md')).toBe(false);
+    expect(copies(disk, 'docs/a.md')).toEqual([2, 3, 4].map((i) => doc(`digitado ${i}`)));
   });
 });

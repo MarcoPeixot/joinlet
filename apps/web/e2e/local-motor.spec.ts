@@ -1,11 +1,14 @@
 // The real `joinlet open` with the built editor (`bun run build` first).
 import { test, expect, type Page } from '@playwright/test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const cli = new URL('../../cli/src/main.ts', import.meta.url).pathname;
+const mcp = new URL('../../mcp/src/main.ts', import.meta.url).pathname;
 let root: string;
 const motors = new Set<ChildProcess>();
 test.beforeAll(async () => { root = await mkdtemp(join(tmpdir(), 'joinlet-motor-')); });
@@ -82,30 +85,109 @@ test('keeps what two windows of the same folder add, without either being reload
   await server.stop();
 });
 
-test('text that clashed with the disk is still there after F5', async ({ page }) => {
-  const dir = await project('clash', { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
+/** A folder with one document, `linha`, open in the editor with the cursor at its end; `agent` writes it through MCP. */
+async function clash(page: Page, name: string) {
+  const dir = await project(name, { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
   const server = await open(dir);
   await visit(page, server.url);
   const sidebar = page.getByRole('navigation', { name: 'Workspace' });
   await sidebar.getByRole('button', { name: /^(Visão geral|Overview) —/ }).click();
   await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(8000);
-  const manifest = JSON.parse(await readFile(join(dir, '.arch/strukt.json'), 'utf8'));
-  manifest.docs = [...manifest.docs ?? [], { slug: 'choque', title: 'Choque' }];
-  await mkdir(join(dir, '.arch/docs'), { recursive: true });
-  const file = join(dir, '.arch/docs/choque.md');
-  await writeFile(file, 'linha');
-  await writeFile(join(dir, '.arch/strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const client = new Client({ name: 'agente', version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: 'bun', args: [mcp, '--dir', dir] }));
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: tool, arguments: args }) as { isError?: boolean; content: { text: string }[] };
+    expect(result.isError ?? false, result.content[0]?.text).toBe(false);
+    return result.content.map((part) => part.text).join('\n');
+  };
+  await call('write_doc', { title: 'Choque', markdown: 'linha' });
   await page.reload();
   await sidebar.getByRole('button', { name: 'Choque', exact: true }).click({ timeout: 30_000 });
-  await page.getByLabel('Editor do documento').locator('.cm-content').click();
+  const editor = page.getByLabel('Editor do documento').locator('.cm-content');
+  await editor.click();
   await page.keyboard.press('ControlOrMeta+End');
-  await writeFile(file, 'linha de outro');
+  const agent = async () => {
+    const revision = /revision\W+([\w-]+)/.exec(await call('get_doc', { slug: 'choque' }))![1];
+    await call('write_doc', { slug: 'choque', markdown: 'linha do agente', revision });
+  };
+  const file = join(dir, '.arch/docs/choque.md');
+  const kept = async () => {
+    const folder = join(dir, '.arch/.joinlet-disco/docs');
+    const names = await readdir(folder).catch(() => [] as string[]);
+    return Promise.all(names.sort().map((copy) => readFile(join(folder, copy), 'utf8')));
+  };
+  return { dir, server, sidebar, editor, agent, file: () => readFile(file, 'utf8'), kept, close: () => client.close() };
+}
+const notice = (page: Page) => page.getByText('A versão que não ficou está guardada em .arch/.joinlet-disco/', { exact: false });
+
+test('text typed over what an agent wrote is saved, the other version is kept, and either tab answers', async ({ page, context }) => {
+  const it = await clash(page, 'answer');
+  const other = await context.newPage();
+  await visit(other, it.server.url);
+  await other.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Choque', exact: true }).click({ timeout: 30_000 });
+  await page.bringToFront();
+  await it.editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await it.agent();
   await page.keyboard.type(' digitada na aba');
-  await page.waitForTimeout(4000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha digitada na aba');
+  expect(await it.kept()).toEqual(['linha do agente']);
+  await expect(notice(page)).toBeVisible();
+  await expect(page.getByText('Não salvo')).toHaveCount(0);
+  expect(execFileSync('git', ['-C', it.dir, 'status', '--porcelain', '--untracked-files=all']).toString()).not.toContain('joinlet-disco');
+  await expect(notice(other)).toBeVisible({ timeout: 20_000 });
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Texto não aceito' })).toHaveValue('linha digitada na aba', { timeout: 30_000 });
-  expect(await readFile(file, 'utf8')).toBe('linha de outro');
-  await server.stop();
+  await expect(notice(page)).toBeVisible({ timeout: 30_000 });
+  // One way, and back.
+  await page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha do agente');
+  await expect(it.editor).toHaveText('linha do agente', { timeout: 20_000 });
+  expect(await it.kept()).toEqual(['linha digitada na aba']);
+  await page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
+  await expect.poll(it.file, { timeout: 20_000 }).toBe('linha digitada na aba');
+  await expect(it.editor).toHaveText('linha digitada na aba', { timeout: 20_000 });
+  await expect(other.getByLabel('Editor do documento').locator('.cm-content')).toHaveText('linha digitada na aba', { timeout: 30_000 });
+  // Answered in one tab, gone from both, also after a reload.
+  await page.getByRole('button', { name: 'Fechar', exact: true }).click();
+  await expect(notice(other)).toHaveCount(0);
+  await page.reload();
+  await expect(it.editor).toHaveText('linha digitada na aba', { timeout: 30_000 });
+  await expect(notice(page)).toHaveCount(0);
+  await it.close();
+  await it.server.stop();
+});
+
+test('what was typed while the engine was away is written when it returns, over what the agent wrote meanwhile', async ({ page }) => {
+  const it = await clash(page, 'retry');
+  await it.server.stop();
+  await page.keyboard.type(' digitada na aba');
+  await expect(page.getByText('Não salvo')).toBeVisible({ timeout: 20_000 });
+  await it.agent();
+  const again = await open(it.dir);
+  await page.getByRole('button', { name: 'Tentar de novo' }).click().catch(() => {}); // the tab may have retried by itself
+  await expect.poll(it.file, { timeout: 30_000 }).toBe('linha digitada na aba');
+  expect(await it.kept()).toEqual(['linha do agente']);
+  await expect(notice(page)).toBeVisible();
+  await expect(page.getByText('Não salvo')).toHaveCount(0);
+  await it.close();
+  await again.stop();
+});
+
+test('what a closed tab left unwritten is written on the next open, and the question is asked', async ({ page }) => {
+  const it = await clash(page, 'closed');
+  await it.server.stop();
+  await page.keyboard.type(' digitada na aba');
+  await expect(page.getByText('Não salvo')).toBeVisible({ timeout: 20_000 });
+  await it.agent();
+  await page.goto('about:blank');
+  const again = await open(it.dir);
+  await visit(page, again.url);
+  await expect.poll(it.file, { timeout: 30_000 }).toBe('linha digitada na aba');
+  expect(await it.kept()).toEqual(['linha do agente']);
+  await it.sidebar.getByRole('button', { name: 'Choque', exact: true }).click({ timeout: 30_000 });
+  await expect(it.editor).toHaveText('linha digitada na aba');
+  await expect(notice(page)).toBeVisible();
+  await it.close();
+  await again.stop();
 });
