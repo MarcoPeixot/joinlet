@@ -6,7 +6,7 @@ import { say } from './terminal';
 
 /** The most one file may weigh: what the Joinlet accepts (`hostedStore.ts`). */
 const MAX_FILE = 1_000_000;
-export type Reason = 'unreadable' | 'large' | 'name' | 'link' | 'kept';
+export type Reason = 'unreadable' | 'large' | 'name' | 'link' | 'kept' | 'renamed';
 /** A document as last sent: its file identity, a digest of its text and, once renamed out, the name it went to. */
 export type Sent = [string, string, string?];
 export const digest = (text: string) => createHash('sha1').update(text).digest('hex');
@@ -58,25 +58,40 @@ export async function scanArch(arch: string): Promise<ArchScan> {
   return { texts, leftOut, isLeftOut, inodes };
 }
 
+/** A file of an item: the list of `strukt.json` it belongs to, its slug and the kind of file. */
+const ITEM = /^(docs|diagrams|sketches)\/([^/.]+)\.(md|strukt\.json|layout\.json|perspectives\.json|excalidraw)$/;
+
 /**
- * The documents sent before that are gone only because they were renamed to a name, or are now a size, that stays
- * out: the same file, or the same text, turned up among the files left out. They were not deleted. The new name is
- * then followed while it stays out: an editor that saves through a temporary file changes both file and text.
- * shortcut: a rename and such a save both made while the connector is off leave nothing to match; it reads as deleted.
+ * The files sent before that are gone only because they were renamed, and why they are kept: the same file, or the
+ * same text, turned up under another name. To a name that stays out (`kept`), or to one `strukt.json` does not list
+ * while it still lists the old one (`renamed`); a list that already swapped the names wins. The new name is then
+ * followed while it is there: an editor that saves through a temporary file changes both file and text.
+ * `wasOff`: with the connector off both can happen unseen, so in doubt any file that was not there keeps an item.
  */
-export async function renamedOut(arch: string, scan: ArchScan, sent: Iterable<string>, known: Map<string, Sent>): Promise<string[]> {
+export async function renamedOut(arch: string, scan: ArchScan, sent: Set<string>, known: Map<string, Sent>, wasOff = false): Promise<Map<string, 'kept' | 'renamed'>> {
+  const kept = new Map<string, 'kept' | 'renamed'>();
   const gone = [...sent].filter((path) => known.has(path) && !scan.texts.has(path) && !scan.isLeftOut(path));
-  if (!gone.length) return [];
+  if (!gone.length) return kept;
+  let manifest: Record<string, { slug: string }[] | undefined> | undefined;
+  try { manifest = JSON.parse(scan.texts.get('strukt.json') ?? ''); } catch { /* unreadable: in doubt, keep */ }
+  const listed = (path: string, otherwise: boolean) => { const item = ITEM.exec(path); return !item ? false : manifest ? !!manifest[item[1]!]?.some((entry) => entry.slug === item[2]) : otherwise; };
   const out = [...scan.leftOut].filter(([, reason]) => reason === 'name' || reason === 'large'), texts = new Map<string, string>();
   for (const [path, reason] of out) if (reason === 'name') await readFile(join(arch, path), 'utf8').then((text) => { if (text.length <= MAX_FILE) texts.set(path, digest(text)); }, () => {});
-  return gone.filter((path) => {
+  const unlisted = [...scan.texts.keys()].filter((path) => ITEM.test(path) && !sent.has(path) && !listed(path, false));
+  for (const path of unlisted) texts.set(path, digest(scan.texts.get(path)!));
+  const candidates = [...out.map(([path]) => path), ...unlisted];
+  for (const path of gone) {
     const [file, text, followed] = known.get(path)!;
-    const now = followed && scan.leftOut.has(followed) ? followed
-      : out.find(([other]) => scan.inodes.get(other) === file || texts.get(other) === text)?.[0];
-    if (now === undefined) return false;
-    known.set(path, [scan.inodes.get(now) ?? file, texts.get(now) ?? text, now]);
-    return true;
-  });
+    const old = listed(path, true);
+    const same = (other: string) => (scan.leftOut.has(other) || old) && (scan.inodes.get(other) === file || texts.get(other) === text);
+    const item = ITEM.exec(path);
+    let now = followed && (scan.leftOut.has(followed) || (old && scan.texts.has(followed) && !listed(followed, false))) ? followed : candidates.find(same);
+    if (now === undefined && wasOff && item && old) now = candidates.find((other) => other.startsWith(`${item[1]}/`) && other.endsWith(`.${item[3]}`));
+    if (now === undefined) continue;
+    known.set(path, [scan.inodes.get(now) ?? file, texts.get(now) ?? (scan.texts.has(now) ? digest(scan.texts.get(now)!) : text), now]);
+    kept.set(path, scan.leftOut.has(now) ? 'kept' : 'renamed');
+  }
+  return kept;
 }
 
 /** The web app translates these (`repositoryMessages.ts`). */
@@ -86,6 +101,7 @@ const PENDING: Record<Reason, string> = {
   name: 'Left out, Joinlet does not use this name: ',
   link: 'Left out, it is a symbolic link: ',
   kept: 'Kept in Joinlet, renamed to a file left out: ',
+  renamed: 'Kept in Joinlet, the file seems to have been renamed: ',
 };
 /**
  * The connector's list for the same `pending` the analysis uses, bounded so that the status stays far from the
@@ -104,6 +120,7 @@ export function terminalLine(path: string, reason: Reason): string {
   if (reason === 'unreadable') return say(`Ficou de fora: ${name} (sem permissão de leitura). Libere a leitura dele.`, `Left out: ${name} (no permission to read it). Allow reading it.`);
   if (reason === 'large') return say(`Ficou de fora: ${name} (maior que 1 MB). Divida o arquivo ou tire-o da .arch.`, `Left out: ${name} (larger than 1 MB). Split it or move it out of .arch.`);
   if (reason === 'kept') return say(`Mantido no Joinlet: ${name} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.`, `Kept in Joinlet: ${name} became a file left out. Give it an accepted name (or the old one back), or delete it to remove the document.`);
+  if (reason === 'renamed') return say(`Mantido no Joinlet: ${name} parece ter sido renomeado na pasta. Volte o nome antigo ou renomeie pelo Joinlet; para excluir, apague o arquivo.`, `Kept in Joinlet: ${name} seems to have been renamed in the folder. Give it the old name back or rename it in Joinlet; to delete it, delete the file.`);
   if (reason === 'link') return say(`Ficou de fora: ${name} (é um link simbólico). Troque o link por uma cópia do arquivo.`, `Left out: ${name} (it is a symbolic link). Replace the link with a copy of the file.`);
   return say(`Ficou de fora: ${name} (nome que o Joinlet não usa). Use letras sem acento, números, "-" e "_".`, `Left out: ${name} (a name Joinlet does not use). Use unaccented letters, numbers, "-" and "_".`);
 }

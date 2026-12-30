@@ -155,6 +155,7 @@ const LEFT_OUT: Record<string, string> = {
   'Joinlet does not use this name': 'Ficou de fora, nome que o Joinlet não usa: {0}. Use letras sem acento, números, "-" e "_".',
   'it is a symbolic link': 'Ficou de fora por ser um link simbólico: {0}. Troque o link por uma cópia do arquivo.',
   'renamed to a file left out': 'Mantido no Joinlet: {0} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.',
+  'the file seems to have been renamed': 'Mantido no Joinlet: {0} parece ter sido renomeado na pasta. Volte o nome antigo ou renomeie pelo Joinlet; para excluir, apague o arquivo.',
   'more files not listed here': 'Outros arquivos também ficaram de fora e não aparecem aqui: {0}. O terminal mostra todos.',
 };
 /** Why publication stopped and what to do about it. */
@@ -194,7 +195,7 @@ export function repositoryMessage(message: string): string {
   if(message.startsWith('Repository changed during analysis'))return uiText('O código mudou durante a análise. Sincronize novamente para usar a revisão atual.');
   if(message.startsWith('Inventory limit')||message.startsWith('AI analysis budget'))return uiText('O limite da análise foi atingido. Ajuste as regras de inclusão e exclusão.');
   if(message.startsWith('Unreadable, binary or oversized file: '))return uiText('Arquivo ilegível, binário ou grande demais: {0}',[message.split(': ').slice(1).join(': ')]);
-  const out=/^(?:Left out|Kept in Joinlet), (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|renamed to a file left out|more files not listed here): ([\s\S]*)$/.exec(message);
+  const out=/^(?:Left out|Kept in Joinlet), (no permission to read it|larger than 1 MB|Joinlet does not use this name|it is a symbolic link|renamed to a file left out|the file seems to have been renamed|more files not listed here): ([\s\S]*)$/.exec(message);
   if(out)return uiText(LEFT_OUT[out[1]!]!,[out[2]!]);
   if(message==='A file left out of .arch stopped the diagram update.')return uiText('Um arquivo da .arch que o Joinlet não consegue usar parou a atualização do diagrama. Veja a lista abaixo.');
   if(message.startsWith('AI input requires a narrower file: '))return uiText('Divida ou exclua este arquivo para análise de IA: {0}',[message.split(': ').slice(1).join(': ')]);

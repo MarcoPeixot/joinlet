@@ -186,7 +186,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
       // A folder that was moved lists no files: that must never read as "everything was deleted".
       if(!current||!lastStatus||!existsSync(current))return;
       const scan=await scanArch(join(current,'.arch')),files:Record<string,string|null>={};
-      for(const path of await renamedOut(join(current,'.arch'),scan,new Set([...uploaded.keys(),...remembered?.paths??[]]),known))scan.leftOut.set(path,'kept');
+      for(const[path,why]of await renamedOut(join(current,'.arch'),scan,new Set([...uploaded.keys(),...remembered?.paths??[]]),known,!!remembered))scan.leftOut.set(path,why);
       for(const[path,was]of known)was[0]=scan.inodes.get(path)??was[0];
       for(const[path,text]of scan.texts)known.set(path,[scan.inodes.get(path)!,digest(text)]);
       tell(scan);leftOutSeen=await signature();
