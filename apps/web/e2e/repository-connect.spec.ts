@@ -153,8 +153,12 @@ test('choosing the project folder draws the architecture in the workspace withou
 
   // The panel's button does the same, and choosing again updates instead of failing on what is already there.
   await openConnectPanel(page);
+  // Saving over a workspace that has files reads them all in one request, not one per file.
+  const single: string[] = [];
+  page.on('request', (request) => { const url = new URL(request.url()); if (url.pathname === '/api/remote/workspace' && url.searchParams.get('path')?.startsWith('diagrams/')) single.push(url.search); });
   await page.getByRole('button', { name: 'Choose project folder', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: /To update it, choose the folder again/ })).toBeVisible({ timeout: 60000 });
+  expect(single).toEqual([]);
   expect(failures).toEqual([]);
 
   // It is saved in the workspace, not only drawn: it survives a reload.
