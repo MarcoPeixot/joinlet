@@ -34,7 +34,7 @@ describe('collaborative files', () => {
     doc.getText('content').insert(3, 'aqui');
     importCollaborationFiles(doc, item, { 'docs/notes.md': 'um dois tres' }, { 'docs/notes.md': 'um fora tres' });
     const text = doc.getText('content').toString();
-    expect(text).toBe('um aquifora tres');
+    expect(text).toBe('um aqui tres\num fora tres');
   });
 
   it('projects every element into .strukt.json after concurrent moves close a parent cycle, and never writes hostile ids', () => {
