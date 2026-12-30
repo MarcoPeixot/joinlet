@@ -1,10 +1,10 @@
 import { identifyNavigation } from './navigation';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
-import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
+import { BOARD_PATH, MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
-import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
+import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
 
 export interface RemoteSession {
@@ -57,6 +57,14 @@ export interface RemoteAdapter extends StorageAdapter {
   pollManifest(): Promise<ManifestUpdate | null>;
   /** Called after a save found the manifest changed by someone else and merged both lists (the host now holds `theirs`, the merge). */
   onManifestMerged(listener: (update: ManifestUpdate) => void): () => void;
+  /**
+   * These files are about to be removed as one item, holding these texts: their removal is only ever compared with
+   * them (a later read does not re-arm it). If one changed, none is removed and `onRemovalRefused` says so.
+   */
+  pinRemovals(files: Readonly<Record<string, string>>): void;
+  onRemovalRefused(listener: (paths: string[]) => void): () => void;
+  /** A save found notes also rewritten by someone else: `sent` is this tab's board, `stored` what the host holds now. */
+  onNotesCopied(listener: (update: { sent: string; stored: string; copies: NoteCopy[] }) => void): () => void;
 }
 
 const MANIFEST_RETRIES = 3;
@@ -76,9 +84,13 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   /** Bumped by every manifest write: a poll that overlapped one drops its answer (it may predate the write). */
   let manifestWrites = 0;
   const mergedListeners = new Set<(update: ManifestUpdate) => void>();
+  const pinned = new Map<string, { text: string; group: readonly string[] }>();
+  const refusedListeners = new Set<(paths: string[]) => void>();
+  const copiedListeners = new Set<(update: { sent: string; stored: string; copies: NoteCopy[] }) => void>();
   async function request(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}});
-    const data = await response.json() as Record<string, unknown>;
+    const offline = () => { throw new Error(uiText("Sem conexão com o servidor. Tente de novo quando a internet voltar.")); };
+    const response = await fetch(url.startsWith('/api/remote/') ? api + url.slice(4) : url, {...init,headers:{...(session.mode==='cloud'?{'x-joinlet-workspace':session.repo}:{}),...init?.headers}}).catch(offline);
+    const data = await response.json().catch(offline) as Record<string, unknown>;
     if (!response.ok) {
       if (response.status === 401 && data.code === 'invite_ended') accessEnded();
       const message = typeof data.error === 'string' ? systemMessage(data.error) : uiText("Falha ao acessar o GitHub.");
@@ -166,12 +178,20 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       let mergedBase: string | null | undefined;
       /** Both sides changed the same thing: that file is left as stored and the rest of the batch goes on. */
       const conflicted: string[] = [];
+      const copies: NoteCopy[] = [];
+      const merge = (path: string, base: string | null, mine: string, theirs: string) => {
+        if (path !== BOARD_PATH) return mergeJsonTexts(base, mine, theirs);
+        const merged = mergeBoardTexts(base, mine, theirs);
+        if (merged) copies.push(...merged.copies);
+        return merged?.text ?? null;
+      };
       // `baseline` holding `null` means "known to be gone": only a path never seen falls back to the saver's text.
       let sent = writable.flatMap(change => {
-        const expected = baseline.has(change.path) ? baseline.get(change.path)! : change.expected;
+        const pin = change.text === null ? pinned.get(change.path) : undefined;
+        const expected = pin ? pin.text : baseline.has(change.path) ? baseline.get(change.path)! : change.expected;
         const own = diverged.get(change.path);
         if (!own || change.text === null || own.server !== expected) return [{ ...change, expected }];
-        const text = mergeJsonTexts(own.app, change.text, own.server);
+        const text = merge(change.path, own.app, change.text, own.server);
         if (text === null) { conflicted.push(change.path); return []; }
         return [{ ...change, text, expected }];
       });
@@ -186,31 +206,41 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             // Someone else wrote: merge what they did into what we send.
             let moved=false;
             const next: typeof sent=[];
+            const refused=new Set<string>();
             for(const change of sent) {
               const theirs=(await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string|null;
               if(theirs===change.expected){next.push(change);continue;}
               moved=true;
               let text=change.text;
+              const pin=text===null&&theirs!==null?pinned.get(change.path):undefined;
+              if(pin){remember(change.path,theirs);for(const path of pin.group)refused.add(path);continue;}
               if(change.path===MANIFEST_PATH) {
                 mergedBase??=change.expected;
                 if(theirs!==null)text=mergeManifestTexts(change.expected,text!,theirs);
               } else if(theirs!==null) {
-                const merged=text===null||(change.expected===null&&ITEM_FILE.test(change.path))?null:mergeJsonTexts(change.expected,text,theirs);
+                const merged=text===null||(change.expected===null&&ITEM_FILE.test(change.path))?null:merge(change.path,change.expected,text,theirs);
                 if(merged===null){conflicted.push(change.path);continue;}
                 text=merged;
               }
               next.push({...change,text,expected:theirs});
             }
             if(!moved)throw error;
-            sent=next;
+            sent=next.filter(change=>change.text!==null||!refused.has(change.path));
+            if(refused.size) {
+              for(const path of refused)pinned.delete(path);
+              for(const listener of [...refusedListeners])listener([...refused]);
+            }
           }
         }
         for(const change of sent) {
           const mine=writable.find(item=>item.path===change.path)!.text;
           baseline.set(change.path,change.text);
+          pinned.delete(change.path);
           // The manifest merge is handed to the app (`onManifestMerged`); for the other files this tab keeps its own
           // copy, so the next save merges from it instead of conflicting, or of writing it over what was merged.
-          if(change.path!==MANIFEST_PATH&&mine!==null&&change.text!==null&&mine!==change.text)diverged.set(change.path,{app:mine,server:change.text});
+          const told=change.path===BOARD_PATH&&copies.length>0&&copiedListeners.size>0;
+          if(told)for(const listener of [...copiedListeners])listener({sent:mine!,stored:change.text!,copies});
+          if(!told&&change.path!==MANIFEST_PATH&&mine!==null&&change.text!==null&&mine!==change.text)diverged.set(change.path,{app:mine,server:change.text});
           else diverged.delete(change.path);
           if(change.text===null)knownFiles=knownFiles.filter(path=>path!==change.path);
           else if(!knownFiles.includes(change.path))knownFiles.push(change.path);
@@ -276,6 +306,18 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     onManifestMerged(listener) {
       mergedListeners.add(listener);
       return () => void mergedListeners.delete(listener);
+    },
+    pinRemovals(files) {
+      const group = Object.keys(files);
+      for (const path of group) pinned.set(path, { text: files[path]!, group });
+    },
+    onRemovalRefused(listener) {
+      refusedListeners.add(listener);
+      return () => void refusedListeners.delete(listener);
+    },
+    onNotesCopied(listener) {
+      copiedListeners.add(listener);
+      return () => void copiedListeners.delete(listener);
     },
     async stamps() {
       if (!knownFiles.length) knownFiles = (await request(endpoint)).files as string[];

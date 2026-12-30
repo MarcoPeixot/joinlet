@@ -215,7 +215,7 @@
     "Web": [
       {
         "contains": "export interface WorkspaceState {",
-        "line": 29,
+        "line": 32,
         "path": "apps/web/src/workspace/workspace.ts",
         "snippet": "14ff4c74"
       },
@@ -2317,7 +2317,7 @@
       },
       {
         "contains": "'Joinlet Cloud'])('loads",
-        "line": 905,
+        "line": 906,
         "path": "apps/web/src/workspace/workspace.test.ts",
         "snippet": "d8e8366e"
       },
