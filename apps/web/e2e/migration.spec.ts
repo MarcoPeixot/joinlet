@@ -14,5 +14,6 @@ test('migrates the M1–M3 scratch diagram from localStorage into the first work
   await page.goto('/app/');
   await expect(page.locator('.react-flow__node[data-id="Seed"]')).toBeVisible();
   await expect.poll(() => readFile(page, 'diagrams/sem-titulo.strukt.json')).toContain('Seed');
-  expect(await page.evaluate(() => localStorage.getItem('strukt:scratch:v1'))).toBeNull();
+  // Cleared last, after the workspace is written and remembered.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('strukt:scratch:v1'))).toBeNull();
 });

@@ -9,6 +9,21 @@ test.describe('chat com a IA', () => {
     await expect(kafka(page)).toBeVisible();
   });
 
+  test('arrows and Delete in a focused conversation leave the selected node alone', async ({ page }) => {
+    await kafka(page).click();
+    await page.getByRole('button', { name: 'Chat com a IA' }).click();
+    const conversation = page.getByRole('log', { name: 'Mensagens da conversa' });
+    await conversation.focus();
+    await expect(conversation).toBeFocused();
+    // Where the node sits on the canvas, whatever the view does while the panel opens.
+    const place = () => kafka(page).evaluate((node: HTMLElement) => node.style.transform);
+    const before = await place();
+    for (const key of ['ArrowRight', 'ArrowDown', 'Delete', 'Backspace']) await page.keyboard.press(key);
+    await expect(kafka(page)).toHaveClass(/selected/);
+    await page.waitForTimeout(400); // a nudge glides to its place
+    expect(await place()).toBe(before);
+  });
+
   test('opens beside Configurações, sends the diagram JSON with the question and shows the answer', async ({ page }) => {
     let body: { messages: { role: string; content: string }[]; context: string; stream?: boolean } | null = null;
     await page.route('**/api/ai/chat', async (route) => {
