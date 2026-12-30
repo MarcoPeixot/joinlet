@@ -19,7 +19,7 @@ import { createRemoteAuth } from './auth';
 import type { RemoteAuthOptions } from './auth';
 import { GithubHttpError, githubApi, openAgentPull, openGithubWorkspace } from './githubWorkspace';
 import { createHostedBackend } from './hosted';
-import { webHosting } from './webHosting';
+import { buildFiles, webHosting } from './webHosting';
 import { accountDirectory } from './accountDirectory';
 import { noteError, requestLog } from './requestLog';
 
@@ -564,7 +564,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     catch { res.status(404).send('Frontend não compilado. Rode bun run build.'); }
   });
   app.use(hosting.docs(dist));
-  app.use(express.static(dist, { index: false }));
+  app.use(buildFiles(dist));
   app.use('/docs', express.static(`${dist}/docs`, { index: 'index.html' }));
   app.get(['/setup', '/setup/'], async (_req, res) => {
     try { res.type('html').send(await hosting.page(dist, 'setup/index.html')); }
