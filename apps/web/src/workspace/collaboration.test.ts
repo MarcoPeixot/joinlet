@@ -5,7 +5,7 @@ import { uiStore } from '../ui/uiStore';
 // The default gate saves the workspace first; these tests have none.
 vi.mock('./appWorkspace', () => ({ workspace: { flush: async () => {} } }));
 import { accessEnded, setAccessEndedHandler } from './accessEnded';
-import { CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator } from './collaboration';
+import { ACK_TIMEOUT_MS, CollaborationClient, MAX_DISCARDS, MAX_UPDATE_BYTES, closeCollaborationClient, closeCollaborationClients, collaborationClient, renameCollaborator } from './collaboration';
 import { unsentStore } from './unsent';
 
 class FakeSocket {
@@ -350,6 +350,30 @@ describe('unconfirmed edits', () => {
     join(socket);
     expect(client.pending).toBe(1);
     expect(client.dirty).toBe(true);
+    client.destroy();
+  });
+
+  it('leaves a connection that stopped answering, and says the text is not sent', async () => {
+    const { client } = make();
+    const socket = await connectedSocket();
+    join(socket);
+    client.doc.getText('content').insert(0, 'x');
+    await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS + 100);
+    expect(socket.readyState).toBe(3);
+    expect(unsentStore.getState().sync).toBe('offline');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeSocket.all).toHaveLength(2);
+    client.destroy();
+  });
+
+  it('keeps a quiet connection: nothing is waited for once it is confirmed', async () => {
+    const { client } = make();
+    const socket = await connectedSocket();
+    join(socket);
+    client.doc.getText('content').insert(0, 'x');
+    socket.receive(collaborationPacket(COLLAB_ACK));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(FakeSocket.all).toHaveLength(1);
     client.destroy();
   });
 
