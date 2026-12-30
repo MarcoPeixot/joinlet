@@ -1423,6 +1423,7 @@
   "Sem mudanças pendentes. Peça ao agente para criar ou editar um diagrama e atualize aqui.": "No pending changes. Ask the agent to create or edit a diagram and refresh here.",
   "Sem nível": "No level",
   "Sem pasta": "No folder",
+  "Não foi possível desfazer agora; tente de novo.": "Could not undo right now; try again.",
   "Sem perder o contexto.": "Without losing context.",
   "Sem permissão para a pasta.": "No permission for this folder.",
   "Sem permissão para abrir a pasta deste projeto.": "No permission to open this project's folder.",

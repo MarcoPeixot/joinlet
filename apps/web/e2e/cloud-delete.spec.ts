@@ -27,6 +27,8 @@ const row = (page: Page, title: string) => nav(page).getByRole('button', { name:
 
 async function signUp(page: Page) {
   const password = randomUUID();
+  // One address per account: the sign-up limit is per address and this file makes many.
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` });
   await page.goto(`${origin}/app/?lang=pt-BR`);
   await page.getByRole('button', { name: 'Criar uma conta' }).click();
   await page.getByLabel('E-mail', { exact: true }).fill(`${randomUUID()}@example.test`);
@@ -225,4 +227,99 @@ test('a tab loaded before this change works with this server: it can delete, and
   expect((await cloud.manifest()).docs).toEqual([]);
   // A stale write from it is refused the way it was before (500), so it does not merge the manifest and write again.
   expect((await cloud.post({ changes: [{ path: 'board.json', text: '{}', expected: 'stale' }] })).status()).toBe(500);
+});
+
+/** The tab loses one kind of request to the host; the test's own requests keep working. */
+async function cut(page: Page, which: (method: string, path: string | null) => boolean) {
+  const match = (url: URL) => url.pathname === '/api/remote/workspace';
+  await page.route(match, route => which(route.request().method(), new URL(route.request().url()).searchParams.get('path')) ? route.abort() : route.fallback());
+  return () => page.unroute(match);
+}
+const offline = () => true;
+const reads = (_: string, path: string | null) => path === 'docs/ata.md';
+const writes = (method: string) => method === 'POST';
+const unsaved = (page: Page) => page.getByRole('button', { name: 'Tentar de novo' });
+async function withDoc(page: Page) {
+  await signUp(page);
+  const cloud = await host(page);
+  await cloud.add('ata', 'Ata', '# Ata\n\nconteúdo\n');
+  await reload(page);
+  return cloud;
+}
+async function stored(page: Page, cloud: Awaited<ReturnType<typeof host>>) {
+  await expect.poll(async () => [(await cloud.manifest()).docs.map(d => d.slug), await cloud.read('docs/ata.md')], { timeout: 15_000 }).toEqual([['ata'], '# Ata\n\nconteúdo\n']);
+  await reload(page);
+  await expect(row(page, 'Ata')).toBeVisible();
+}
+
+for (const [name, which] of [['the file read', reads], ['everything', offline]] as const) test(`undo that cannot read (${name}) keeps the offer and loses nothing`, async ({ page }) => {
+  const cloud = await withDoc(page);
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  const back = await cut(page, which);
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await expect(page.getByText(/Não foi possível desfazer agora/)).toBeVisible();
+  await expect(row(page, 'Ata')).toHaveCount(0);
+  await back();
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await stored(page, cloud);
+});
+
+test('undo that cannot write shows "Não salvo" and stores the item when the network is back', async ({ page }) => {
+  const cloud = await withDoc(page);
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect.poll(async () => (await cloud.manifest()).docs.length).toBe(0);
+  const back = await cut(page, writes);
+  await page.getByRole('button', { name: /^Desfazer/ }).last().click();
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  await back();
+  await unsaved(page).click();
+  await stored(page, cloud);
+});
+
+test('a deletion that cannot read deletes nothing', async ({ page }) => {
+  const cloud = await withDoc(page);
+  const back = await cut(page, reads);
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect(page.getByText(/fetch/i).first()).toBeVisible();
+  await expect(row(page, 'Ata')).toBeVisible();
+  await back();
+  await stored(page, cloud);
+});
+
+test('a deletion that cannot write never leaves a listed item without its file', async ({ page }) => {
+  const cloud = await withDoc(page);
+  const back = await cut(page, writes);
+  await itemAction(page, 'Ata', 'Excluir');
+  await expect(unsaved(page)).toBeVisible({ timeout: 15_000 });
+  expect(await cloud.read('docs/ata.md')).toContain('conteúdo');
+  expect((await cloud.manifest()).docs.length).toBe(1);
+  await back();
+  await unsaved(page).click();
+  await expect.poll(async () => [(await cloud.manifest()).docs.length, await cloud.read('docs/ata.md')]).toEqual([0, null]);
+});
+
+for (const [name, which] of [['the file read', reads], ['the file write', writes], ['everything', offline]] as const) test(`creating without network (${name}) keeps the item and its name, and never writes over another`, async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  // Another writer takes the name: before the tab asks when it can still write, after when it cannot.
+  const other = () => cloud.create('docs', 'docs/ata-de-reuniao.md', 'ata-de-reuniao', 'Ata de Reunião', '# de outra pessoa\n');
+  if (which === reads) { await page.route(url => url.pathname === '/api/remote/revision', route => route.abort()); await other(); }
+  const back = await cut(page, which === reads ? (_, path) => !!path?.startsWith('docs/ata-de-reuniao') : which);
+  await createNamed(page, 'documento', 'Ata de Reunião');
+  await expect(row(page, 'Ata de Reunião')).toBeVisible();
+  if (which !== reads) await other();
+  await back();
+  if (await unsaved(page).isVisible()) await unsaved(page).click();
+  await expect.poll(async () => (await cloud.manifest()).docs.length, { timeout: 15_000 }).toBe(2);
+  expect(await cloud.read('docs/ata-de-reuniao.md')).toBe('# de outra pessoa\n');
+  const mine = (await cloud.manifest()).docs.find(d => d.slug !== 'ata-de-reuniao')!;
+  expect(await cloud.read(`docs/${mine.slug}.md`)).toContain('# Ata de Reunião');
+});
+
+test('a new document is titled as typed', async ({ page }) => {
+  await signUp(page);
+  const cloud = await host(page);
+  await createNamed(page, 'documento', 'Ata de Reunião');
+  await expect.poll(() => cloud.read('docs/ata-de-reuniao.md')).toContain('# Ata de Reunião');
 });
