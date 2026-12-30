@@ -29,7 +29,6 @@ registerTranslations({
   "Você cancelou a autorização no GitHub. Nada mudou.": "You cancelled the authorization on GitHub. Nothing changed.",
   "O GitHub não concluiu a autorização. Nada mudou.": "GitHub did not complete the authorization. Nothing changed.",
   "Tentar de novo": "Try again",
-  "Fechar aviso": "Close notice",
   "A conexão com GitHub ainda não foi habilitada pelo administrador do Joinlet.": "GitHub connections have not been enabled by the Joinlet administrator yet.",
   "Nenhum repositório com acesso de escrita foi encontrado. Instale a GitHub App nos repositórios desejados e confira suas permissões.": "No repositories with write access were found. Install the GitHub App on the desired repositories and check your permissions.",
   "Instalar ou configurar a GitHub App": "Install or configure the GitHub App",
