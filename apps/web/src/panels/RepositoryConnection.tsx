@@ -1,4 +1,5 @@
-import {repositoryMessage} from './repositoryMessages';
+import {problemMessage,repositoryMessage} from './repositoryMessages';
+import {githubReturn,PullRequestLink,syncCloudRepository} from './repositoryWatch';
 import { useEffect, useState, useRef } from 'react';
 import { zipFiles } from '@strukt/workspace/zip';
 import { downloadBlob } from '../export/png';
@@ -16,7 +17,7 @@ import { importFolderArchitecture, openConnectedRepository, openFolderPicker } f
 import { canPickFolder, pickFolder } from '../workspace/folder';
 
 const PHASE: Record<string,string> = { queued:'Aguardando análise',folder:'Escolha a pasta no computador',git:'Verificando Git',files:'Lendo arquivos',architecture:'Analisando arquitetura',sync:'Gravando arquitetura',ready:'Arquitetura atualizada',review:'Revisão necessária',paused:'Análise pendente',conflict:'Conflito encontrado',disconnected:'Conector desconectado',error:'Não foi possível sincronizar' };
-type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch?:string;updated?:number;pendingWrites?:number};
+type Connection = RepositoryStatus & {kind?:'local'|'github';repo?:string;branch?:string;updated?:number;pendingWrites?:number;pullRequest?:{url:string;state:string}};
 /** The first architecture has been written; later syncs and AI refinement may still be pending. */
 const settled=(c:Connection)=>!!c.persistedRevision&&['ready','paused','review'].includes(c.phase);
 // "Paused" with a written architecture only means the optional AI pass has not run: the diagram exists.
@@ -30,7 +31,7 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   const opening=useRef<string|null>(null);
   const autoListed=useRef(false);
   const request=async(path:string,body?:unknown)=>{const response=await fetch(path,body===undefined?{headers:requestAuthHeaders()}:{method:'POST',headers:{'content-type':'application/json',...requestAuthHeaders()},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(Error(data.error??uiText('Não foi possível conectar o repositório.')),{status:response.status,code:data.code});return data;};
-  useEffect(()=>{let active=true;const poll=async()=>{try{const data=await request('/api/repositories');if(active){setAvailable(true);setConnections(data.connections);setGithubConfigured(data.githubConfigured===true);setGithubInstallUrl(data.githubInstallUrl??null);setGithubConnected(data.githubConnected===true);}}catch{if(active)setAvailable(false);}};void poll();const timer=setInterval(()=>void poll(),1500);return()=>{active=false;clearInterval(timer);};},[]);
+  useEffect(()=>{let active=true;const poll=async()=>{try{const data=await request('/api/repositories');const shown=cloud?await syncCloudRepository<Connection>(data.connections):data.connections;if(active){setAvailable(true);setConnections(shown);setGithubConfigured(data.githubConfigured===true);setGithubInstallUrl(data.githubInstallUrl??null);setGithubConnected(data.githubConnected===true);}}catch{if(active)setAvailable(false);}};void poll();const timer=setInterval(()=>void poll(),1500);return()=>{active=false;clearInterval(timer);};},[]);
   const run=async(work:()=>Promise<void>)=>{setBusy(true);setError(null);try{await work();}catch(error){setError(String(error instanceof Error?error.message:error));}finally{setBusy(false);}};
   const connect=async(dir:string)=>{const job=await request('/api/repositories',{dir,locale:getLocale()});pendingOpen.current=job.id;setConnections([job]);};
   useEffect(()=>{
@@ -56,12 +57,13 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
   useEffect(()=>{
     if(!cloud||!githubConfigured||!githubConnected||reposLoaded||connections.length>0||autoListed.current)return;
     autoListed.current=true;
-    void listRepos().catch(()=>setGithubConnected(false));
+    void listRepos().catch(error=>{setGithubConnected(false);setError(String(error instanceof Error?error.message:error));});
   },[cloud,githubConfigured,githubConnected,reposLoaded,connections.length]);
   const pick=()=>run(async()=>{if(!available){setInstructions(true);return;}const result=await request('/api/repositories/pick',{});if(result.path){setPath(result.path);await connect(result.path);}});
   // The picker needs the click's user gesture: it is the first thing the handler does.
   const analyzeFolder=()=>run(async()=>{const handle=await pickFolder('read');if(!handle)return;setImported(null);setAnalyzing(true);try{setImported(await importFolderArchitecture(handle));}finally{setAnalyzing(false);}});
   const listRepos=async()=>{const data=await request('/api/repositories/github/repos');setRepos(data.repos);setReposLoaded(true);if(data.repos.length===1)await chooseRepo(data.repos[0].name,data.repos);};
+  const authorize=()=>run(async()=>{const auth=await request('/api/repositories/github/authorize',{});window.location.assign(auth.url);});
   const loadRepos=()=>run(async()=>{try{await listRepos();}catch(error){if(!['github_authorization_required','github_authorization_expired'].includes((error as {code?:string}).code??''))throw error;const auth=await request('/api/repositories/github/authorize',{});window.location.assign(auth.url);}});
   const chooseRepo=async(name:string,list=repos)=>{setRepo(name);setBranch(list.find(r=>r.name===name)?.branch??'');const data=await request(`/api/repositories/github/branches?repo=${encodeURIComponent(name)}`);setBranches(data.branches);};
   return <section className="flex flex-col gap-3 rounded-panel border border-line bg-panel p-3">
@@ -74,6 +76,7 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
       {!available&&canPickFolder()&&<Button variant="secondary" onClick={()=>void openFolderPicker()}>{uiText('Abrir pasta no navegador (limitado)')}</Button>}
       {!available&&<p className="text-caption text-muted">{canPickFolder()?uiText('Acesso direto do navegador: salva .arch; Git e acompanhamento em segundo plano exigem o conector.'):uiText('Execute joinlet open no computador para habilitar pasta, Git e análise do projeto.')}</p>}
     </>}
+    {cloud&&(githubReturn()==='denied'||githubReturn()==='failed')&&<div role="alert" className="flex flex-col items-start gap-2 text-caption"><p>{uiText(githubReturn()==='denied'?'Você cancelou a autorização no GitHub. Nada mudou.':'O GitHub não concluiu a autorização. Nada mudou.')}</p><Button size="sm" disabled={busy} onClick={()=>void authorize()}>{uiText('Tentar de novo')}</Button></div>}
     {cloud&&available&&connections.length===0&&<>
       {canPickFolder()&&<>
         <Button variant="primary" disabled={busy} icon={<FolderOpen size={14}/>} onClick={()=>void analyzeFolder()}>{uiText('Escolher pasta do projeto')}</Button>
@@ -103,7 +106,9 @@ export function RepositoryConnection({ cloud = false }: { cloud?: boolean }) {
       {connection.git&&!connection.git.repository&&<p className="text-caption text-muted">{uiText(connection.git.available?'Pasta sem Git; a sincronização local continua disponível.':'Git não está instalado; a sincronização da pasta continua disponível.')}</p>}
       <p className="text-caption text-muted">{uiText('Cobertura parcial: fontes reconhecidas e evidências verificadas.')}</p>
       {connection.pending.map(p=><p key={p} className="text-caption text-muted">{repositoryMessage(p)}</p>)}
-      {connection.error&&<p role="alert" className="text-caption text-danger">{repositoryMessage(connection.error)}</p>}
+      {connection.error&&<p role="alert" className="text-caption text-danger">{problemMessage(connection)}</p>}
+      {connection.problem==='authorization'&&<Button size="sm" disabled={busy} onClick={()=>void authorize()}>{uiText('Autorizar GitHub de novo')}</Button>}
+      {connection.pullRequest&&<PullRequestLink pull={connection.pullRequest}/>}
       {connection.proposals.map(p=><details key={p.id} className="text-caption"><summary>{p.summary}</summary><p>{p.reason}</p><div className="flex gap-2 py-2">{p.ops.length>0&&<Button size="sm" disabled={busy} onClick={()=>void run(async()=>{await request(`/api/repositories/${connection.id}/proposals/${p.id}`,{action:'apply'});})}>{uiText('Aplicar proposta')}</Button>}<Button size="sm" variant="ghost" disabled={busy} onClick={()=>void run(async()=>{await request(`/api/repositories/${connection.id}/proposals/${p.id}`,{action:'dismiss'});})}>{uiText('Dispensar')}</Button></div>{p.refs.map(r=><code className="block" key={`${r.path}:${r.line}`}>{r.path}:{r.line}</code>)}</details>)}
       {settled(connection)&&<AgentNextStep url={agentMcpUrl()??window.location.origin+'/mcp'}/>}
       <div className="flex flex-wrap gap-2">

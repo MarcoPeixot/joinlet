@@ -3,7 +3,7 @@ import type { DiagramOp } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import type { EdgeRouter } from '@strukt/layout';
 import { createMemoryAdapter, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles } from '@strukt/workspace';
-import type { Manifest } from '@strukt/workspace';
+import type { Manifest, StorageAdapter } from '@strukt/workspace';
 import { readCollaborativeDiagram, seedCollaborativeDiagram } from '@strukt/workspace/collaboration';
 import type { Saver } from '@strukt/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1235,4 +1235,41 @@ it('updates an existing local workspace schema so canvas frame properties valida
   const { workspace, adapter } = await setup({ 'strukt.json': printManifest({ version: 1, name: 'Projeto', diagrams: [], docs: [], sketches: [] }), 'strukt.schema.json': '{"old":true}' });
   await workspace.flush();
   expect(JSON.parse(adapter.files.get('strukt.schema.json')!).$defs.group.properties.canvasFrame).toMatchObject({ type: 'boolean' });
+});
+
+it.each(['while the answer is on its way', 'and the host has not answered the creation yet'])('gives up a background reload when the person creates something %s', async (when) => {
+  const memory = createMemoryAdapter();
+  let answer: (() => void) | null = null, claimed: (() => void) | null = null, hold = false;
+  const forgotten = vi.fn();
+  const adapter: StorageAdapter = {
+    ...memory, label: 'Joinlet Cloud',
+    checkpoint: () => forgotten,
+    async snapshot() {
+      // What the host had when it was asked.
+      const then = new Map(await Promise.all((await memory.list()).map(async (path) => [path, await memory.read(path)] as const)));
+      if (hold) await new Promise<void>((done) => { answer = done; });
+      return async (path: string) => then.get(path) ?? null;
+    },
+    async write(path, text) {
+      if (hold && when.startsWith('and') && path === 'docs/reembolsos.md') await new Promise<void>((done) => { claimed = done; });
+      await memory.write(path, text);
+    },
+  };
+  const workspace = createWorkspace(createDiagramStore(), { saveDelay: 0 });
+  await workspace.open(adapter, () => newWorkspace('Loja'));
+  hold = true;
+  const reading = workspace.reload({ keepEdits: true });
+  await vi.waitFor(() => expect(answer).not.toBeNull());
+  const creating = workspace.create('doc', 'Reembolsos');
+  if (when.startsWith('and')) await vi.waitFor(() => expect(claimed).not.toBeNull());
+  else await creating;
+  answer!();
+  await expect(reading).rejects.toThrow('changed while it was being read');
+  claimed = claimed as (() => void) | null;
+  claimed?.();
+  await creating;
+  expect(workspace.store.getState().data!.manifest.docs.map((doc) => doc.title)).toEqual(['Reembolsos']);
+  await workspace.flush();
+  expect(await memory.read('docs/reembolsos.md')).toContain('Reembolsos');
+  expect(await memory.read('strukt.json')).toContain('Reembolsos');
 });

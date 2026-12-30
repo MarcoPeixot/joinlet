@@ -24,6 +24,7 @@ const fake=async(input:RequestInfo|URL,init?:RequestInit)=>{
  if(path==='/repos/org/repo')return json({id:1,default_branch:'main',permissions:{push:true}});
  if(path==='/repos/org/repo/pulls'&&method==='GET')return json(pulls);
  if(path==='/repos/org/repo/pulls'&&method==='POST'){pullCount++;const p={html_url:'https://github.com/org/repo/pull/1',body:body.body,head:{ref:body.head,repo:{full_name:'org/repo'}}};pulls.push(p);return json(p);}
+ if(path==='/repos/org/repo/pulls/1')return json({...pulls[0],state:'open'});
  const ref=path.match(/^\/repos\/org\/repo\/git\/ref\/heads\/(.+)$/);
  if(ref)return refs.has(ref[1]!)?json({object:{sha:refs.get(ref[1]!)}}):json({},404);
  if(path==='/repos/org/repo/git/refs'&&method==='POST'){refs.set(body.ref.replace('refs/heads/',''),body.sha);return json({});}
@@ -54,7 +55,7 @@ try{
  let state=remote.repositories.queue.get(connected.id)!;assert.ok(JSON.parse(state.status).persistedRevision, state.status);assert.equal(commitCount,1);assert.equal(pullCount,1);
  const published=flatTrees.get(commits.get(JSON.parse(state.status).persistedRevision)!.tree.sha)!;
  for(const path of ['AGENTS.md','CLAUDE.md'])assert.match(blobs.get(published.get(path)!)!,/\.arch\/context\/ARCHITECTURE\.md/);
- const manifest=JSON.parse((await remote.hosted.store.adapter(workspace).read('strukt.json'))!);assert.equal(manifest.diagrams.find((d:{slug:string})=>d.slug==='repository').title,'Visão geral — repo');
+ const manifest=JSON.parse((await remote.hosted.store.adapter(workspace).read('strukt.json'))!);assert.equal(manifest.diagrams.find((d:{slug:string})=>d.slug==='repository').title,'Visão geral — GitHub project');
  sourceFiles.set('src/api.ts',blob('import redis from "redis";\nexport const api=redis;\n'));refs.set('main',commit(sourceFiles,[refs.get('main')!]));remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();
  state=remote.repositories.queue.get(connected.id)!;assert.equal(JSON.parse(state.status).analyzedRevision,refs.get('main'));assert.equal(pullCount,1);assert.equal(commitCount,2);assert.match((await remote.hosted.store.adapter(workspace).read('diagrams/repository.strukt.json'))! ,/redis/);
  remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();assert.equal(commitCount,2);assert.equal(pullCount,1);
@@ -66,7 +67,7 @@ try{
   const listed=async(cookie:string)=>(await(await fetch(base+'/api/agents',{headers:{cookie}})).json() as {agents:{id:string;repositoryToken?:boolean;target:string;usedAt:number|null}[]}).agents;
   const mine=`joinlet_session=${session.token}`,other=remote.auth.accounts.register('someone-else@example.test','synthetic')!,otherSession=remote.auth.createWebSession(other.id);
   const disconnect=(cookie:string,csrf:string)=>fetch(base+'/api/agents/disconnect',{method:'POST',headers:{cookie,'x-strukt-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({id:`repository:${connected.id}`})});
-  const[entry]=await listed(mine);assert.ok(entry?.repositoryToken);assert.equal(entry.target,'repo');assert.ok(entry.usedAt);
+  const[entry]=await listed(mine);assert.ok(entry?.repositoryToken);assert.equal(entry.target,'GitHub project');assert.ok(entry.usedAt);
   assert.deepEqual(await listed(`joinlet_session=${otherSession.token}`),[]);
   assert.equal((await disconnect(`joinlet_session=${otherSession.token}`,otherSession.csrf)).status,404);
   assert.equal((await disconnect(mine,'wrong')).status,401);

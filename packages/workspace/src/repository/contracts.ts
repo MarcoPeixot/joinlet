@@ -36,9 +36,6 @@ export function repositoryLocale(value: unknown): RepositoryLocale { return type
 export type RepositoryView = 'auto' | 'modules' | 'dependencies';
 export interface RepositoryConfig { version: 1; locale?: RepositoryLocale; view?: RepositoryView; diagram: string; include: string[]; exclude: string[]; ai: boolean; maxFiles: number; maxBytes: number; maxAiCalls: number }
 export interface RepositoryStatus {
-  /** Why nothing is being synchronized or drawn, for the person to act on. */
-  problem?: 'folder_missing' | 'no_code' | null;
- 
   id: string; phase: RepositoryPhase; completed: number; total: number;
   analyzedRevision: string | null; persistedRevision: string | null;
   coverage: 'none' | 'partial'; pending: string[]; proposals: RepositoryProposal[];
@@ -46,6 +43,10 @@ export interface RepositoryStatus {
   git?: { available: boolean; version: string; repository: boolean; branch: string | null; upstream: string | null; ahead: number | null; behind: number | null; remoteFresh: boolean; dirty: boolean };
   error?: string; initialized?: boolean; root?: string;
   knowledge?: {documents:number;connections:number};
+  /** Why nothing is being synchronized, drawn (`folder_missing`, `no_code`) or published, for the person to act on. */
+  problem?: string | null;
+  /** Cloud GitHub connections: changes when the workspace was rewritten. */
+  updatedWorkspace?: string;
 }
 export interface RepositoryJob extends RepositoryStatus { created: number; updated: number }
 export const REPOSITORY_CONFIG = 'repository.json';

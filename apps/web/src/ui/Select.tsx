@@ -41,10 +41,11 @@ export function Select({ label, value, options, onChange, placeholder, disabled 
               <RadixSelect.Item
                 key={option}
                 value={option}
-                className="relative flex h-8 pointer-coarse:h-10 cursor-default select-none items-center gap-2 rounded-[8px] px-2 text-body text-ink outline-none transition-colors duration-(--sk-motion-fast) data-disabled:opacity-40"
+                className="relative flex min-h-8 shrink-0 pointer-coarse:min-h-10 cursor-default select-none items-center gap-2 rounded-[8px] px-2 py-1 text-body text-ink outline-none transition-colors duration-(--sk-motion-fast) data-disabled:opacity-40"
               >
-                <RadixSelect.ItemText>{option}</RadixSelect.ItemText>
-                <RadixSelect.ItemIndicator className="ml-auto flex text-accent">
+                {/* A long name (a branch) wraps inside its own row. */}
+                <span className="min-w-0 flex-1 break-all"><RadixSelect.ItemText>{option}</RadixSelect.ItemText></span>
+                <RadixSelect.ItemIndicator className="ml-auto flex shrink-0 text-accent">
                   <Check size={14} />
                 </RadixSelect.ItemIndicator>
               </RadixSelect.Item>
