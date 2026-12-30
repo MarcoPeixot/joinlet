@@ -21,6 +21,8 @@ async function host(wrap: (disk: StorageAdapter) => StorageAdapter & { flush?: (
   await disk.write('strukt.json', printManifest(data.manifest));
   await disk.write(FILE, 'inicio\n');
   const records = new Map<string, PersistedCollaborationRoom>();
+  /** `stale`: the files are written but the database keeps the older baseline, as the previous version left it. */
+  const database = { stale: false };
   /** A new store over the same files and database: the server started again. */
   const start = async (adapter = wrap(disk)) => {
     const errors: string[] = [];
@@ -30,7 +32,7 @@ async function host(wrap: (disk: StorageAdapter) => StorageAdapter & { flush?: (
         load: async (name) => records.get(name) ?? null,
         append: async (name, update) => { records.get(name)!.updates.push(update); },
         replace: async (name, state, baseline) => { records.set(name, { updates: [state], baseline }); },
-        baseline: async (name, baseline) => { records.get(name)!.baseline = baseline; },
+        baseline: async (name, baseline) => { if (!database.stale) records.get(name)!.baseline = baseline; },
       },
       onError: (_room, error) => { errors.push(String(error)); },
       onProjected: () => void rooms.projected(ROOM),
@@ -49,9 +51,15 @@ async function host(wrap: (disk: StorageAdapter) => StorageAdapter & { flush?: (
       await rooms.receive(ROOM, peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc, vector)));
       await vi.advanceTimersByTimeAsync(wait);
     };
-    return { rooms, type, screen, got, errors };
+    /** Rewrites `word`; the server stops before writing it anywhere but the database. */
+    const rewrite = async (word: string, by: string) => {
+      const vector = Y.encodeStateVector(doc), at = screen().indexOf(word);
+      doc.transact(() => { doc.getText('content').delete(at, word.length); doc.getText('content').insert(at, by); });
+      await rooms.receive(ROOM, peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(doc, vector)));
+    };
+    return { rooms, type, rewrite, screen, got, errors };
   };
-  return { disk, start, file: () => disk.read(FILE) };
+  return { disk, database, start, file: () => disk.read(FILE) };
 }
 
 const TYPED = 'inicio\nAAA BBB CCC ';
@@ -102,5 +110,45 @@ describe('a save that fails after the files were written', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(again.screen()).toBe(TYPED);
     expect(await file()).toBe(TYPED);
+  });
+});
+
+describe('a room whose host stopped with the file and the database apart', () => {
+  /** The host dies with 'AAA ' in the file and 'BBB ' only in the database; `after` then changes the file. */
+  async function killed({ stale = false, after }: { stale?: boolean; after?: string } = {}) {
+    const { disk, database, start } = await host((files) => files);
+    const first = await start();
+    database.stale = stale;
+    await first.type('AAA ');
+    await first.type('BBB ', 0);
+    vi.clearAllTimers();
+    database.stale = false;
+    if (after !== undefined) await disk.write(FILE, after);
+    const again = await start(disk);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await disk.read(FILE)).toBe(again.screen());
+    return again.screen();
+  }
+
+  it('keeps the newer database text when the file is one the room wrote, typing nothing twice', async () => {
+    expect(await killed({ stale: true })).toBe('inicio\nAAA BBB ');
+  });
+
+  it('takes a line added outside and the typing on another, nothing twice and no heading', async () => {
+    expect(await killed({ after: 'agente\ninicio\nAAA ' })).toBe('agente\ninicio\nAAA BBB ');
+  });
+
+  it('keeps both of what was added at the same point, without a warning', async () => {
+    expect(await killed({ after: 'inicio\nAAA ZZZ ' })).toBe('inicio\nAAA BBB ZZZ ');
+  });
+
+  it('keeps both texts of a stretch both sides rewrote, with a warning', async () => {
+    const { disk, start } = await host((files) => files);
+    const first = await start();
+    await first.rewrite('inicio', 'da sala');
+    vi.clearAllTimers();
+    await disk.write(FILE, 'de fora\n');
+    const text = (await start(disk)).screen();
+    for (const piece of ['da sala', 'de fora', 'Aviso do Joinlet']) expect(text.split(piece)).toHaveLength(2);
   });
 });

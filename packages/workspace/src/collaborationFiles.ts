@@ -1,6 +1,7 @@
-import { lineHunks } from '@strukt/core';
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
+import { mergeTexts, textSplices } from './collaborationMerge';
+import type { MergeCase } from './collaborationMerge';
 import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
@@ -78,31 +79,41 @@ export function projectedCollaborationFiles(
   return { [diagramPath(item.slug)]: json, [layoutPath(item.slug)]: positions };
 }
 
-/** Import a file edit made by CLI/MCP; a competing text edit is reported as a conflict. */
-export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>): void {
+/**
+ * Whether `disk` is a text the room itself had after `baseline`: a file it wrote and did not get to record. It is
+ * behind the database, so importing it would bring back what was typed over since.
+ */
+export function writtenByRoom(updates: Uint8Array[], baseline: string, disk: string): boolean {
+  const replay = new Y.Doc();
+  try {
+    const text = replay.getText('content');
+    // The text is only built when its length fits: building a large one after every update takes too long.
+    const is = (value: string) => text.length === value.length && text.toString() === value;
+    let passed = false;
+    for (const update of updates) {
+      Y.applyUpdate(replay, update);
+      if (is(baseline)) passed = true;
+      else if (passed && is(disk)) return true;
+    }
+    return false;
+  } finally { replay.destroy(); }
+}
+
+/** Import a file edit made by CLI/MCP; a text the doc also moved on from is merged with it (see `mergeTexts`). */
+export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>, how: MergeCase = 'live'): void {
   if (item.kind === 'doc') {
     const old = before[docPath(item.slug)] ?? '';
-    const next = after[docPath(item.slug)] ?? '';
-    if (old === next) return;
+    const file = after[docPath(item.slug)] ?? '';
+    if (old === file) return;
     const text = doc.getText('content');
-    if (text.toString() !== old) throw new CollaborationRefusal('Documento alterado simultaneamente fora da sessão. Resolva o conflito antes de publicar.');
-    // One edit per changed block, last first: what a peer is typing between two of them stays where it is.
-    const lines = old.split(/(?<=\n)/);
-    const offsets = [0];
-    for (const line of lines) offsets.push(offsets.at(-1)! + line.length);
+    const current = text.toString();
+    const next = current === old ? file : mergeTexts(old, current, file, how);
+    // Only what differs is touched, so a peer's concurrent typing stays where it was. Insert before deleting: the new
+    // text keeps the removed text as its right neighbour, so an insert after that text stays after it.
     doc.transact(() => {
-      for (const hunk of lineHunks(lines, next.split(/(?<=\n)/)).reverse()) {
-        const from = offsets[hunk.start]!;
-        const was = old.slice(from, offsets[hunk.end]!), now = hunk.lines.join('');
-        let prefix = 0;
-        while (prefix < was.length && prefix < now.length && was[prefix] === now[prefix]) prefix++;
-        let suffix = 0;
-        while (suffix < was.length - prefix && suffix < now.length - prefix && was[was.length - 1 - suffix] === now[now.length - 1 - suffix]) suffix++;
-        // Insert before deleting: the new text keeps the removed text as its right neighbour, so a peer's concurrent
-        // insert after that text stays after it (deleting first lets Yjs place both by client id).
-        const inserted = now.slice(prefix, now.length - suffix);
-        text.insert(from + prefix, inserted);
-        text.delete(from + prefix + inserted.length, was.length - prefix - suffix);
+      for (const { at, remove, insert } of textSplices(current, next)) {
+        text.insert(at, insert);
+        text.delete(at + insert.length, remove);
       }
     });
     return;
