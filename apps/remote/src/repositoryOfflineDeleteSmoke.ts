@@ -3,7 +3,7 @@
 // `bun apps/remote/src/repositoryOfflineDeleteSmoke.ts`
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, cp, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, cp, rename, chmod, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -30,7 +30,7 @@ async function scenario(withGit: boolean) {
   const request = (path: string, body?: unknown) => fetch(origin + path, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `joinlet_session=${session.token}`, 'x-strukt-csrf': session.csrf, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const storage = remote.hosted.store.adapter(workspace);
   const save = async (path: string, text: string) => assert.equal((await request('/api/remote/workspace', { repo: workspace, path, text, expected: await storage.read(path) })).status, 200, path);
-  type State = { id: string; phase: string; pendingWrites: number; conflicts: string[]; error?: string };
+  type State = { id: string; phase: string; pendingWrites: number; conflicts: string[]; error?: string; pending: string[] };
   const state = async () => ((await (await request('/api/repositories')).json()) as { connections: State[] }).connections[0];
   let child: ReturnType<typeof spawn> | undefined, output = '';
   const start = (pair?: string) => {
@@ -145,6 +145,57 @@ async function scenario(withGit: boolean) {
     assert.notEqual((await state())!.phase, 'error');
     assert.equal(await storage.read('docs/ghost.md'), null);
     assert.equal(await disk('docs/ghost.md'), null);
+    if (withGit) return;
+
+    // A bad file never stops the others, is never read as deleted, and is named: on screen and once in the terminal.
+    await add('locked', 'large', 'linked');
+    const arch = join(root, '.arch'), names = ['docs/Anotação.md', 'docs/minha nota.md', 'docs/🚀.md'];
+    const bad = ['docs/locked.md', 'docs/large.md', 'docs/linked.md', 'sketches/closed', ...names];
+    const cloud = async () => Promise.all(['locked', 'large', 'linked'].map((slug) => storage.read(`docs/${slug}.md`)));
+    const listed = async () => (await state())!.pending.filter((line) => line.startsWith('Left out'));
+    const mark = output.length, said = (path: string) => output.slice(mark).split(`Ficou de fora: .arch/${path} (`).length - 1;
+    for (const path of names) await writeFile(join(arch, path), '# note\n');
+    for (const path of ['.DS_Store', 'docs/.DS_Store', 'docs/late.md~']) await writeFile(join(arch, path), 'junk');
+    await mkdir(join(arch, 'sketches', 'closed'), { recursive: true }); await mkdir(join(arch, 'docs', '.hidden'));
+    await chmod(join(arch, 'sketches', 'closed'), 0); await chmod(join(arch, 'docs', '.hidden'), 0);
+    await chmod(join(arch, 'docs/locked.md'), 0);
+    await writeFile(join(arch, 'docs/large.md'), 'x'.repeat(1_500_000));
+    await rm(join(arch, 'docs/linked.md')); await writeFile(join(root, 'elsewhere.md'), '# elsewhere\n'); await symlink(join(root, 'elsewhere.md'), join(arch, 'docs/linked.md'));
+    await writeFile(join(arch, 'docs/late.md'), '# late\n\nArrives past the bad ones.\n');
+    const unharmed = async () => {
+      await wait('every bad file is listed', async () => (await listed()).length === bad.length);
+      for (const path of bad) assert.equal((await listed()).filter((line) => line.endsWith(`: ${path}`)).length, 1, path);
+      assert.deepEqual(await cloud(), ['# locked\n', '# large\n', '# linked\n']);
+      assert.notEqual((await state())!.phase, 'error', (await state())!.error);
+    };
+    await wait('the others arrive', async () => (await storage.read('docs/late.md'))?.includes('past the bad ones') === true);
+    await unharmed();
+    await new Promise((done) => setTimeout(done, 3000));
+    for (const path of bad) assert.equal(said(path), 1, `said once: ${path}\n${output.slice(mark)}`);
+    await stop(); start();
+    await new Promise((done) => setTimeout(done, 5000));
+    await unharmed();
+    // Edited in the Joinlet while it stays out: the file is not written over; it gets the edit once it can.
+    await save('docs/locked.md', '# edited in the Joinlet\n');
+    await new Promise((done) => setTimeout(done, 3000));
+    await chmod(join(arch, 'docs/locked.md'), 0o644);
+    assert.equal(await disk('docs/locked.md'), '# locked\n');
+    await wait('permission back', async () => (await disk('docs/locked.md')) === '# edited in the Joinlet\n' && !(await listed()).some((line) => line.endsWith('locked.md')));
+
+    // Each leaves the list and goes up as soon as it is put right.
+    await chmod(join(arch, 'sketches', 'closed'), 0o755);
+    await writeFile(join(arch, 'docs/large.md'), '# large\n\nSmall again.\n');
+    await rm(join(arch, 'docs/linked.md')); await writeFile(join(arch, 'docs/linked.md'), '# linked\n\nA copy.\n');
+    await rename(join(arch, 'docs/minha nota.md'), join(arch, 'docs/minha-nota.md'));
+    await rm(join(arch, 'docs/Anotação.md')); await rm(join(arch, 'docs/🚀.md'));
+    await wait('all put right', async () => (await listed()).length === 0 && (await storage.read('docs/large.md'))?.includes('Small again') === true
+      && (await storage.read('docs/linked.md'))?.includes('A copy') === true && (await storage.read('docs/minha-nota.md')) !== null);
+
+    // Thousands of them still fit in the status the Joinlet stores.
+    await Promise.all(Array.from({ length: 3000 }, (_, index) => writeFile(join(arch, 'docs', `nota número ${index} ${'x'.repeat(150)}.md`), '# n\n')));
+    await wait('the list is bounded', async () => (await listed()).includes('Left out, more files not listed here: 2900'));
+    assert.ok(JSON.stringify(await state()).length < 200_000);
+    await chmod(join(arch, 'docs', '.hidden'), 0o755);
   } finally {
     await stop(); remote.drain(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done())); remote.auth.close();
     await rm(root, { recursive: true, force: true }); await rm(config, { recursive: true, force: true });

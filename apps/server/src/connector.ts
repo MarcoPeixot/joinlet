@@ -1,6 +1,6 @@
 import { serve, file } from 'bun';
 import { existsSync, watch } from 'node:fs';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { say, NO_CODE } from './terminal';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -9,7 +9,7 @@ import { createApp } from './app';
 import { createRepositoryService, chooseRepositoryFolder } from './repositories';
 import { localRepositoryAi } from './localRepositoryAi';
 import { createFsAdapter } from '@strukt/workspace/fs';
-import { isSyncedPath } from './collaborationHttp';
+import { pendingList, scanArch, terminalLine, type ArchScan } from './connectorScan';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { RepositoryAnalyzer, RepositoryStatus } from '@strukt/workspace/repository-contracts';
 import { REPOSITORY_STATE, RepositoryProviderNotConfigured, repositoryLocale } from '@strukt/workspace/repository-contracts';
@@ -92,8 +92,8 @@ const generatedItems=async(dir:string):Promise<Set<string>>=>{
  * commit or another branch deletes nothing: those files were never there. Every item of the person gone at once deletes nothing either:
  * that reads as a lost folder, whatever the cause.
  */
-async function deletedWhileOff(dir:string,memory:SentMemory,{head,moves}:{head:string|null;moves:number}):Promise<string[]> {
-  const gone=memory.paths.filter(path=>!existsSync(join(dir,'.arch',path)));
+async function deletedWhileOff(dir:string,memory:SentMemory,scan:ArchScan,{head,moves}:{head:string|null;moves:number}):Promise<string[]> {
+  const gone=memory.paths.filter(path=>!scan.isLeftOut(path)&&!existsSync(join(dir,'.arch',path)));
   const generated=await generatedItems(dir);
   const item=(path:string)=>/^(diagrams\/[^/]+\.strukt\.json$|docs\/|sketches\/)/.test(path)&&!generated.has(path);
   if(!gone.length||(gone.some(item)&&gone.filter(item).length===memory.paths.filter(item).length))return [];
@@ -150,7 +150,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const analyzer:RepositoryAnalyzer={overview:true,analyze:input=>post('/api/repository-connector/analyze',input)};
   let state:ConnectorStatus={seenAt:0},reporting:Promise<void>=Promise.resolve();
   const report=(patch:Partial<ConnectorStatus>)=>{reporting=reporting.then(()=>{state={...state,...patch};return saveConnectorStatus(origin.origin,credentials.id,state);}).catch(()=>{});return reporting;};
-  const service=createRepositoryService(()=>analyzer), uploaded=new Map<string,string>();
+  const service=createRepositoryService(()=>analyzer,{skipUnreadable:true}), uploaded=new Map<string,string>();
   let uploading:Promise<void>=Promise.resolve(), emptyWarned=false, missing=false, shown='';
   /** Loaded when a folder is selected and used by its first complete upload. */
   let remembered:SentMemory|null=null;
@@ -166,24 +166,39 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
     // Missing files are for the upload to report first: the new commit alone must not hide them.
     if([...uploaded.keys()].every(path=>existsSync(join(current!,'.arch',path))))await remember(current,await gitPosition(current));
   });return uploading;};
+  /** What the terminal was already told, so that each file is said once while nothing changes. */
+  let said=new Set<string>(), leftOut:ArchScan['leftOut']=new Map(), leftOutSeen='', staysOut:ArchScan['isLeftOut']=()=>false;
+  const tell=({leftOut:found,isLeftOut}:ArchScan)=>{
+    const now=new Set<string>();
+    for(const[path,reason]of found){const key=reason+' '+path;now.add(key);if(!said.has(key))io.err(terminalLine(path,reason));}
+    said=now;leftOut=found;staysOut=isLeftOut;
+  };
+  /** Permission given back does not always reach the folder watcher: look at what stayed out. */
+  const signature=async()=>(await Promise.all([...leftOut.keys()].map(path=>lstat(join(current!,'.arch',path)).then(info=>`${info.mode}:${info.size}:${info.mtimeMs}`,()=>'gone')))).join();
   /** `recheck`: files whose real state the Joinlet must learn now, missing ones included, to redo a write that failed. */
   const upload=(ack?:string,recheck:string[]=[])=>{
     uploading=uploading.catch(()=>{}).then(async()=>{
       // A folder that was moved lists no files: that must never read as "everything was deleted".
       if(!current||!lastStatus||!existsSync(current))return;
-      const storage=createFsAdapter(join(current,'.arch')),files:Record<string,string|null>={};
+      const scan=await scanArch(join(current,'.arch')),files:Record<string,string|null>={};
+      tell(scan);leftOutSeen=await signature();
       const stable=lastStatus.persistedRevision && ['ready','review','paused'].includes(lastStatus.phase);
-      const paths=stable?(await storage.list()).filter(isSyncedPath):[],at=stable?await gitPosition(current):{head:null,moves:0};
+      const at=stable?await gitPosition(current):{head:null,moves:0};
       // A .arch that was just generated says nothing about what the person deleted.
-      if(stable&&remembered&&!lastStatus.initialized)for(const path of await deletedWhileOff(current,remembered,at))if(!paths.includes(path))files[path]=null;
-      for(const path of paths){const text=await storage.read(path);if(text!==null&&uploaded.get(path)!==text)files[path]=text;}
-      if(stable)for(const path of uploaded.keys())if(!paths.includes(path))files[path]=null;
-      for(const path of recheck)files[path]=await storage.read(path);
-      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus},files,ack});
+      const texts=stable?scan.texts:new Map<string,string>();
+      if(stable&&remembered){
+        // Sent before and left out now: still remembered, so that deleting it later is noticed.
+        for(const path of remembered.paths)if(scan.isLeftOut(path)&&!uploaded.has(path))uploaded.set(path,'\0');
+        if(!lastStatus.initialized)for(const path of await deletedWhileOff(current,remembered,scan,at))if(!texts.has(path))files[path]=null;
+      }
+      for(const[path,text]of texts)if(uploaded.get(path)!==text)files[path]=text;
+      if(stable)for(const path of uploaded.keys())if(!texts.has(path)&&!scan.isLeftOut(path))files[path]=null;
+      for(const path of recheck)if(!scan.isLeftOut(path))files[path]=scan.texts.get(path)??null;
+      await post('/api/repository-connector/update',{status:{problem:null,...lastStatus,pending:pendingList(scan.leftOut,lastStatus.pending??[])},files,ack});
       if(lastStatus.problem==='no_code'&&!emptyWarned){emptyWarned=true;io.out(NO_CODE());}
       for(const[path,text]of Object.entries(files)){if(text===null)uploaded.delete(path);else uploaded.set(path,text);}
       if(stable){remembered=null;await remember(current,at);}
-      await report({seenAt:Date.now(),phase:lastStatus.phase,pending:lastStatus.pending,proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
+      await report({seenAt:Date.now(),phase:lastStatus.phase,pending:pendingList(scan.leftOut,lastStatus.pending??[]),proposals:lastStatus.proposals?.length??0,error:undefined,...(stable?{syncedAt:Date.now()}:{})});
     });
     return uploading;
   };
@@ -191,7 +206,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
   const scheduleUpload=()=>{if(!uploadTimer)uploadTimer=setTimeout(()=>{uploadTimer=undefined;void upload().catch(error=>io.err(String(error)));},250);};
   const select=async(dir:string)=>{
     if(current)for(const job of service.list())service.disconnect(job.id);
-    archStop?.();uploaded.clear();current=resolve(dir);credentials.root=current;await saveCredentials();
+    archStop?.();uploaded.clear();leftOut=new Map();staysOut=()=>false;current=resolve(dir);credentials.root=current;await saveCredentials();
     const memory=await loadSentMemory(origin.origin,credentials.id);
     // Read before connecting, which creates a `.arch` when there is none.
     const arch=await archIdentity(current);
@@ -216,6 +231,7 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
         if(result.analysisIdentity)analyzer.identity=result.analysisIdentity;
         shown='';
         await followCommit();
+        if(current&&leftOut.size&&await signature()!==leftOutSeen){const job=service.list()[0];if(job)service.sync(job.id);await upload();}
         if(current&&!existsSync(current)){
           if(!missing){
             const message=say(`A pasta ${current} foi movida ou apagada. A sincronização parou: devolva a pasta ao lugar, ou pare este comando (Ctrl+C) e rode "joinlet connect" na pasta nova.`,`The folder ${current} was moved or deleted. Synchronization stopped: put it back, or stop this command (Ctrl+C) and run "joinlet connect" in the new folder.`);
@@ -240,6 +256,8 @@ export async function connectCloud(cloud:string,pair:string|undefined,directory:
           if(command.type==='pick'){const path=await chooseRepositoryFolder();if(path)await select(path);}
           else if(command.type==='review'&&command.proposal){const job=service.list()[0];if(job)await service.review(job.id,command.proposal,command.action??'apply');}
           else if(command.type==='sync'){const job=service.list()[0];if(job)service.sync(job.id);}
+          // Writing over a file that stayed out would lose it, or fail: the command waits for the person.
+          else if(command.type==='apply'&&command.changes?.some(change=>staysOut(change.path)))continue;
           else if(command.type==='apply'&&current&&command.changes){const storage=createFsAdapter(join(current,'.arch'));const changes=[];for(const change of command.changes)if(await storage.read(change.path)!==change.text)changes.push(change);await writeBatch(storage,changes);}
           if(current&&lastStatus)await upload(command.id);
           else await post('/api/repository-connector/update',{status:lastStatus??{phase:'folder'},ack:command.id});
