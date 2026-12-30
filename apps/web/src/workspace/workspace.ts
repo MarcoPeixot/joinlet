@@ -186,17 +186,6 @@ export interface Workspace {
  */
 const isMergeable = (path: string) => /^(diagrams\/.+\.(strukt|layout)\.json|docs\/.+\.md)$/.test(path);
 
-/** Puts what changed here on top of the disk's text; a file that cannot be read as one is overwritten, as before. */
-async function mergeSave(path: string, base: string, mine: string, theirs: string, known: (path: string) => string | undefined): Promise<string> {
-  const { mergeSavedFile } = await import('@strukt/workspace/collaboration');
-  try {
-    return mergeSavedFile(path, base, mine, theirs, known(path.replace('.layout.json', '.strukt.json')) ?? null);
-  } catch (error) {
-    console.warn(error);
-    return mine;
-  }
-}
-
 export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: number; /** A save kept what someone else wrote: the app should read the files again. */ onMerged?(files: string[]): void; navigation?: { read(adapter: StorageAdapter): import('./navigation').NavigationState | null; write(adapter: StorageAdapter, state: WorkspaceState): void } } = {}): Workspace {
   /** New items on their way to the host. */
   let creating = 0;
@@ -616,7 +605,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
             queueMicrotask(() => options.onMerged?.(files));
           },
           // Only a folder that others also write (it has stamps to watch).
-          merge: adapter.stamps ? { of: isMergeable, merge: mergeSave, onMerged: path => merged.add(path) } : undefined,
+          merge: adapter.stamps ? { of: isMergeable, merge: async (...args) => (await import('./mergeSave')).mergeSave(...args), onMerged: path => merged.add(path) } : undefined,
         });
         next.seed({ ...workspaceFiles(opened), [SCHEMA_PATH]: diskSchema ?? schema });
         saver = next;
