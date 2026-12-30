@@ -2,7 +2,7 @@ import {
   CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DEFAULT_STYLE, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, emptyModel, normalizeEdgeIds, own,
 } from '@strukt/core';
 import type { Connector, DiagramElement, DiagramModel, EdgeEl, ID, Shape, Span } from '@strukt/core';
-import { parseJsonText, positionOf } from './parseJson';
+import { parseJsonText, positionFinder } from './parseJson';
 import type { JsonNode } from './parseJson';
 import { diagramJsonSchema } from './schema';
 import { pathText, validateNode } from './validate';
@@ -42,8 +42,9 @@ function prop(node: JsonNode, key: string): JsonNode | undefined {
 export function parseDiagramJson(text: string): { model: DiagramModel; diagnostics: JsonDiagnostic[] } {
   const diagnostics: JsonDiagnostic[] = [];
   const model = emptyModel();
+  const positionAt = positionFinder(text);
   const diag = (severity: JsonDiagnostic['severity'], message: string, span: Span): void => {
-    const { line, column } = positionOf(text, span.from);
+    const { line, column } = positionAt(span.from);
     diagnostics.push({ severity, message, span, line, column });
   };
   const fail = (message: string, span: Span) => diag('error', message, span);

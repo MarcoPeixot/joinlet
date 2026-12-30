@@ -1,3 +1,4 @@
+import { lineLocator } from '@strukt/core';
 import type { Span } from '@strukt/core';
 
 /** Character cursor over the DSL source; the parser decides what each run of text means. */
@@ -42,17 +43,13 @@ export class Scanner {
   }
 }
 
-/** 1-based line and column of `offset`. */
-export function locate(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  for (let i = 0; i < offset && i < text.length; i++) {
-    if (text[i] === '\n') {
-      line++;
-      lineStart = i + 1;
-    }
-  }
-  return { line, column: offset - lineStart + 1 };
+/** 1-based line and column of any offset of `text`. */
+export function locator(text: string): (offset: number) => { line: number; column: number } {
+  const locate = lineLocator(text);
+  return (offset) => {
+    const { line, lineStart } = locate(Math.min(offset, text.length));
+    return { line, column: offset - lineStart + 1 };
+  };
 }
 
 export const spanOf = (from: number, to: number): Span => ({ from, to: Math.max(from, to) });
