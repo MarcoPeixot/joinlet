@@ -100,8 +100,9 @@ test('what an agent writes in between stays too', async ({ browser }) => {
   const two = await position(pages.owner, 'Banco');
   await kept(pages, 'API', moved);
   await kept(pages, 'Banco', two);
-  // On the owner's screen by itself, or the banner that brings it, when it crossed their save.
-  await expect(node(pages.owner, 'Agente').or(pages.owner.getByRole('button', { name: 'Recarregar', exact: true })).first()).toBeVisible({ timeout: 10_000 });
+  // It crossed the owner's save: the banner takes itself away and the node is there, with nothing to click.
+  await expect(node(pages.owner, 'Agente')).toBeVisible({ timeout: 10_000 });
+  await expect(pages.owner.getByRole('button', { name: 'Recarregar', exact: true })).toHaveCount(0);
   await expect(node(pages.guest, 'Agente')).toBeVisible();
   expect(await readFile(at('diagrams/mapa.strukt.json'), 'utf8')).toContain('Agente');
   await pages.done();

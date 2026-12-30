@@ -39,23 +39,30 @@ export function useWorkspace<T>(selector: (state: WorkspaceState) => T): T {
  * reload. The baseline is refreshed after every save (our own writes never look external), after a
  * reload and whenever the workspace changes.
  */
+const busy = () => workspace.hasUnsaved() || hasPendingCodeEdits() || !!diagramStore.getState().readOnly || aiStore.getState().status === 'loading';
+/** Onto the screen by itself; the banner while something of the person's is still in the way. */
+const takeIn = (files: string[]) => {
+  if (busy()) workspace.setExternal(files);
+  else void workspace.reload().catch(() => workspace.setExternal(files));
+};
+
 export const externalWatcher = createExternalWatcher({
   adapter: () => workspace.storage(),
   onChanges: (files) => {
     if (liveSource()) return;
     // A second report adds to a banner still up, so taking in one file never dismisses another's.
     const all = [...new Set([...(workspace.store.getState().external?.files ?? []), ...files])];
-    if (workspace.hasUnsaved() || hasPendingCodeEdits() || diagramStore.getState().readOnly || aiStore.getState().status === 'loading') {
-      workspace.setExternal(all);
-      return;
-    }
-    void workspace.reload().catch(() => workspace.setExternal(all));
+    takeIn(all);
   },
 });
 
 workspace.store.subscribe((state, prev) => {
   if (state.source !== prev.source) void externalWatcher.resync();
-  if (state.save === 'saved' && prev.save !== 'saved') void externalWatcher.check();
+  if (state.save === 'saved' && prev.save !== 'saved') {
+    // A banner that was only waiting for this save.
+    if (state.external && !liveSource() && !busy()) takeIn(state.external.files);
+    void externalWatcher.check();
+  }
   if (state.external === null && prev.external !== null) void externalWatcher.check();
 });
 externalWatcher.start();
