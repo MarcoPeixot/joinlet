@@ -7,33 +7,58 @@ describe('mergeTexts', () => {
     expect(mergeTexts('um dois tres quatro', 'UM dois tres quatro', 'um dois tres QUATRO')).toBe('UM dois tres QUATRO');
   });
   it('does not repeat what one side already has', () => {
-    expect(mergeTexts('inicio\n', 'inicio\nAAA BBB ', 'inicio\nAAA ', 'behind')).toBe('inicio\nAAA BBB ');
-    expect(mergeTexts('inicio\n', 'inicio\nEXT;BBB;', 'inicio\nEXT;', 'behind')).toBe('inicio\nEXT;BBB;');
+    expect(mergeTexts('inicio\n', 'inicio\nAAA BBB ', 'inicio\nAAA ', true)).toBe('inicio\nAAA BBB ');
+    expect(mergeTexts('inicio\n', 'inicio\nEXT;BBB;', 'inicio\nEXT;', true)).toBe('inicio\nEXT;BBB;');
   });
-  const warned = (text: string) => text.includes('Aviso do Joinlet');
   it('keeps both of what was added at the same point, whole and without a warning', () => {
-    for (const how of ['live', 'reopened'] as const) {
-      expect(mergeTexts('# Lista\n', '# Lista\n- item da ana\n', '# Lista\n- item do agente\n', how)).toBe('# Lista\n- item da ana\n- item do agente\n');
+    for (const behind of [false, true]) {
+      expect(mergeTexts('# Lista\n', '# Lista\n- item da ana\n', '# Lista\n- item do agente\n', behind)).toBe('# Lista\n- item da ana\n- item do agente\n');
     }
-    expect(mergeTexts('', 't1;t2;', 't1;x3;', 'behind')).toBe('t1;t2;\nx3;');
+    expect(mergeTexts('', 't1;t2;', 't1;x3;', true)).toBe('t1;t2;\nx3;');
   });
   it('keeps both lines whole where both rewrote the same words, with nothing else in a live room', () => {
     expect(mergeTexts('um dois tres', 'um aqui tres', 'um fora tres')).toBe('um aqui tres\num fora tres');
   });
   it.each([
     ['a list item', '- a\n- b\n', '- a\n- b\n- leite\n', '- a\n- b\n- ovos\n', '- a\n- b\n- leite\n- ovos\n'],
-    ['a sentence', 'O cliente paga.\n', 'O cliente nao paga.\n', 'O cliente sempre paga e nao reclama.\n', 'O cliente nao sempre paga e nao reclama.\n'],
+    ['a sentence', 'O cliente paga.\n', 'O cliente nao paga.\n', 'O cliente sempre paga e nao reclama.\n', 'O cliente sempre nao paga e nao reclama.\n'],
     ['a table cell', '| a | 1 |\n', '| a | 10 |\n', '| a | 11 |\n', '| a | 10 |\n| a | 11 |\n'],
     ['a code block', '```\nx();\n```\n', '```\ny();\n```\n', '```\nz();\n```\n', '```\ny();\nz();\n```\n'],
     ['a short change the person’s line contains', 'status: aberto\n', 'status: nao sei se pago\n', 'status: pago\n', 'status: nao sei se pago\nstatus: pago\n'],
-    ['both only adding', 'fim', 'fim!', 'fim?', 'fim!?'],
+    ['both only adding', 'fim', 'fim!', 'fim?', 'fim?!'],
     ['the same change', 'fim\n', 'o fim\n', 'o fim\n', 'o fim\n'],
   ])('does not break %s', (_name, base, ours, theirs, expected) => {
     expect(mergeTexts(base, ours, theirs)).toBe(expected);
   });
 
+  it('keeps what was typed when it is only part of a word of the other side, behind', () => {
+    expect(mergeTexts('- a\n', '- a\n- b', '- a\n- banana\n', true)).toBe('- a\n- b\n- banana\n');
+    expect(mergeTexts('um dois', 'um tres', 'um tresentos', true)).toBe('um tres\num tresentos');
+  });
+  it('does not split a line, an emoji or a flag', () => {
+    expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
+    expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
+    expect(mergeTexts('👍🏻\n', '👍🏽\n', '👍🏿\n')).toBe('👍🏽\n👍🏿\n');
+    expect(mergeTexts('e\n', 'e\u0301\n', 'e\u0300\n')).toBe('e\u0301\ne\u0300\n');
+  });
+
   const numbered = (count: number, line: (i: number) => string) => Array.from({ length: count }, (_, i) => `${line(i)}\n`).join('');
   const old = (i: number) => `linha ${i} texto antigo fim.`;
+  it('does not double the text when the large change is the person’s', () => {
+    const base = numbered(1_600, old), pasted = `${numbered(1_600, (i) => `nova ${i}`)}QP\n`, outside = base.replace('fim.', 'fim. QAG');
+    for (const behind of [false, true]) {
+      const merged = mergeTexts(base, pasted, outside, behind);
+      expect(merged.length).toBeLessThan(pasted.length + 80);
+      expect(merged.split('QAG')).toHaveLength(2);
+      expect(merged.split('QP')).toHaveLength(2);
+    }
+  });
+  it.each([['different', (i: number) => `linha ${i}`], ['all the same', () => 'x']])('is quick on 16,000 rewritten lines that are %s', (_name, line) => {
+    const base = numbered(16_000, line), typed = `${numbered(16_000, (i) => `${line(i)} novo`)}mais\n`;
+    const started = performance.now();
+    mergeTexts(base, typed, base.replace(line(0), 'agente'), true);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
   it.each([
     ['a word changed in 1,600 lines', 1_600, (i: number) => `linha ${i} texto novo fim.`],
     ['every line reindented', 4_000, (i: number) => `    ${old(i)}`],
@@ -44,10 +69,6 @@ describe('mergeTexts', () => {
     // Lines added outside as well: they can no longer be paired, and still only what was typed is added.
     const outside = `${numbered(count, line)}mais uma\n`;
     expect(mergeTexts(base, typed, outside).length).toBeLessThanOrEqual(outside.length + 40);
-  });
-  it('warns a reopened room only where both rewrote the same stretch', () => {
-    expect(warned(mergeTexts('um dois tres', 'um aqui tres', 'um fora tres', 'reopened'))).toBe(true);
-    expect(warned(mergeTexts('um dois tres', 'um aqui tres', 'um dois tres fim', 'reopened'))).toBe(false);
   });
   it('handles a large text with small changes', () => {
     const base = 'linha de texto\n'.repeat(20_000);
