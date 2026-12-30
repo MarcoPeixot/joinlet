@@ -108,13 +108,20 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     queue.update(id,{phase:problem==='conflict'?'conflict':'error',error:message,problem});
   };
   const transient=(message:string,cause:'edit'|'github'='github')=>Object.assign(Error(message),{transient:cause});
+  /** What GitHub shows protecting the work branch. A classic rule is not in `/rules` and only shows on a branch that exists. */
+  const protection=async(api:ReturnType<typeof githubApi>,data:{repo:string;workBranch:string})=>{
+    const name=encodeURIComponent(data.workBranch);
+    return JSON.stringify(await Promise.all([api<unknown>(`/repos/${data.repo}/rules/branches/${name}`),
+      api<{protected?:boolean;protection?:unknown}>(`/repos/${data.repo}/branches/${name}`).then(found=>[!!found.protected,found.protection??null],error=>{if(error instanceof GithubHttpError&&error.status===404)return null;throw error;})]));
+  };
   /** One or two calls: whether what stopped the publication is visibly still there. */
-  const stillStopped=async(c:RepositoryConnection,data:{repo:string;branch:string;workBranch:string},problem:string)=>{
+  const stillStopped=async(c:RepositoryConnection,data:{repo:string;branch:string;workBranch:string;blocked?:string},problem:string)=>{
     try{
       const api=githubApi(await tokenFor(c.owner),fetcher);
+      // A refusal is only tried again when the protection GitHub shows is no longer the one that refused.
+      if(problem==='protected')return await protection(api,data)===data.blocked;
       const info=await api<{permissions?:{push?:boolean};archived?:boolean;disabled?:boolean}>(`/repos/${data.repo}`);
       if(info.archived||info.disabled||(info.permissions&&!info.permissions.push))return true;
-      if(problem==='protected')return (await api<unknown[]>(`/repos/${data.repo}/rules/branches/${encodeURIComponent(data.workBranch)}`)).length>0;
       if(problem==='branch_missing')await api(`/repos/${data.repo}/git/ref/heads/${encodeURIComponent(data.branch)}`);
       return false;
     }catch{return true;}
@@ -561,7 +568,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       patch(c.id,{failures:0,busy:undefined,retryAt:undefined,sent:undefined,...(pullRequest?{pullRequest,pr:{url:pullRequest,state:pull?.url===pullRequest?pull.state:'open',branch:target.branch}}:{})});
       queue.update(c.id,{...result.status,id:c.id,...(clashes.length?{phase:'conflict' as const}:{}),persistedRevision:target.commit,error:undefined,problem:result.status.problem??undefined});
       queue.finish(job.id,'done');
-    }catch(error){queue.finish(job.id,'failed');failed(c.id,/^Repository changed during analysis/.test((error as Error)?.message)?transient((error as Error).message):error);}
+    }catch(error){queue.finish(job.id,'failed');failed(c.id,/^Repository changed during analysis/.test((error as Error)?.message)?transient((error as Error).message):error);
+      const left=queue.get(c.id);
+      if(left&&githubProblem(error)==='protected')try{patch(c.id,{blocked:await protection(githubApi(await tokenFor(c.owner),fetcher),JSON.parse(left.data))});}catch{/* The first check then tries once more. */}
+    }
     finally{clearInterval(renew);activeJobs--;}return true;
   }
   let lastReconcile=0;
