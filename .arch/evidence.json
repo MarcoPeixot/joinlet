@@ -2311,7 +2311,7 @@
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 178,
+        "line": 179,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 115,
+        "line": 117,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2783,7 +2783,7 @@
         "contains": "new RepositoryEngine(reader, storage, analyzer())",
         "line": 53,
         "path": "apps/server/src/repositories.ts",
-        "snippet": "817f914c"
+        "snippet": "757d8048"
       }
     ],
     "edge:Worker→Engine": [
