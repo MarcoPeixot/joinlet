@@ -26,7 +26,13 @@ export function repositoryQueue(db: Database, now = Date.now) {
     list: () => db.query('SELECT * FROM repository_connections ORDER BY updated').all() as RepositoryConnection[],
     forWorkspace: (workspace: string) => db.query('SELECT * FROM repository_connections WHERE workspace=?').get(workspace) as RepositoryConnection | null,
     put(c: RepositoryConnection) { db.query('INSERT INTO repository_connections(id,owner,workspace,kind,data,status,updated,version) VALUES (?,?,?,?,?,?,?,?)').run(c.id,c.owner,c.workspace,c.kind,c.data,c.status,c.updated,c.version); },
-    update(id: string, status: Partial<RepositoryStatus>) { const c=get(id); if (c) db.query('UPDATE repository_connections SET status=?, updated=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.status),...status}),now(),id); },
+    update(id: string, status: Partial<RepositoryStatus>) {
+      const c=get(id); if (!c) return;
+      // What arrives is merged into what is stored, so the result is what has to stay bounded, not one request.
+      const merged=JSON.stringify({...JSON.parse(c.status),...status});
+      if(merged.length>2_000_000)throw Error('Connector status is too large.');
+      db.query('UPDATE repository_connections SET status=?, updated=? WHERE id=?').run(merged,now(),id);
+    },
     enqueue,
     pending: (id:string) => (db.query("SELECT COUNT(*) AS n FROM repository_jobs WHERE connection=? AND phase IN ('queued','running')").get(id) as {n:number}).n,
     claim: db.transaction(() => {
