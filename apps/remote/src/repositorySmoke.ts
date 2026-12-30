@@ -34,7 +34,14 @@ try{
   assert.equal((await request('/api/remote/workspace',{repo:workspace,path:'docs/repository-architecture.md',text:'# Edited in cloud\n',expected:prior})).status,200);
   const commands=await(await request('/api/repository-connector/poll',{},session,claim.token)).json() as {commands:{id:string;type:string;changes:{path:string;text:string}[]}[]};
   assert.equal(commands.commands.at(-1)!.type,'apply');assert.equal(commands.commands.at(-1)!.changes[0]!.text,'# Edited in cloud\n');
-  const stale=await request('/api/repository-connector/update',{status:result.status,files:{'docs/repository-architecture.md':'# Stale local edit\n'}},session,claim.token);assert.equal(stale.status,200);assert.equal(await storage.read('docs/repository-architecture.md'),'# Edited in cloud\n');
+  // The connector wrote what was sent and stopped before it could send its files: coming back, that is no edit of theirs.
+  const note='docs/repository-architecture.md';
+  const connections=async()=>(await(await request(`/api/repositories/${claim.id}`)).json() as {conflicts:string[]});
+  assert.equal((await request('/api/repository-connector/update',{status:result.status,files:{},ack:commands.commands.at(-1)!.id},session,claim.token)).status,200);
+  assert.equal((await request('/api/remote/workspace',{repo:workspace,path:note,text:'# Edited again\n',expected:'# Edited in cloud\n'})).status,200);
+  assert.equal((await request('/api/repository-connector/update',{status:result.status,files:{[note]:'# Edited in cloud\n'}},session,claim.token)).status,200);
+  assert.deepEqual((await connections()).conflicts,[]);assert.equal(await storage.read(note),'# Edited again\n');
+  const stale=await request('/api/repository-connector/update',{status:result.status,files:{'docs/repository-architecture.md':'# Stale local edit\n'}},session,claim.token);assert.equal(stale.status,200);assert.equal(await storage.read('docs/repository-architecture.md'),'# Edited again\n');
   assert.deepEqual((await(await request(`/api/repositories/${claim.id}`)).json() as {conflicts:string[]}).conflicts,['docs/repository-architecture.md']);
   await request(`/api/repositories/${claim.id}/disconnect`,{});
   assert.notEqual((await request('/api/repository-connector/poll',{},session,claim.token)).status,200);

@@ -5,7 +5,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { applyRepositoryProposal, discardRepositoryProposal } from '../../server/src/repositoryReview';
 import express from 'express';
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto';
-import { createMemoryAdapter, loadWorkspace, StorageConflict, validEvidencePath, workspaceFiles } from '@strukt/workspace';
+import { createMemoryAdapter, itemPaths, loadWorkspace, MANIFEST_PATH, printManifest, StorageConflict, validEvidencePath, workspaceFiles } from '@strukt/workspace';
+import type { Manifest } from '@strukt/workspace';
 import { RepositoryEngine,readRepositoryConfig } from '@strukt/workspace/repository';
 import { digest } from '@strukt/workspace/repository-reader';
 import { writeBatch } from '@strukt/workspace/repository-transaction';
@@ -56,6 +57,30 @@ const PROBLEMS: Record<Exclude<GithubProblem, 'other' | 'conflict'>, string> = {
   protected: 'A branch protection rule refused the Joinlet publication.',
   unavailable: 'GitHub is not responding.',
 };
+
+const LISTS=[['diagrams','diagram'],['docs','doc'],['sketches','sketch']] as const;
+/** `next` with the items of `before` it no longer lists although `stays` says their file is still there. */
+function keepListed(next:string,before:string,stays:(main:string)=>boolean):string {
+  let out:Manifest,old:Manifest;
+  try{out=JSON.parse(next);old=JSON.parse(before);}catch{return next;}
+  let kept=false;
+  for(const [list,kind] of LISTS){
+    let after=-1;
+    for(const entry of old[list]??[]){
+      const at=(out[list]??[]).findIndex(e=>e.slug===entry.slug);
+      if(at>=0){after=at;continue;}
+      if(!stays(itemPaths(kind,entry.slug)[0]!))continue;
+      (out[list]??=[]).splice(++after,0,entry);kept=true;
+    }
+  }
+  return kept?printManifest(out):next;
+}
+/** Every file of the items a manifest lists, among the ones that exist. */
+function listedFiles(manifest:string,existing:string[]):string[] {
+  let listed:Manifest;
+  try{listed=JSON.parse(manifest);}catch{return [];}
+  return LISTS.flatMap(([list,kind])=>(listed[list]??[]).flatMap(entry=>kind==='diagram'?existing.filter(path=>path.startsWith(`diagrams/${entry.slug}.`)):itemPaths(kind,entry.slug).filter(path=>existing.includes(path))));
+}
 
 /** Authenticated control plane. Connector tokens and GitHub credentials never enter workspace files. */
 export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {
@@ -183,6 +208,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const applies=(id:string,path:string)=>queue.commands(id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as FileMutation[]).filter(change=>change.path===path).map(change=>({...change,command:command.id})):[];});
   const dropApplies=(id:string,path:string)=>{for(const change of applies(id,path))queue.ack(id,change.command);};
   const deliver=(id:string,path:string,text:string|null,expected:string|null)=>{dropApplies(id,path);queue.command(id,{type:'apply',changes:[{path,text,expected}]});};
+  /** Sends the computer the files of listed items it does not have; it skips the ones already identical. */
+  const restore=(id:string,manifest:string,cloud:Record<string,string>,held:Record<string,unknown>)=>{
+    for(const path of listedFiles(manifest,Object.keys(cloud)))if(!Object.hasOwn(held,path)&&!applies(id,path).length)deliver(id,path,cloud[path]!,null);
+  };
   /**
    * What a snapshot of the folder means for the Joinlet: a change on one side is carried to the other, changes
    * on both are merged, and a change to the same place keeps both as they are until the person chooses.
@@ -212,6 +241,16 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       later.push(()=>{clear();if(merged.text===text)dropApplies(c.id,path);else deliver(c.id,path,merged.text,text);});
     }
     if(merging)for(const [path,text] of Object.entries(previous))if(!Object.hasOwn(files,path)&&!path.startsWith('context/'))later.push(()=>deliver(c.id,path,text,null));
+    // An item leaves the list only when the computer reports its file deleted: an older checkout is not a removal.
+    const before=previous[MANIFEST_PATH],at=changes.findIndex(change=>change.path===MANIFEST_PATH);
+    const next=at<0?before:changes[at]!.text;
+    const listed=before!=null&&next!=null?keepListed(next,before,path=>Object.hasOwn(previous,path)&&files[path]!==null):next;
+    if(listed!==next){
+      changes.splice(at,1);if(listed!==before)changes.push({path:MANIFEST_PATH,text:listed!,expected:before!});
+      later.push(()=>deliver(c.id,MANIFEST_PATH,listed!,files[MANIFEST_PATH]!));
+    }
+    // A connector that just started sends everything it has, unchanged files included: what is missing goes back.
+    if(!merging&&listed!=null&&Object.entries(files).some(([path,text])=>text!==null&&baseline[path]===text))later.push(()=>restore(c.id,listed,previous,files));
     await writeBatch(storage,changes);
     db.transaction(()=>{for(const [path,text] of settled)setBaseline(c.id,path,text);for(const step of later)step();})();
     return changes.map(change=>change.path);
@@ -299,11 +338,15 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const c=connector(req),{status,files,ack}=req.body;
     if(!status || typeof status.phase!=='string')throw Error('Invalid connector status.');
     let written:string[]=[];
+    // Read before reconciling, which may replace the command.
+    const acked=typeof ack==='string'?queue.commands(c.id).filter(command=>command.id===ack).map(command=>JSON.parse(command.data)).find(data=>data.type==='apply'):undefined;
     if(files){
       if(typeof files!=='object'||Array.isArray(files)||Object.keys(files).length>2000||JSON.stringify(files).length>20_000_000)throw Error('Invalid workspace snapshot.');
       // A connector still analyzing sends no files yet.
       if(Object.keys(files).length)written=await reconcile(c,files,status.initialized===true);
     }
+    // The computer wrote it, even if it could not send its files yet: that text is not a change of the person's.
+    if(acked&&Object.keys(baselineOf(c.id)).length)for(const change of acked.changes as FileMutation[])if(!files||!Object.hasOwn(files,change.path))setBaseline(c.id,change.path,change.text);
     queue.update(c.id,{...status,id:c.id,root:undefined});if(typeof ack==='string')queue.ack(c.id,ack);notify(c.workspace,[...new Set([...Object.keys(files??{}),...written])]);res.json({ok:true});
   }));
   router.post('/api/repository-connector/reply',protect((req,res)=>{
@@ -365,28 +408,35 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   /** What the person is shown before choosing; `version` changes whenever either side does. */
   const conflictOf=async(c:RepositoryConnection,path:string)=>{
     const row=db.query('SELECT folder FROM repository_conflicts WHERE connection=? AND path=?').get(c.id,path) as {folder:string|null}|null;
-    if(!row)throw Object.assign(Error('Conflict not found.'),{status:404});
-    const cloud=await hosted.store.adapter(c.workspace).read(path),folder=row.folder;
+    const cloud=await hosted.store.adapter(c.workspace).read(path);
+    if(!row)return {path,resolved:true as const,text:cloud};
+    const folder=row.folder;
     return {path,cloud,folder,version:digest(JSON.stringify([cloud,folder])),whole:!!mergeFile(path,baselineOf(c.id)[path]??null,cloud,folder,'cloud').whole};
   };
-  router.get('/api/repositories/:id/conflicts',protect(async(req,res)=>{const {c}=owned(req);res.json(await conflictOf(c,String(req.query.path)));}));
+  router.get('/api/repositories/:id/conflicts',protect(async(req,res)=>{const {c}=owned(req);const seen=await conflictOf(c,String(req.query.path));res.status(seen.resolved?410:200).json(seen);}));
   router.post('/api/repositories/:id/conflicts',protect(async(req,res)=>{
     const {c}=owned(req),{path,choice,version}=req.body??{};
     if(typeof path!=='string'||(choice!=='cloud'&&choice!=='folder'))throw Error('Invalid conflict choice.');
     const seen=await conflictOf(c,path);
     // Something changed since the person looked: they choose again, between what is there now.
+    if(seen.resolved)return res.status(410).json(seen);
     if(version!==seen.version)return res.status(409).json(seen);
     const merged=mergeFile(path,baselineOf(c.id)[path]??null,seen.cloud,seen.folder,choice);
+    const cloud=await snapshot(c.workspace);
+    if(path===MANIFEST_PATH&&merged.text!==null&&seen.cloud!==null)merged.text=keepListed(merged.text,seen.cloud,main=>Object.hasOwn(cloud,main));
     await writeBatch(hosted.store.adapter(c.workspace),[{path,text:merged.text,expected:seen.cloud}]);
     db.transaction(()=>{
-      if(c.kind==='local'){if(merged.text!==seen.folder)deliver(c.id,path,merged.text,seen.folder);else dropApplies(c.id,path);}
+      if(c.kind==='local'){
+        if(path===MANIFEST_PATH&&merged.text!==null&&merged.text!==seen.folder)restore(c.id,merged.text,cloud,{});
+        if(merged.text!==seen.folder)deliver(c.id,path,merged.text,seen.folder);else dropApplies(c.id,path);
+      }
       setBaseline(c.id,path,seen.folder);
       db.query('INSERT OR REPLACE INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run(c.id,path,merged.text,choice==='cloud'?seen.folder:seen.cloud,now());
       db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
     })();
     notify(c.workspace,[path]);if(c.kind==='github')queue.enqueue(c.id);res.json(view(queue.get(c.id)!));
   }));
-  /** Puts back the version a choice set aside, unless the file changed after the choice. */
+  /** Swaps the version in use with the one set aside, unless the file changed since. */
   router.post('/api/repositories/:id/conflicts/undo',protect(async(req,res)=>{
     const {c}=owned(req),path=req.body?.path;
     const row=typeof path==='string'?db.query('SELECT kept,lost FROM repository_discarded WHERE connection=? AND path=?').get(c.id,path) as {kept:string|null;lost:string|null}|null:null;
@@ -394,7 +444,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const storage=hosted.store.adapter(c.workspace);
     if(await storage.read(path)!==row.kept)return res.status(409).json({error:'The file changed after that choice.'});
     await writeBatch(storage,[{path,text:row.lost,expected:row.kept}]);
-    db.transaction(()=>{if(c.kind==='local'){const waiting=applies(c.id,path).at(-1);deliver(c.id,path,row.lost,waiting?waiting.expected:row.kept);}db.query('DELETE FROM repository_discarded WHERE connection=? AND path=?').run(c.id,path);})();
+    db.transaction(()=>{if(c.kind==='local'){const waiting=applies(c.id,path).at(-1);deliver(c.id,path,row.lost,waiting?waiting.expected:row.kept);}db.query('UPDATE repository_discarded SET kept=?,lost=?,created=? WHERE connection=? AND path=?').run(row.lost,row.kept,now(),c.id,path);})();
     notify(c.workspace,[path]);if(c.kind==='github')queue.enqueue(c.id);res.json(view(queue.get(c.id)!));
   }));
   router.post('/api/repositories/:id/disconnect',protect((req,res)=>{const {c}=owned(req);queue.remove(c.id);db.query('DELETE FROM repository_conflicts WHERE connection=?').run(c.id);db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);db.query('DELETE FROM repository_replies WHERE connection=?').run(c.id);res.json({ok:true});}));
