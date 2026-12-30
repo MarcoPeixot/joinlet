@@ -4,7 +4,7 @@ import type { CommandRunner } from '@strukt/git';
 import type { CliArgs } from '../args';
 import type { CliIo } from '../io';
 
-/** `joinlet publish`: branch + commit (só `.arch/`) + PR com o diff semântico no corpo. */
+/** `joinlet publish`: branch própria + commit (só `.arch/` e configurações MCP), sem trocar a branch da pessoa, + PR com o diff semântico no corpo. */
 export async function runPublish(args: CliArgs, io: CliIo, runner: CommandRunner): Promise<number> {
   let body = '';
   if (args.bodyFile) {
@@ -29,5 +29,6 @@ export async function runPublish(args: CliArgs, io: CliIo, runner: CommandRunner
     return 2;
   }
   io.out(`PR aberto: ${result.url}\nBranch: ${result.branch}`);
+  if (result.conflict) io.err('O PR tem conflito com a branch de destino. Abra o PR no GitHub, use "Resolve conflicts" e confira de novo.');
   return 0;
 }
