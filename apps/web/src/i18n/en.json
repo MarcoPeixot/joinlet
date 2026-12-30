@@ -3224,6 +3224,7 @@
   "Você tem texto que não foi enviado. Copie antes de continuar: no novo convite ele não aparece.": "You have text that was not sent. Copy it before going on: it will not show in the new invitation.",
   "Continuar sem ver o texto não enviado? Depois ele não aparece mais aqui.": "Continue without seeing the unsent text? It will not show here afterwards.",
   "Continuar para o novo convite": "Continue to the new invitation",
+  "Há texto não enviado guardado neste navegador. Não deu para saber agora quem o digitou: recarregue a página para tentar de novo.": "There is unsent text stored in this browser. Who typed it could not be checked right now: reload the page to try again.",
   "Copiar o texto": "Copy the text",
   "Sua sessão terminou. Entre de novo para continuar.": "Your session has ended. Sign in again to continue.",
   "A conta em uso neste navegador não tem acesso a este workspace.": "The account in use in this browser does not have access to this workspace.",

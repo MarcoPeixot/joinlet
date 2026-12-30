@@ -166,7 +166,7 @@ export function createHostedBackend(
           throw new HostedError(401, "Invalid invitation.", "invite_ended");
         const current = heldCookie(req.headers.cookie, "joinlet_guest");
         const app = options.siteUrl ? "/" : "/app/";
-        const guest = store.join(value, current, req.query.go === undefined && req.accepts(["json", "html"]) === "html");
+        const guest = store.join(value, current, (req.query.go === undefined || req.get("sec-fetch-site") === "cross-site") && req.accepts(["json", "html"]) === "html");
         if (!guest) return res.redirect(`${app}#join=${encodeURIComponent(`/join/${value}`)}`);
         res.cookie("joinlet_guest", guest, {
           ...cookieOptions,
