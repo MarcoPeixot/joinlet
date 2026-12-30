@@ -1,3 +1,4 @@
+import { createFocused } from '../app/createFocus';
 import { useCitationResolver } from '../workspace/useCitationResolver';
 import { uiText } from '../i18n';
 import { ChevronDown, Columns2, Download, FileText, Loader2, Plus, X } from 'lucide-react';
@@ -74,7 +75,7 @@ export default function DocumentsWorkspace({ slug }: { slug: string }) {
               <MenuLabel>{uiText("Abrir ao lado")}</MenuLabel>
               <div className="max-h-72 overflow-y-auto">{docs.filter((doc) => doc.slug !== item).map((doc) => <MenuItem key={doc.slug} icon={<FileText size={14} />} onSelect={() => { void openAlongside(doc.slug); }}>{doc.title}</MenuItem>)}</div>
               {!isViewOnly() && <MenuItem icon={<Plus size={14} />} onSelect={() => { pending.current++;
-                void workspace.create('doc', uiText("Sem título"), '').then(openAlongside).catch(() => showToast(uiText("Não foi possível criar o documento."))).finally(() => { pending.current--; setPanes((state) => ({ ...state })); }); }}>{uiText("Criar documento ao lado")}</MenuItem>}
+                void createFocused('doc', () => workspace.create('doc', uiText("Sem título"), '')).then(openAlongside).catch(() => showToast(uiText("Não foi possível criar o documento."))).finally(() => { pending.current--; setPanes((state) => ({ ...state })); }); }}>{uiText("Criar documento ao lado")}</MenuItem>}
               {isViewOnly() && docs.length < 2 && <MenuLabel>{uiText("Nenhum outro documento disponível")}</MenuLabel>}
             </Menu>}
           </>}

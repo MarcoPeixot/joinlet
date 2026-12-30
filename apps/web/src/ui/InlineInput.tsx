@@ -31,7 +31,8 @@ export function InlineInput({ initial, placeholder, label, onCommit, onCancel, c
       onChange={(event) => setValue(event.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') finish(true);
+        // The focus may move while this Enter is still being typed: it must not land there.
+        if (event.key === 'Enter') { event.preventDefault(); finish(true); }
         if (event.key === 'Escape') finish(false);
       }}
     />
