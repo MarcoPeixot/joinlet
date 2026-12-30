@@ -1502,9 +1502,11 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_71391bfad4e6b4`: `packages/git/src/diff.ts#L1` — trecho esperado: `import { compareModels, emptyModel, own } from '@strukt/core';`
 - `repo_71391bfad4e6b4`: `packages/git/src/diffSvg.ts#L1` — trecho esperado: `import { compareModels, computeRects, defaultSize, emptyModel, own } from '@strukt/core';`
 - `repo_71391bfad4e6b4`: `packages/git/src/index.ts#L1` — trecho esperado: `export { createProcessRunner, readArchAtRef } from './run';`
-- `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L1` — trecho esperado: `import { anyChange, diffRefs, diffWorktree, renderDiffMarkdown } from './diff';`
+- `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L1` — trecho esperado: `import { access, constants, readFile, rm, writeFile } from 'node:fs/promises';`
+- `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L2` — trecho esperado: `'node:path'`
 - `repo_71391bfad4e6b4`: `packages/git/src/run.ts#L1` — trecho esperado: `import { execFile } from 'node:child_process';`
-- `repo_71391bfad4e6b4`: `packages/git/src/testing.ts#L1` — trecho esperado: `import type { CommandResult, CommandRunner } from './run';`
+- `repo_71391bfad4e6b4`: `packages/git/src/testing.ts#L1` — trecho esperado: `import { execFileSync } from 'node:child_process';`
+- `repo_71391bfad4e6b4`: `packages/git/src/testing.ts#L2` — trecho esperado: `'node:fs'`
 - `repo_86104d06094ed0`: `apps/remote/Dockerfile#L1` — trecho esperado: `FROM oven/bun:1.4.3@sha256:ec06c3b6cea04192ae6770c434f668ca41d343ad19fa6472216c7b48be39c598 AS build`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L2` — trecho esperado: `"name": "@strukt/remote",`
 - `repo_86104d06094ed0`: `apps/remote/package.json#L13` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
