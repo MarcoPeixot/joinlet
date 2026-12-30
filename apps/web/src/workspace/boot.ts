@@ -1,3 +1,4 @@
+import { agentReturn } from '../auth/agentReturn';
 import { journey } from '../onboarding/journey';
 import { linkedItem } from './openLink';
 import { SELF_HOSTED_PLAN } from '@strukt/workspace';
@@ -242,6 +243,13 @@ export async function bootWorkspace(): Promise<void> {
   try {
     if (import.meta.env.DEV && query.has('mock')) return await openMock(query.get('mock') ?? '');
     if (optional && query.get('account') === 'local') return await openBrowserGuest();
+    // Sent here by an agent's authorization page: sign in (or be signed in already), then go back to it.
+    const agent = hosted && !preview ? agentReturn() : null;
+    if (agent) {
+      if ((await fetch('/api/auth/me', { credentials: 'same-origin' })).ok) location.replace(agent.consent);
+      else bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: `${location.origin}/mcp` } });
+      return;
+    }
     const remote = preview ? null : await remoteSession();
     if (remote?.kind === 'login') {
       if (optional && query.get('account') !== 'login' && !query.has('workspace')) return await openBrowserGuest();
