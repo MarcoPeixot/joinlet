@@ -1,4 +1,6 @@
 import { useAccessPlan } from '../settings/accessPlan';
+import { ErrorText } from '../ui/ErrorText';
+import { errorText } from '../i18n/errors';
 import { useBetaUsage } from '../settings/betaUsage';
 import { uiText } from '../i18n';
 import { Share2, Square, Link2, Globe, Copy, Users } from 'lucide-react';
@@ -107,9 +109,9 @@ export function ShareDialog() {
               <ActivityList entries={activity} error={activityError} onRefresh={() => void actions.loadActivity()} />
             </div>
           </details>
-          <div className="flex justify-end"><Button disabled={busy} icon={<Square size={14} />} onClick={() => void endOwnedSharing().catch(error => shareStore.setState({ error: String(error.message) }))}>{uiText("Parar de compartilhar")}</Button></div>
+          <div className="flex justify-end"><Button disabled={busy} icon={<Square size={14} />} onClick={() => void endOwnedSharing().catch(error => shareStore.setState({ error: errorText(error) }))}>{uiText("Parar de compartilhar")}</Button></div>
         </>}
-        {error && <p role="alert" className="text-danger">{error}</p>}
+        {error && <p role="alert" className="text-danger"><ErrorText text={error} /></p>}
       </div>
     </Modal>
   );

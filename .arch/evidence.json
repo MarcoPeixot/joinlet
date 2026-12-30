@@ -149,7 +149,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 192,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
@@ -173,7 +173,7 @@
       },
       {
         "contains": "if (mode === 'register' && !isNewPassword(password))",
-        "line": 25,
+        "line": 27,
         "path": "apps/web/src/auth/AuthForm.tsx",
         "snippet": "4bf0b440"
       },
@@ -195,7 +195,7 @@
     "SQLite": [
       {
         "contains": "export function createHostedStore",
-        "line": 53,
+        "line": 56,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "d87adde2"
       },
@@ -331,7 +331,7 @@
       },
       {
         "contains": "allowsOptionalLogin() && <Button",
-        "line": 58,
+        "line": 60,
         "path": "apps/web/src/auth/AuthForm.tsx",
         "snippet": "3878dbf9"
       },
@@ -455,7 +455,7 @@
     "edge:repo_3b4e3efd29cd13→repo_41ba823706ed42": [
       {
         "contains": "'@strukt/layout'",
-        "line": 3,
+        "line": 4,
         "path": "apps/web/src/ai/aiStore.ts",
         "snippet": "95695a33"
       }
@@ -999,7 +999,7 @@
         "contains": "import { uiText } from '../i18n';",
         "line": 1,
         "path": "apps/web/src/actions/canvasDiagrams.ts",
-        "snippet": "3678bd34"
+        "snippet": "ed0ac3bb"
       },
       {
         "contains": "import { copyElements, pasteOps, topLevel } from '@strukt/core';",
@@ -2299,7 +2299,7 @@
       },
       {
         "contains": "export function matchesRemoteSource",
-        "line": 25,
+        "line": 27,
         "path": "apps/web/src/workspace/remote.ts",
         "snippet": "e741e1e6"
       },
@@ -2347,7 +2347,7 @@
       },
       {
         "contains": "if(catalogStore.getState().cloud)",
-        "line": 42,
+        "line": 43,
         "path": "apps/web/src/github/session.ts",
         "snippet": "e7ea850b"
       },
@@ -2359,7 +2359,7 @@
       },
       {
         "contains": "export function RepositoryEnrichmentNotice",
-        "line": 19,
+        "line": 21,
         "path": "apps/web/src/panels/RepositoryEnrichmentNotice.tsx",
         "snippet": "20f9aa33"
       },
@@ -2473,7 +2473,7 @@
       },
       {
         "contains": "const createWorkspace = db.transaction",
-        "line": 189,
+        "line": 192,
         "path": "apps/remote/src/hostedStore.ts",
         "snippet": "88e1727e"
       },
