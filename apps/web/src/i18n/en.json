@@ -1067,6 +1067,8 @@
   "Não foi possível salvar a lista de projetos.": "Could not save project list.",
   "Não foi possível salvar a versão: {0}": "Could not save version: {0}",
   "Não foi possível salvar o comentário: {0}": "Could not save comment: {0}",
+  "Não foi possível salvar o comentário.": "Couldn’t save the comment.",
+  "Ele fica guardado neste navegador e é enviado quando este item for aberto de novo.": "It stays in this browser and is sent when this item is opened again.",
   "Não foi possível salvar o workspace atual. Tente salvar novamente antes de trocar de projeto.": "Could not save the current workspace. Try saving again before switching projects.",
   "Não foi possível salvar.": "Could not save.",
   "Não foi possível verificar o login. Confira se o servidor local continua rodando.": "Could not verify login. Check that the local server is still running.",
