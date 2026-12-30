@@ -106,3 +106,13 @@ describe('openWorkspaceAt and writeWorkspace', () => {
     expect(await opened.adapter.read('diagrams/a.strukt.json')).toBeNull();
   });
 });
+
+it('leaves the trash out of what is listed, and lists it apart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'strukt-trash-'));
+  const adapter = createFsAdapter(dir);
+  await adapter.write('.joinlet-trash/a/docs/x.md', 'x');
+  await adapter.write('docs/y.md', 'y');
+  expect(await adapter.list()).toEqual(['docs/y.md']);
+  expect(await adapter.trashFiles!()).toEqual(['.joinlet-trash/a/docs/x.md']);
+  await rm(dir, { recursive: true, force: true });
+});

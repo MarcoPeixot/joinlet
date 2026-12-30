@@ -756,13 +756,14 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
         await refresh(ws);
         // shortcut: a change made after the agent read is not refused here; the trash keeps the newest content.
         const before = ws.data;
-        await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() });
+        if (ws.adapter.trash !== false) await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() }, release?.live);
         ws.data = removeItem(before, kind, slug);
         touched = await save(ws, before);
       } finally {
         await release?.(touched !== undefined);
       }
-      return ok(`"${item.title}" excluído. A pessoa pode desfazer na barra lateral, em "Excluídos pelo agente".\nArquivos: ${touched.join(', ')}`);
+      const undo = ws.adapter.trash === false ? 'Neste repositório o que foi excluído volta pelo histórico do Git.' : 'A pessoa pode desfazer na barra lateral, em "Excluídos pelo agente".';
+      return ok(`"${item.title}" excluído. ${undo}\nArquivos: ${touched.join(', ')}`);
     }),
   );
 

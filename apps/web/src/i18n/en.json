@@ -3225,7 +3225,7 @@
   "Sem trocar a sua branch, commita": "Without switching your branch, commits",
   "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject.",
   "Esvaziar": "Empty",
-  "Somem sozinhos depois de {0} dias.": "They are removed on their own after {0} days.",
+  "Somem sozinhos depois de {0} dias. Na nuvem, se passarem de 25 MB, os mais antigos saem antes.": "They are removed on their own after {0} days. In the cloud, if they pass 25 MB, the oldest leave earlier.",
   "Esvaziar os excluídos pelo agente": "Empty what the agent deleted",
   "O que está aqui é apagado de vez e não dá para restaurar.": "What is here is deleted for good and cannot be restored.",
   "Apagar de vez": "Delete for good",

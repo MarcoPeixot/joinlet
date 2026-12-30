@@ -105,7 +105,7 @@ Escrita (sempre dentro de `.arch/`, com validação pt-BR):
 | `save_template` | Salva componentes, relações e posições de um diagrama como template local |
 | `write_doc` | Cria ou substitui um documento Markdown. Substituir exige a `revision` de `get_doc`: mudanças da pessoa são mescladas (a resposta devolve o texto juntado); se tocam o mesmo trecho, ou sem `revision` conhecida, a gravação é recusada com o texto atual. Sem `title`, o nome atual fica |
 | `edit_doc` | Troca trechos (`edits: [{find, replace}]`) sem reenviar o documento; trecho ausente ou repetido é recusado |
-| `delete_item` | Exclui documento, diagrama ou rascunho (destrutiva); a pessoa desfaz na barra lateral, em "Excluídos pelo agente" (só o dono vê; guarda os 20 últimos por até 30 dias e pode ser esvaziada) |
+| `delete_item` | Exclui documento, diagrama ou rascunho (destrutiva); a pessoa desfaz na barra lateral, em "Excluídos pelo agente" (só o dono vê; guarda por 30 dias, sai antes só se na nuvem passar de 25 MB, e pode ser esvaziada; numa conexão direta com o GitHub não há lixeira, o histórico do Git faz esse papel) |
 | `save_version` | Salva uma versão do diagrama (autor `agent`); com `stage` (`planejado`/`transição`) e `target` (`AAAA-MM-DD`) salva um estado futuro, e `ops` monta esse estado sem tocar no diagrama atual |
 | `add_evidence` | Registra referências `path`/`line`/`contains` (1–20) como evidência de um componente ou `edge:<id>`; valida o caminho (sem `..`, absoluto, `C:`, NUL), mescla e deduplica com `evidence.json`, fixa o `snippet` lendo o arquivo sob a raiz do repositório (sem snippet se ilegível) e nunca devolve conteúdo de arquivo |
 | `generate_context` | Escreve/atualiza `.arch/context/` |

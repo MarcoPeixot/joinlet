@@ -248,6 +248,7 @@ export function createCollaborationStore(options: {
       return doc;
     },
     append: persist,
+    files: (name, doc) => projectedCollaborationFiles(doc, parts(name).item),
     gone: (name) => active.get(name)?.gone === true,
     validate(name, doc) {
       const { item } = parts(name);

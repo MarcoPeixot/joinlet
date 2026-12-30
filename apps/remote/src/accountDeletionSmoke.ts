@@ -78,7 +78,7 @@ async function populate(id: number, tag: 'a' | 'b') {
   needles.push(tokenHash(session.token));
   // Workspaces, files, versions, an invitation with a guest, AI settings.
   const first = store.workspaceFor(id), second = store.createWorkspace(id, 'Second');
-  for (const workspace of [first, second]) { await store.adapter(workspace).write('docs/notes.md', `secret-notes-${tag}`); await store.adapter(workspace).write('versions/a/1.json', '{}'); }
+  for (const workspace of [first, second]) { await store.adapter(workspace).write('docs/notes.md', `secret-notes-${tag}`); await store.adapter(workspace).write('versions/a/1.json', '{}'); await store.adapter(workspace).write('.joinlet-trash/x/docs/notes.md', `secret-notes-${tag}`); }
   needles.push(first, second);
   store.createInvite(store.access({ userId: id, csrf: 'x' }, first), { name: `guest-${tag}`, role: 'edit', ttl: '24h' });
   const invite = store.invites(first, options.publicUrl)[0]!;

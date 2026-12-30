@@ -3,6 +3,7 @@ import { assertBetaManifest } from './beta';
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StorageAdapter } from './storage';
+import { TRASH_DIR } from './trash';
 import { loadWorkspace, workspaceFiles } from './workspace';
 import { MANIFEST_PATH, printManifest, SCHEMA_PATH } from './manifest';
 import type { WorkspaceData } from './workspace';
@@ -114,6 +115,22 @@ export function createFsAdapter(archDir: string): StorageAdapter & { recover():P
       };
       try {
         await walk(root);
+      } catch (err) {
+        if (ERRNO(err) !== 'ENOENT') throw err;
+      }
+      return out.sort();
+    },
+    async trashFiles() {
+      const out: string[] = [];
+      const walk = async (dir: string): Promise<void> => {
+        for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
+          if (entry.isDirectory()) await walk(`${dir}/${entry.name}`);
+          else if (entry.isFile()) out.push(`${dir}/${entry.name}`);
+        }
+      };
+      try {
+        await guard(join(root, TRASH_DIR));
+        await walk(TRASH_DIR);
       } catch (err) {
         if (ERRNO(err) !== 'ENOENT') throw err;
       }

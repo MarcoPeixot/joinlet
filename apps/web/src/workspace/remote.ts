@@ -1,7 +1,7 @@
 import { identifyNavigation } from './navigation';
 import { setRequestCsrf, setRequestWorkspace } from './requestAuth';
 import { systemMessage, uiText } from '../i18n';
-import { MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
+import { MANIFEST_PATH, StorageConflict, isTrashPath } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
 import { mergeJsonTexts, mergeManifestTexts } from './manifestMerge';
@@ -264,6 +264,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     async list() {
       knownFiles = (await request(endpoint)).files as string[];
       return knownFiles;
+    },
+    async trashFiles() {
+      return ((await request(`${endpoint}&trash=1`)).files as string[]).filter(isTrashPath);
     },
     async pollManifest() {
       const mark = manifestWrites;

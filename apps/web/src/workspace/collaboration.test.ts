@@ -382,12 +382,12 @@ describe('unconfirmed edits', () => {
     client.destroy();
   });
 
-  it('drops the copy when the item is deleted', async () => {
+  it('moves what was not confirmed to the recovery box when the item is deleted', async () => {
     const client = collaborationClient(session, 'doc:some');
     client.doc.getText('content').insert(0, 'x');
     expect(saved.size).toBe(1);
     closeCollaborationClient(session, 'doc:some');
-    expect(saved.size).toBe(0);
+    expect([...saved.keys()].map((key) => key.split(':')[1])).toEqual(['refused']);
   });
 
   const typed = async (item = 'doc:notas', host = new Y.Doc()) => {

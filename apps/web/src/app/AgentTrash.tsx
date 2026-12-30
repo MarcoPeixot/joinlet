@@ -31,7 +31,7 @@ export default function AgentTrash() {
         <h2 className="text-meta font-medium text-muted">{uiText("Excluídos pelo agente")}</h2>
         <button type="button" className="text-meta font-medium text-muted hover:text-ink hover:underline" onClick={() => setConfirming(true)}>{uiText("Esvaziar")}</button>
       </div>
-      <p className="px-2 text-meta text-muted">{uiText("Somem sozinhos depois de {0} dias.", [TRASH_DAYS])}</p>
+      <p className="px-2 text-meta text-muted">{uiText("Somem sozinhos depois de {0} dias. Na nuvem, se passarem de 25 MB, os mais antigos saem antes.", [TRASH_DAYS])}</p>
       {entries.map((entry) => {
         const Icon = ITEM_ICONS[entry.kind];
         return (

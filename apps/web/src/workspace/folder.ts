@@ -45,6 +45,7 @@ async function parentOf(root: DirHandleLike, path: string, create: boolean): Pro
 
 async function walk(dir: DirHandleLike, prefix: string, visit: (path: string, handle: FileHandleLike) => void, skipDir?: (path: string) => boolean): Promise<void> {
   for await (const entry of dir.values()) {
+    if (entry.name.startsWith('.joinlet-')) continue;
     if (entry.kind === 'directory') {
       if (!skipDir?.(`${prefix}${entry.name}`)) await walk(entry, `${prefix}${entry.name}/`, visit, skipDir);
     }
@@ -117,6 +118,16 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     async list() {
       const out: string[] = [];
       await walkArch((path) => out.push(path));
+      return out.sort();
+    },
+    async trashFiles() {
+      const out: string[] = [];
+      try {
+        const arch = await root.getDirectoryHandle(ARCH_DIR);
+        await walk(await arch.getDirectoryHandle('.joinlet-trash'), '.joinlet-trash/', (path) => out.push(path));
+      } catch (err) {
+        if (!isNotFound(err)) throw err;
+      }
       return out.sort();
     },
     /**

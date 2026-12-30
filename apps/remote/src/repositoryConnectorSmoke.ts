@@ -39,6 +39,13 @@ try{
   const inventory=await client.callTool({name:'list_repository_files',arguments:{prefix:'src/',limit:1}});assert(!inventory.isError);const page=JSON.parse((inventory.content as {text:string}[])[0]!.text);assert.equal(page.files[0].path,'src/api.ts');
   const source=await client.callTool({name:'read_repository_file',arguments:{path:'src/api.ts',revision:page.revision}});assert(!source.isError);assert(JSON.parse((source.content as {text:string}[])[0]!.text).lines[0].includes('api=true'));
   const privateSource=await client.callTool({name:'read_repository_file',arguments:{path:'.env'}});assert(privateSource.isError);
+  // Deleting through this endpoint seals the live room first, and the copy goes to the trash, never to the computer.
+  await client.callTool({name:'write_doc',arguments:{title:'Descartar',markdown:'senha=SENTINELA\n'}});
+  const sealed:string[]=[];remote.hosted.onSeal(async(_workspace,item)=>{sealed.push(item);return async()=>{};});
+  const removed=await client.callTool({name:'delete_item',arguments:{kind:'doc',slug:'descartar'}});assert(!removed.isError,JSON.stringify(removed));
+  assert.deepEqual(sealed,['doc:descartar']);assert((await remote.hosted.store.adapter(workspace).trashFiles!()).some(path=>path.endsWith('docs/descartar.md')));
+  await new Promise(done=>setTimeout(done,3000));
+  assert.equal(await readFile(join(root,'.arch','.joinlet-trash','.gitignore'),'utf8').catch(()=>null),null,'the trash stays in the cloud');
  }finally{await client.close();}
  const generated=remote.hosted.store.adapter(workspace),manifest=JSON.parse((await generated.read('strukt.json'))!);
  assert.equal(manifest.diagrams.find((d:{slug:string})=>d.slug==='repository').title,`Visão geral — ${basename(root)}`);
