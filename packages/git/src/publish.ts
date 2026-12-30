@@ -479,13 +479,13 @@ export async function prComment(options: PrCommentOptions): Promise<PrCommentRes
   }
   const gh = (args: readonly string[]) => runner('gh', args, { cwd });
   const repo = await gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']);
-  if (repo.code !== 0 || !repo.stdout.trim()) return { ok: false, error: `Não foi possível descobrir o repositório (gh repo view): ${repo.stderr.trim()}` };
+  if (repo.code !== 0 || !repo.stdout.trim()) return { ok: false, error: `Não foi possível consultar o PR. Confira \`gh auth status\` e a conexão. Detalhe: ${repo.stderr.trim()}` };
   const nameWithOwner = repo.stdout.trim();
 
   let pr = options.pr;
   if (!pr) {
     const view = await gh(['pr', 'view', '--json', 'number', '--jq', '.number']);
-    if (view.code !== 0 || !view.stdout.trim()) return { ok: false, error: `Não foi possível descobrir o PR desta branch: ${view.stderr.trim()}` };
+    if (view.code !== 0 || !view.stdout.trim()) return { ok: false, error: `Não foi possível consultar o PR. Confira \`gh auth status\` e a conexão. Detalhe: ${view.stderr.trim()}` };
     pr = view.stdout.trim();
   }
   const diff = await diffRefs(runner, cwd, options.base, options.head);
@@ -518,7 +518,7 @@ export async function prStatus(runner: CommandRunner, cwd: string, pr?: string):
   const ref = pr ?? published;
   const args = ['pr', 'view', ...(ref ? [ref] : []), '--json', 'url,state,isDraft,reviewDecision,mergeable,statusCheckRollup'];
   const res = await runner('gh', args, { cwd });
-  if (res.code !== 0) return { ok: false, error: `gh pr view falhou: ${res.stderr.trim()}` };
+  if (res.code !== 0) return { ok: false, error: `Não foi possível consultar o PR. Confira \`gh auth status\` e a conexão. Detalhe: ${res.stderr.trim()}` };
   let data: {
     url: string;
     state: string;

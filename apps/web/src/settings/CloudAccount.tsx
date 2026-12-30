@@ -9,6 +9,8 @@ import { collaborationSession } from "../workspace/boot";
 import { workspace } from "../workspace/appWorkspace";
 import { prepareToLeave, returnToCloud, signOut } from "../workspace/remoteAccount";
 import type { RemoteSession } from "../workspace/remote";
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const AccountPassword = lazyWithRetry(() => import('../auth/AccountPassword').then(module => ({ default: module.AccountPassword })));
 const AccountDeletion = lazyWithRetry(() => import('../auth/AccountDeletion').then(module => ({ default: module.AccountDeletion })));
@@ -29,7 +31,7 @@ export function CloudAccount() {
       await signOut(session.csrf);
       location.assign(appUrl());
     } catch (error) {
-      setError(String((error as Error).message));
+      setError(errorText(error));
       setBusy(false);
     }
   };
@@ -58,7 +60,7 @@ export function CloudAccount() {
       {session.owner && <Suspense fallback={null}><AccountProfile csrf={session.csrf} /><AccountPassword csrf={session.csrf} /><ConnectedAgents /><AccountDeletion /></Suspense>}
       {error && (
         <p role="alert" className="mt-3 text-caption text-danger">
-          {error}
+          <ErrorText text={error} />
         </p>
       )}
     </div>
@@ -78,7 +80,7 @@ function GithubSessionAccount({ session }: { session: RemoteSession }) {
       await action();
       location.assign(appUrl());
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setError(errorText(error));
       setBusy(false);
     }
   };
@@ -95,7 +97,7 @@ function GithubSessionAccount({ session }: { session: RemoteSession }) {
         <Button disabled={busy} icon={<Cloud size={14} />} onClick={() => void leave(() => returnToCloud(session.csrf, session.repo))}>{uiText("Voltar ao Joinlet Cloud")}</Button>
         <Button disabled={busy} icon={<LogOut size={14} />} onClick={() => void leave(() => signOut(session.csrf))}>{uiText("Sair da conta")}</Button>
       </div>
-      {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-caption text-danger"><ErrorText text={error} /></p>}
       <Suspense fallback={null}><ConnectedAgents /><AccountDeletion /></Suspense>
     </div>
   );

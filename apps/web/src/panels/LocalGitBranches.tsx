@@ -2,7 +2,7 @@ import { Download, GitBranch } from 'lucide-react';
 import { ErrorText } from '../ui/ErrorText';
 import { errorText } from '../i18n/errors';
 import { useEffect, useState } from 'react';
-import { uiText } from '../i18n';
+import { fromServer, uiText } from '../i18n';
 import { Button } from '../ui/Button';
 import { Field, inputClass } from '../ui/controls';
 import { Modal } from '../ui/Modal';
@@ -25,7 +25,7 @@ export function LocalGitBranches({ root, refresh, publishing }: { root: string; 
       try {
         const response = await fetch(`/api/git/branches?dir=${encodeURIComponent(root)}`, { signal: controller.signal });
         const body = await response.json();
-        if (!response.ok) throw new Error(body.error);
+        if (!response.ok) throw new Error(await fromServer(body.error));
         if (!controller.signal.aborted) { setInfo(body); setBranch(body.current); }
       } catch (cause) {
         if (!controller.signal.aborted) setError(errorText(cause));
@@ -44,7 +44,7 @@ export function LocalGitBranches({ root, refresh, publishing }: { root: string; 
         body: JSON.stringify({ dir: root, current: info.current, action, branch: action === 'switch' ? branch : undefined }),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error);
+      if (!response.ok) throw new Error(await fromServer(body.error));
       await workspace.reload();
       requestFit();
       await refresh();

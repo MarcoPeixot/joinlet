@@ -14,6 +14,7 @@ import { folderNotices, retellKept } from './folder';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
+import { errorText } from '../i18n/errors';
 
 export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence });
 const liveSource = () => isCollaborativeSource(workspace.store.getState().source?.label);
@@ -120,6 +121,6 @@ export async function reloadWorkspace(): Promise<void> {
     const warnings = await workspace.reload();
     showToast(warnings.length ? uiText("Workspace recarregado com avisos: {0}", [warnings[0]]) : uiText("Workspace recarregado do disco."));
   } catch (err) {
-    showToast(err instanceof Error ? err.message : String(err));
+    showToast(errorText(err));
   }
 }

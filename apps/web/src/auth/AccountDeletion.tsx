@@ -7,6 +7,8 @@ import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { appUrl } from '../ui/urls';
 import { authFieldClass, authRequest } from './client';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const ERASED = [
   'Seus workspaces do Joinlet Cloud, com diagramas, documentos, versões e comentários.',
@@ -32,7 +34,7 @@ export function AccountDeletion() {
       await authRequest('delete-account', account.password ? { password } : {}, account.csrf);
       sessionStorage.removeItem('joinlet:place:session'); // signed out on purpose; inline: importing place.ts here splits a boot chunk
       location.assign(appUrl());
-    } catch (cause) { setError((cause as Error).message); setBusy(false); }
+    } catch (cause) { setError(errorText(cause)); setBusy(false); }
   };
   return <div className="mt-4 border-t border-line pt-3">
     <Button variant="danger" icon={<Trash2 size={14} />} onClick={() => setOpen(true)}>{uiText('Excluir conta')}</Button>
@@ -45,7 +47,7 @@ export function AccountDeletion() {
           ? <label className="text-body">{uiText('Digite sua senha para confirmar')}<input className={authFieldClass} required autoFocus type="password" autoComplete="current-password" maxLength={PASSWORD_MAX_INPUT_LENGTH} value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
           : <p className="text-caption text-muted">{uiText('Sua conta entra só com o GitHub. Por segurança, só é possível excluir logo depois de entrar: se pedirem, saia, entre de novo e tente em até 10 minutos.')}</p>}
         <label className="flex items-start gap-2 text-body"><input type="checkbox" className="mt-1" checked={understood} onChange={event => setUnderstood(event.target.checked)} disabled={busy} />{uiText('Entendo que a exclusão é permanente.')}</label>
-        {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+        {error && <p role="alert" className="text-caption text-danger"><ErrorText text={error} /></p>}
         <div className="flex justify-end gap-2">
           <Button disabled={busy} onClick={close}>{uiText('Cancelar')}</Button>
           <Button type="submit" variant="danger" disabled={busy || !understood || (account.password && !password)}>{uiText(busy ? 'Aguarde…' : 'Excluir conta para sempre')}</Button>

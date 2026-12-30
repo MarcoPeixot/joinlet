@@ -3,6 +3,7 @@ import { MessageSquarePlus } from 'lucide-react';
 import { IconButton } from '../ui/IconButton';
 import { useIsMobile } from '../ui/useBreakpoint';
 import { comments, useComments, useWho } from './session';
+import './translations';
 
 /** The comment tool in the canvas palette: a link that only views has none; one that comments has it though the diagram is read-only. */
 export default function CommentTool() {

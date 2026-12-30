@@ -19,6 +19,8 @@ import { RemoteGithubControls } from './RemoteGithubControls';
 import { LocalGitBranches } from './LocalGitBranches';
 import { showToast } from '../ui/uiStore';
 import { branchCompareStore } from '../github/compare';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const sectionLabel = 'text-meta font-medium uppercase tracking-wide text-muted';
 const card = 'flex flex-col gap-3 rounded-panel border border-line bg-panel p-3';
@@ -135,7 +137,7 @@ function GithubPanelBody() {
       const setup = await connectRepository(path.trim());
       setSetupMessage(uiText("{0}MCP pronto para agentes. {1} de configuração criado{2}.{3}", [setup.initialized ? uiText("Workspace copiado para .arch/. ") : '', pluralize(setup.changed.length, uiText("arquivo"), uiText("arquivos")), setup.changed.length === 1 ? '' : 's', setup.conflicts.length ? uiText(" Confira os existentes: {0}.", [setup.conflicts.join(', ')]) : '']));
     } catch (cause) {
-      setSetupMessage(cause instanceof Error ? cause.message : uiText("Não foi possível conectar o repositório."));
+      setSetupMessage(cause instanceof Error ? errorText(cause) : uiText("Não foi possível conectar o repositório."));
     } finally { setConnecting(false); }
   };
 
@@ -176,11 +178,11 @@ function GithubPanelBody() {
             </Button>
             {connectBlock && <p id="connect-reason" className="text-caption text-muted">{connectBlock}</p>}
           </form>
-          {setupMessage && <p role="status" className="text-caption text-muted">{setupMessage}</p>}
+          {setupMessage && <p role="status" className="text-caption text-muted"><ErrorText text={setupMessage} /></p>}
           <p className="text-caption leading-relaxed text-muted">{uiText("Funciona em Safari, Firefox e Brave, sem login no GitHub: informe a pasta local uma vez. Se faltar")} <code>{".arch/"}</code>{uiText(", o Joinlet oferece copiar o workspace atual. Editor e agentes passam a usar esses arquivos.")}</p>
         </section>
 
-        {error && <p role="alert" className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-caption text-danger">{error}</p>}
+        {error && <p role="alert" className="rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
 
         {repo && (
           <section className={card}>
@@ -303,7 +305,7 @@ function GithubPanelBody() {
             </div>
             {publishBlock && <p id="publish-reason" className="text-caption text-muted">{publishBlock}</p>}
             <p className="text-caption leading-relaxed text-muted">{uiText("Sem trocar a sua branch, commita")} <code>{".arch/"}</code> {uiText("e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.")}</p>
-            {publishError && <p role="alert" className="text-caption text-danger">{publishError}</p>}
+            {publishError && <p role="alert" className="text-caption text-danger"><ErrorText text={publishError} /></p>}
           </section>
         )}
 
@@ -321,7 +323,7 @@ function GithubPanelBody() {
                 {prStatus === 'loading' ? uiText("Consultando…") : uiText("Ver status do PR")}
               </button>
             </div>
-        {prText && <pre className="overflow-x-auto whitespace-pre-wrap rounded-control border border-line bg-panel p-3 font-mono text-caption">{prText}</pre>}
+        {prText && <pre className="overflow-x-auto whitespace-pre-wrap rounded-control border border-line bg-panel p-3 font-mono text-caption"><ErrorText text={prText} /></pre>}
           </section>
         )}
       </div>

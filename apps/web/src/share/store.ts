@@ -29,7 +29,7 @@ export function createShareStore({ client }: { client: ShareClient }) {
     const settle = (reply: ShareReply, clearError = true): boolean => {
       if (reply.kind === 'ok') set({ status: reply.status, ...(clearError || get().offline ? { error: null } : {}), offline: false });
       else if (reply.kind === 'offline') set({ offline: true, error: reply.reason });
-      else set({ error: systemMessage(reply.message) });
+      else set({ error: reply.message });
       return reply.kind === 'ok';
     };
     const settleActivity = (reply: ActivityReply) => {

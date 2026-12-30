@@ -84,10 +84,10 @@ test('"Gerar com IA" replaces the basic form with the AI layout and remembers it
 });
 
 test('without an AI key the basic form stays and the reason is shown', async ({ page }) => {
-  await page.route('**/api/ai/richdoc', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Sem chave de IA.' }) }));
+  await page.route('**/api/ai/richdoc', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'IA indisponível: configure um provider em Configurações › IA (ou defina ANTHROPIC_API_KEY / OPENROUTER_API_KEY / OPENCODE_API_KEY no servidor).' }) }));
   const rich = await openVisual(page);
   await rich.getByRole('button', { name: 'Gerar com IA' }).click();
-  await expect(rich.getByRole('status')).toContainText('Sem chave de IA.');
+  await expect(rich.getByRole('status')).toContainText('IA indisponível');
   await expect(rich.getByText('Visão básica')).toBeVisible();
   await expect(rich.locator('.sk-rich-steps > li')).toHaveCount(3);
 });

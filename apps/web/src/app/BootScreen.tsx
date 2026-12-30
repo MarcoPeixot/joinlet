@@ -16,6 +16,8 @@ import { hasSavedText } from '../workspace/unsent';
 import { showToast } from '../ui/uiStore';
 import { appUrl } from '../ui/urls';
 import { showProjects } from '../workspace/catalog';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => ({ default: module.AuthForm })));
 
@@ -54,12 +56,12 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
         )}
         {phase.kind === 'failed' && (
           <m.div role="alert" className="sk-float flex flex-col items-center gap-4 rounded-[18px] p-6" {...POP}>
-            <p className="text-danger">{phase.message}</p>
+            <p className="text-danger"><ErrorText text={phase.message} /></p>
             <SavedTexts onShown={shown} />
             {phase.denied && (
               <div className="flex flex-wrap justify-center gap-2">
                 <Button variant="primary" onClick={leaving(() => void leaveShare())}>{uiText("Ir para o meu workspace")}</Button>
-                <Button onClick={leaving(() => void switchAccount().catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error))))}>{uiText("Entrar com outra conta")}</Button>
+                <Button onClick={leaving(() => void switchAccount().catch((error: unknown) => showToast(errorText(error))))}>{uiText("Entrar com outra conta")}</Button>
               </div>
             )}
             <div className="flex gap-2">
@@ -88,7 +90,7 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
 
 /** A hosted workspace that cannot open (e.g. GitHub unavailable) still lets its owner leave it. */
 function RemoteExits({ exits }: { exits: BootExits }) {
-  const leave = (action: () => Promise<void>) => void action().then(() => location.assign(appUrl()), (error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
+  const leave = (action: () => Promise<void>) => void action().then(() => location.assign(appUrl()), (error: unknown) => showToast(errorText(error)));
   return (
     <div className="flex flex-col items-center gap-2 border-t border-line pt-4">
       {exits.repo && <p className="text-caption text-muted">{uiText("Seus workspaces do Joinlet Cloud continuam salvos.")}</p>}

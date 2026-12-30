@@ -16,6 +16,7 @@ import { Composer } from './Composer';
 import { anchorLabel } from './format';
 import { comments, useComments, useWho } from './session';
 import { ThreadCard } from './ThreadCard';
+import './translations';
 
 const PIN = 26;
 /** Everything that is comment chrome (pins, popovers): the tool never starts a comment from a click on it. */

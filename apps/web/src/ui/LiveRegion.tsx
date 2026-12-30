@@ -1,4 +1,5 @@
 import { createStore, useStore } from 'zustand';
+import { DETAIL } from '../i18n/errors';
 
 export const liveRegionStore = createStore<{ message: string }>(() => ({ message: '' }));
 
@@ -6,7 +7,8 @@ export const liveRegionStore = createStore<{ message: string }>(() => ({ message
 let flip = false;
 
 /** Says `message` to screen readers, politely (it never interrupts what is being read). */
-export function announce(message: string): void {
+export function announce(text: string): void {
+  const message = text.split(DETAIL)[0]!;
   flip = !flip;
   liveRegionStore.setState({ message: flip ? message : `${message} ` });
 }

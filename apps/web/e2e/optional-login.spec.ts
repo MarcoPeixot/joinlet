@@ -37,8 +37,8 @@ test('explains unavailable GitHub connections and does not restart OAuth on a re
  await page.route('**/api/repositories',async route=>{const response=await route.fetch();const data=await response.json();await route.fulfill({response,json:{...data,githubConfigured:true,githubInstallUrl:'https://github.com/apps/joinlet-test/installations/new'}});});
  let authorizations=0;
  await page.route('**/api/repositories/github/authorize',async route=>{authorizations++;await route.fulfill({status:503,json:{error:'Unexpected authorization'}});});
- await page.route('**/api/repositories/github/repos',route=>route.fulfill({status:503,json:{error:'Temporary repository network failure'}}));
- await expect(connect).toBeEnabled();await connect.click();await expect(page.getByRole('alert')).toContainText('Temporary repository network failure');expect(authorizations).toBe(0);
+ await page.route('**/api/repositories/github/repos',route=>route.fulfill({status:503,json:{error:'GitHub is unavailable.'}}));
+ await expect(connect).toBeEnabled();await connect.click();await expect(page.getByRole('alert')).toContainText('GitHub is not responding');expect(authorizations).toBe(0);
  await page.route('**/api/repositories/github/repos',route=>route.fulfill({json:{repos:[]}}));await connect.click();
  await expect(page.getByText('No repositories with write access were found. Install the GitHub App on the desired repositories and check your permissions.',{exact:true})).toBeVisible();
  await expect(page.getByRole('link',{name:'Install or configure the GitHub App',exact:true})).toHaveAttribute('href','https://github.com/apps/joinlet-test/installations/new');

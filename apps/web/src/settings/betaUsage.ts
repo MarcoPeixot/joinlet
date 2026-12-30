@@ -3,7 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import type { RemoteSession } from '../workspace/remote';
 import { accessEnded } from '../workspace/accessEnded';
-import { systemMessage } from '../i18n';
+import { fromServer, systemMessage } from '../i18n';
 
 export interface BetaUsage { scope: 'account' | 'shared'; ownedWorkspaces?: number; workspaceOwner?: boolean; participants: number }
 export const betaUsageStore = createStore<{ usage: BetaUsage | null; unavailable: boolean }>()(() => ({ usage: null, unavailable: false }));
@@ -22,7 +22,7 @@ export function trackBetaUsage(session: RemoteSession): () => void {
       const value = await response.json();
       if (stopped) return;
       if (response.status === 403 && value.code === 'PARTICIPANT_LIMIT_REACHED') {
-        accessEnded(systemMessage(value.error));
+        accessEnded(await fromServer(value.error));
         betaUsageStore.setState({ unavailable: true });
         return;
       }

@@ -10,6 +10,7 @@ import { syncAgentInstructions } from '@strukt/workspace/repository-agents';
 import type { CliArgs } from '../args';
 import type { CliIo } from '../io';
 import { AI_NOTICE } from './sync';
+import { errorMessage } from '../errorMessage';
 import { folderProblem, NO_CODE } from '../../../server/src/terminal';
 
 export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
@@ -59,7 +60,7 @@ export async function runRepository(args: CliArgs, io: CliIo): Promise<number> {
   const run = async () => {
     if (running) { queued = true; return; }
     running = true;
-    try { await once(); } catch (error) { io.err(String(error)); }
+    try { await once(); } catch (error) { io.err(errorMessage(error)); }
     finally { running = false; if (queued) { queued = false; void run(); } }
   };
   const watcher = watch(reader.root, { recursive: true }, (_event, path) => {

@@ -19,16 +19,16 @@ describe('requestOps', () => {
   it('goes offline without a server, behind a proxy with no server, or without an API key', async () => {
     expect(await requestOps(body, answer(new TypeError('Failed to fetch')))).toEqual({ kind: 'offline', reason: 'Servidor de IA fora do ar (rode "bun run dev").' });
     expect(await requestOps(body, answer(new Response('', { status: 502, headers: { 'content-type': 'text/plain' } })))).toMatchObject({ kind: 'offline' });
-    expect(await requestOps(body, answer(json(503, { error: 'IA indisponível: defina ANTHROPIC_API_KEY.' })))).toEqual({
+    expect(await requestOps(body, answer(json(503, { error: 'Este link é somente leitura.' })))).toEqual({
       kind: 'offline',
-      reason: 'IA indisponível: defina ANTHROPIC_API_KEY.',
+      reason: 'Este link é somente leitura.',
     });
   });
 
   it('surfaces server errors in pt-BR and rejects malformed answers', async () => {
-    expect(await requestOps(body, answer(json(502, { error: 'A IA não conseguiu propor operações válidas.' })))).toEqual({
+    expect(await requestOps(body, answer(json(502, { error: 'Este link é somente leitura.' })))).toEqual({
       kind: 'error',
-      message: 'A IA não conseguiu propor operações válidas.',
+      message: 'Este link é somente leitura.',
     });
     expect(await requestOps(body, answer(json(500, {})))).toEqual({ kind: 'error', message: 'O servidor de IA respondeu 500.' });
     expect(await requestOps(body, answer(json(200, { ops: 'x' })))).toEqual({ kind: 'error', message: 'Resposta inválida do servidor de IA.' });
@@ -45,8 +45,8 @@ describe('requestDoc', () => {
     const fetchFn = answer(json(200, { markdown: '# Doc' }));
     expect(await requestDoc('A > B', fetchFn)).toEqual({ kind: 'ok', markdown: '# Doc' });
     expect(fetchFn.mock.calls[0]![0]).toBe('/api/ai/doc');
-    expect(await requestDoc('A > B', answer(json(503, { error: 'sem chave' })))).toEqual({ kind: 'offline', reason: 'sem chave' });
-    expect(await requestDoc('', answer(json(400, { error: 'O diagrama está vazio.' })))).toEqual({ kind: 'error', message: 'O diagrama está vazio.' });
+    expect(await requestDoc('A > B', answer(json(503, { error: 'Este link é somente leitura.' })))).toEqual({ kind: 'offline', reason: 'Este link é somente leitura.' });
+    expect(await requestDoc('', answer(json(400, { error: 'A pendência está vazia.' })))).toEqual({ kind: 'error', message: 'A pendência está vazia.' });
   });
 });
 
@@ -67,7 +67,7 @@ describe('requestRichDoc', () => {
   });
 
   it('goes offline without a key or a server, and reports server errors', async () => {
-    expect(await requestRichDoc(ask, answer(json(503, { error: 'sem chave' })))).toEqual({ kind: 'offline', reason: 'sem chave' });
+    expect(await requestRichDoc(ask, answer(json(503, { error: 'Este link é somente leitura.' })))).toEqual({ kind: 'offline', reason: 'Este link é somente leitura.' });
     expect(await requestRichDoc(ask, answer(json(502, { error: 'A IA devolveu uma visão inválida. Tente de novo.' })))).toEqual({ kind: 'error', message: 'A IA devolveu uma visão inválida. Tente de novo.' });
   });
 });
@@ -100,14 +100,14 @@ describe('requestChat (streaming)', () => {
   });
 
   it('reports an error line (the text so far was already shown) and a stream that stops without finishing', async () => {
-    expect(await requestChat(turns, '', answer(ndjson(lines({ t: 'meio' }, { error: 'Não foi possível falar com a API da Anthropic.' }))))).toEqual({ kind: 'error', message: 'Não foi possível falar com a API da Anthropic.' });
+    expect(await requestChat(turns, '', answer(ndjson(lines({ t: 'meio' }, { error: 'Este link é somente leitura.' }))))).toEqual({ kind: 'error', message: 'Este link é somente leitura.' });
     expect(await requestChat(turns, '', answer(ndjson(lines({ t: 'meio' }))))).toEqual({ kind: 'error', message: 'A resposta foi interrompida.' });
   });
 
   it('keeps the same failure words as the other requests before any piece', async () => {
     expect(await requestChat(turns, '', answer(new TypeError('Failed to fetch')))).toEqual({ kind: 'offline', reason: 'Servidor de IA fora do ar (rode "bun run dev").' });
-    expect(await requestChat(turns, '', answer(json(503, { error: 'IA indisponível.' })))).toEqual({ kind: 'offline', reason: 'IA indisponível.' });
-    expect(await requestChat(turns, '', answer(json(429, { error: 'Limite de uso atingido.' })))).toEqual({ kind: 'error', message: 'Limite de uso atingido.' });
+    expect(await requestChat(turns, '', answer(json(503, { error: 'Este link é somente leitura.' })))).toEqual({ kind: 'offline', reason: 'Este link é somente leitura.' });
+    expect(await requestChat(turns, '', answer(json(429, { error: 'A pendência está vazia.' })))).toEqual({ kind: 'error', message: 'A pendência está vazia.' });
   });
 
   it('accepts a server that answers in one piece', async () => {

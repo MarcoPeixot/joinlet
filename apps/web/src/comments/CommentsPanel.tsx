@@ -26,6 +26,7 @@ import { comments, setCommentName, targetOf, useComments, useWho } from './sessi
 import { commentOnSelection, commentSelection } from './selection';
 import { ThreadCard, activityOf, mentionsYou } from './ThreadCard';
 import { targetKey } from './store';
+import './translations';
 
 /** Takes the viewer to what a conversation is about: the node or point on the canvas, the passage in the doc. */
 export function useJump() {
@@ -180,7 +181,7 @@ export function CommentsPanel() {
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
             {broken && <p role="alert" className="rounded-control border border-danger px-2.5 py-2 text-caption text-danger">{broken} {uiText("Corrija ou apague o arquivo em .arch/comments/ para voltar a comentar.")}</p>}
-            {warnings.length > 0 && <p role="status" className="text-caption text-muted">{warnings[0]}</p>}
+            {warnings.length > 0 && <p role="status" className="text-caption text-muted"><ErrorText text={warnings[0]!} /></p>}
             {!loaded && <p className="text-caption text-muted">{uiText("Carregando comentários…")}</p>}
             {loaded && shown.length === 0 && !broken && (
               <EmptyState

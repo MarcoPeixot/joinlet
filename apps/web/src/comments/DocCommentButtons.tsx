@@ -5,6 +5,7 @@ import { toggleRightPanel, useUi } from '../ui/uiStore';
 import { commentCounts } from './counts';
 import { commentSelection } from './selection';
 import { useComments, useWho } from './session';
+import './translations';
 
 /** The doc toolbar's two comment buttons: comment on the selected passage, and open the list with its count. */
 export default function DocCommentButtons({ slug, disabled, activate }: { slug: string; disabled: boolean; activate?: () => Promise<void> }) {

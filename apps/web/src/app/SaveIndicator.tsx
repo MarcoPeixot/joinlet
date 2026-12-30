@@ -3,6 +3,7 @@ import { uiText } from '../i18n';
 import { reloadWorkspace, useWorkspace } from '../workspace/appWorkspace';
 import { retrySave } from '../workspace/boot';
 import { useSyncState } from '../workspace/unsent';
+import { DETAIL } from '../i18n/errors';
 
 const dot = 'h-1.5 w-1.5 flex-none rounded-full';
 
@@ -37,7 +38,7 @@ export function SaveIndicator() {
   }
   if (save === 'error') {
     return (
-      <span className="flex items-center gap-2 px-1 text-caption text-danger" title={error ?? undefined} role="status" aria-live="polite">
+      <span className="flex items-center gap-2 px-1 text-caption text-danger" title={error?.split(DETAIL)[0]} role="status" aria-live="polite">
         <span className={`${dot} bg-danger`} />{uiText("Não salvo")}<button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void retrySave()}>{uiText("Tentar de novo")}</button>{source?.kind === 'folder' && <button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void reloadWorkspace()}>{uiText("Recarregar")}</button>}
       </span>
     );

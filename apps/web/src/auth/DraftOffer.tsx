@@ -6,6 +6,8 @@ import { uiStore, useUi } from '../ui/uiStore';
 import type { RemoteSession } from '../workspace/remote';
 import { browserDrafts, copied, draftId, fitDraft, hasOwnWork, itemTitles, markCopied } from './drafts';
 import type { BrowserDraft } from './drafts';
+import { errorText } from '../i18n/errors';
+import { ErrorText } from '../ui/ErrorText';
 
 /** After signing in: offers to copy what was made without an account into a new Cloud workspace. */
 export function DraftOffer({ session, examples }: { session: RemoteSession; examples: () => Record<string, string>[] }) {
@@ -93,7 +95,7 @@ export function DraftOffer({ session, examples }: { session: RemoteSession; exam
     {large.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, por ter mais de 1 MB: {0}. Continua neste navegador. Para levar também, saia da conta, deixe com menos de 1 MB (por exemplo, sem imagens grandes) e entre de novo.', [large.join(', ')])}</p>}
     {full.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, porque o workspace passa de 25 MB: {0}. Continua neste navegador. Para levar, saia da conta, apague o que não precisa e entre de novo.', [full.join(', ')])}</p>}
     {versions > 0 && <p className="text-caption text-danger">{uiText('Versões antigas que ficam de fora, porque o workspace passa de 25 MB: {0}. Continuam neste navegador.', [versions])}</p>}
-    {error && <p role="alert" className="text-caption text-danger">{error}</p>}
+    {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button disabled={busy} onClick={close}>{uiText('Agora não')}</Button>
       <Button variant="primary" disabled={busy} onClick={() => void bring()}>{uiText(busy ? 'Copiando…' : 'Trazer para a minha conta')}</Button>
