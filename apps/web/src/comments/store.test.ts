@@ -2,6 +2,8 @@ import { StorageConflict, commentsPath, createMemoryAdapter, parseComments, prin
 import type { StorageAdapter } from '@strukt/workspace';
 import { describe, expect, it, vi } from 'vitest';
 import type { Who } from './identity';
+import { createOutbox } from './outbox';
+import { identifyNavigation } from '../workspace/navigation';
 import { createCommentsStore } from './store';
 import type { CommentTarget, CommentsDeps } from './store';
 
@@ -288,3 +290,53 @@ describe('mentions for you', () => {
     expect(Object.values(bia.state().summary).map((entry) => entry.mentions)).toEqual([0, 0]);
   });
 });
+
+describe('a reload before the comment was written', () => {
+  const memory = (): Storage => {
+    const items = new Map<string, string>();
+    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k) } as Storage;
+  };
+  const open = (adapter: StorageAdapter, storage: Storage) => {
+    const session = setup(adapter, ANA, { outbox: createOutbox(() => adapter, () => storage) });
+    session.comments.attach(MAPA);
+    return session;
+  };
+
+  it('sends it again when the item is opened, once, and then forgets it', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    // The page that goes away: its write never finishes.
+    const stuck = identifyNavigation({ ...files, write: () => new Promise<void>(() => {}) }, 'w1');
+    const before = open(stuck, storage);
+    await settled();
+    void before.comments.createThread(node(), 'Sobre a API');
+    await settled();
+    expect(await files.read(PATH)).toBeNull();
+
+    const after = open(identifyNavigation({ ...files }, 'w1'), storage);
+    await settled();
+    expect(parseComments(await files.read(PATH), 'diagram').file.threads.map((t) => t.messages[0]!.text)).toEqual(['Sobre a API']);
+    expect(after.state().file.threads).toHaveLength(1);
+    expect(createOutbox(() => stuck, () => storage).list(MAPA)).toEqual([]);
+  });
+
+  it('never carries it to another workspace, and drops what the person saw fail', async () => {
+    const files = createMemoryAdapter();
+    const storage = memory();
+    const stuck = identifyNavigation({ ...files, write: () => new Promise<void>(() => {}) }, 'w1');
+    const before = open(stuck, storage);
+    await settled();
+    void before.comments.createThread(node(), 'Só do primeiro');
+    const other = createMemoryAdapter();
+    open(identifyNavigation(other, 'w2'), storage);
+    await settled();
+    expect(await other.read(PATH)).toBeNull();
+
+    const failing = identifyNavigation({ ...createMemoryAdapter(), write: async () => { throw new Error('disco cheio'); } }, 'w3');
+    const third = open(failing, storage);
+    await settled();
+    expect(await third.comments.createThread(node(), 'Falhou')).toBe(false);
+    expect(createOutbox(() => failing, () => storage).list(MAPA)).toEqual([]);
+  });
+});
+

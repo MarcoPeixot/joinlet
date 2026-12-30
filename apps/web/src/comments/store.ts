@@ -34,6 +34,12 @@ export interface CommentsState {
   seenAt: number;
 }
 
+export interface Outbox {
+  list(target: CommentTarget): CommentOp[];
+  add(target: CommentTarget, ops: readonly CommentOp[]): void;
+  remove(target: CommentTarget, ops: readonly CommentOp[]): void;
+}
+
 export interface CommentsDeps {
   adapter(): StorageAdapter | null;
   who(): Who;
@@ -45,6 +51,11 @@ export interface CommentsDeps {
   /** Says something short to the person (a toast). */
   notify(message: string): void;
   seen: { get(key: string): number; set(key: string, at: number): void };
+  /**
+   * Changes not yet in the file, kept where a reload finds them. Replaying one that did get in changes nothing
+   * (`commitComments`), so an entry is only dropped once the write is confirmed, or refused in front of the person.
+   */
+  outbox?: Outbox;
   /** The names to look for in a comment's text, to record its mentions. */
   names?(): readonly string[];
   pollMs?: number;
@@ -77,6 +88,8 @@ export function createCommentsStore(deps: CommentsDeps) {
   let epoch = 0;
   let stops: Array<() => void> = [];
   let jobs: Array<{ ops: CommentOp[]; done(ok: boolean): void; epoch: number }> = [];
+  /** The open item's kept changes are still to be sent again (once its file has been read). */
+  let resend = false;
   let draining = false;
   let polling = false;
 
@@ -93,6 +106,12 @@ export function createCommentsStore(deps: CommentsDeps) {
     base = parsed.file;
     set({ broken: parsed.broken ? parsed.warnings[0]! : null, warnings: parsed.broken ? [] : parsed.warnings, loaded: true });
     show();
+    const { target } = get();
+    if (!resend || !target || parsed.broken || !deps.who().canWrite) return;
+    resend = false;
+    const kept = deps.outbox?.list(target) ?? [];
+    // One at a time: a change that no longer fits (its conversation is gone) does not hold the others back.
+    for (const op of kept) void submit([op]).then((ok) => { if (!ok) deps.outbox?.remove(target, [op]); });
   };
 
   async function poll(): Promise<void> {
@@ -141,6 +160,7 @@ export function createCommentsStore(deps: CommentsDeps) {
         let ok = false;
         try {
           const result = await commitComments(adapter, target.kind, target.slug, job.ops, { wait: (attempt) => new Promise((resolve) => setTimeout(resolve, 40 * attempt + Math.random() * 60)) });
+          deps.outbox?.remove(target, job.ops);
           if (job.epoch === epoch) {
             lastText = result.text;
             base = result.file;
@@ -150,6 +170,8 @@ export function createCommentsStore(deps: CommentsDeps) {
           }
         } catch (error) {
           if (job.epoch === epoch) {
+            // Said out loud, with the text still in the box: sending it again later would duplicate it.
+            deps.outbox?.remove(target, job.ops);
             const message = error instanceof CommentError ? error.message : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
             set({ error: message });
             deps.notify(message);
@@ -183,6 +205,7 @@ export function createCommentsStore(deps: CommentsDeps) {
       return Promise.resolve(false);
     }
     pending = [...pending, ...ops];
+    deps.outbox?.add(target, ops);
     show();
     return new Promise((done) => {
       jobs.push({ ops, done, epoch });
@@ -211,6 +234,7 @@ export function createCommentsStore(deps: CommentsDeps) {
       pending = [];
       jobs = [];
       polling = false;
+      resend = true;
       set({ ...initial(), summary: get().summary, filter: get().filter, target, seenAt: target ? deps.seen.get(targetKey(target)) : 0 });
       if (!target) return;
       void poll();
