@@ -174,7 +174,7 @@ test('code panel: ⌘Z in the editor is the app undo and never empties the diagr
   // The app undo restores the old box; re-adding Mobile from the text would place it anew.
   expect((await mobile.boundingBox())?.x).toBeCloseTo(before.x, 0);
   expect((await mobile.boundingBox())?.y).toBeCloseTo(before.y, 0);
-  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await page.keyboard.press('ControlOrMeta+Shift+Z');
   await expect(mobile).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await page.keyboard.press('ControlOrMeta+z');
