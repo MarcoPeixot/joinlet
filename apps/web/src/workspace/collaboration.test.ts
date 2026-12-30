@@ -363,6 +363,10 @@ describe('unconfirmed edits', () => {
     expect(unsentStore.getState().sync).toBe('offline');
     await vi.advanceTimersByTimeAsync(1000);
     expect(FakeSocket.all).toHaveLength(2);
+    // The next socket opens but nothing comes back: still not connected.
+    FakeSocket.all.at(-1)!.open();
+    expect(client.status).toBe('connecting');
+    expect(unsentStore.getState().sync).toBe('offline');
     client.destroy();
   });
 
