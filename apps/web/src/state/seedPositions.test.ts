@@ -3,8 +3,9 @@ import { applyOps, computeRects, emptyLayout, emptyModel, intersects } from '@st
 import type { DiagramModel, DiagramOp, LayoutState } from '@strukt/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorkspace } from '../workspace/workspace';
+import { uiStore } from '../ui/uiStore';
 import { createDiagramStore } from './diagramStore';
-import { isSeeding, seedPositions, unseeded } from './seedPositions';
+import { isSeeding, seedPositions } from './seedPositions';
 
 function build(ops: DiagramOp[]): DiagramModel {
   const result = applyOps(emptyModel(), ops);
@@ -35,9 +36,6 @@ describe('seedPositions', () => {
     expect(overlapping(layout)).toEqual([]);
     expect(past).toEqual([]);
     expect(arranged).toHaveBeenCalledOnce();
-    const before = unseeded(layout.nodes);
-    expect(before).toEqual({});
-    expect(isSeeding(before, layout.nodes)).toBe(true);
   });
 
   it('places only what is missing and leaves the rest where it is', async () => {
@@ -59,5 +57,26 @@ describe('seedPositions', () => {
     store.getState().apply([{ op: 'add_node', id: 'E' }], { E: { x: 900, y: 900 } });
     await workspace.flush();
     expect(saved()).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+
+  it('keeps what was on screen when the diagram is read again with one more node', async () => {
+    const { store, arranged } = await open({});
+    const before = store.getState().layout.nodes;
+    const next = applyOps(model, [{ op: 'add_node', id: 'E' }, { op: 'connect', from: 'E', to: 'A' }]);
+    if (!next.ok) throw new Error(next.error.message);
+    store.getState().load({ model: next.model, layout: emptyLayout() });
+    await vi.waitFor(() => expect(store.getState().layout.nodes.E).toBeDefined(), { timeout: 4000 });
+    const { E, ...rest } = store.getState().layout.nodes;
+    expect(rest).toEqual(before);
+    expect(arranged).toHaveBeenCalledOnce();
+  });
+
+  it('says what it is doing on a diagram too large for the full layout', async () => {
+    const large = build(Array.from({ length: 501 }, (_, i): DiagramOp => ({ op: 'add_node', id: `N${i}` })));
+    const store = createDiagramStore();
+    seedPositions(store, () => {});
+    store.getState().load({ model: large, layout: emptyLayout() });
+    await vi.waitFor(() => expect(uiStore.getState().toast).toMatch(/grade simples/));
+    await vi.waitFor(() => expect(Object.keys(store.getState().layout.nodes)).toHaveLength(501), { timeout: 5000 });
   });
 });

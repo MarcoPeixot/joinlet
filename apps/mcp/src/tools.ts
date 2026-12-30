@@ -5,7 +5,7 @@ import { BASIC_SHAPES, applyOps, computeRects, defaultSize, emptyModel, labelBox
 import { CLOUD_COMPONENT_PRESETS } from '@strukt/core/cloud';
 import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
-import { autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
+import { arrangeMissing, autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
 import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
 import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
@@ -64,10 +64,12 @@ function readabilityNotes(model: Parameters<typeof autoLayout>[0]): string {
 async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[]): Promise<{ ok: true; touched: string[] } | { ok: false; error: string }> {
   const snapshot = own(ws.data.diagrams, slug);
   if (!snapshot) return { ok: false, error: notFound(ws, slug) };
-  const plan = planSnapshot(snapshot.model, snapshot.layout, ops);
+  // What has no position is shown arranged: keep it exactly there, so adding something moves nothing on screen.
+  const current = { ...snapshot.layout, nodes: { ...await arrangeMissing(snapshot.model, snapshot.layout), ...snapshot.layout.nodes } };
+  const plan = planSnapshot(snapshot.model, current, ops);
   if (!plan.ok) return { ok: false, error: plan.error };
   let layout = plan.planned.layout;
-  if (plan.planned.autoLayout) layout = syncLayout(snapshot.layout, plan.planned.model, ops, await layoutOf(plan.planned.model));
+  if (plan.planned.autoLayout) layout = syncLayout(current, plan.planned.model, ops, await layoutOf(plan.planned.model));
   const before = ws.data;
   withDiagram(ws, slug, { model: plan.planned.model, layout });
   let flows = ws.data.flows;

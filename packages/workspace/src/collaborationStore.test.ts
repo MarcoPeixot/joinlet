@@ -10,6 +10,7 @@ import type { CollaborativeRepair } from './collaborationSanitize';
 import { applyCollaborativeDiagramDelta, readCollaborativeDiagram } from './collaboration';
 import { COLLAB_GONE, COLLAB_UPDATE, collaborationPacket, createCollaborationRooms } from './collaborationRoom';
 import { collaborationRoomName, createCollaborationStore } from './collaborationStore';
+import type { PersistedCollaborationRoom } from './collaborationStore';
 
 afterEach(() => vi.useRealTimers());
 
@@ -122,7 +123,8 @@ describe('collaboration file projection', () => {
     const model = emptyModel();
     model.elements = { API: { kind: 'node', id: 'API' } };
     model.order = ['API'];
-    const { json, layout } = serializeDiagram({ model, layout: { nodes: {}, edges: {} } });
+    // Positioned: the host would otherwise lay it out, and ELK needs real timers.
+    const { json, layout } = serializeDiagram({ model, layout: { nodes: { API: { x: 0, y: 0 } }, edges: {} } });
     const adapter = createMemoryAdapter({ 'diagrams/mapa.strukt.json': json, 'diagrams/mapa.layout.json': layout });
     const records = new Map<string, { updates: Uint8Array[]; baseline: Record<string, string | null> }>();
     const persistence = {
@@ -186,7 +188,7 @@ describe('collaboration file projection', () => {
     const model = emptyModel();
     model.elements = { G1: { kind: 'group', id: 'G1' }, G2: { kind: 'group', id: 'G2' }, API: { kind: 'node', id: 'API', parentId: 'G1' } };
     model.order = ['G1', 'G2', 'API'];
-    const { json, layout } = serializeDiagram({ model, layout: { nodes: {}, edges: {} } });
+    const { json, layout } = serializeDiagram({ model, layout: { nodes: { API: { x: 0, y: 0 } }, edges: {} } });
     const adapter = createMemoryAdapter({ 'diagrams/mapa.strukt.json': json, 'diagrams/mapa.layout.json': layout });
     const records = new Map<string, { updates: Uint8Array[]; baseline: Record<string, string | null> }>();
     const reported: Array<[string, CollaborativeRepair[]]> = [];
@@ -271,7 +273,7 @@ describe('collaboration file projection', () => {
     const model = emptyModel();
     model.elements = { API: { kind: 'node', id: 'API', description: 'ADR '.repeat(6000) } };
     model.order = ['API'];
-    const { json, layout } = serializeDiagram({ model, layout: { nodes: {}, edges: {} } });
+    const { json, layout } = serializeDiagram({ model, layout: { nodes: { API: { x: 0, y: 0 } }, edges: {} } });
     const adapter = createMemoryAdapter({ 'diagrams/mapa.strukt.json': json, 'diagrams/mapa.layout.json': layout });
     const writes: string[] = [];
     const store = createCollaborationStore({
@@ -443,5 +445,85 @@ describe('an item deleted while its room is live', () => {
     expect(await adapter.read(D)).toBeNull();
     expect(await adapter.read(L)).toBeNull();
     expect(b.kinds).toContain(COLLAB_GONE);
+  });
+});
+
+describe('a diagram with no positions', () => {
+  const room = collaborationRoomName('workspace', 'diagram:mapa');
+  const DIAGRAM = 'diagrams/mapa.strukt.json', LAYOUT = 'diagrams/mapa.layout.json';
+  const written = (ids: string[]) => {
+    const model = emptyModel();
+    for (const id of ids) model.elements[id] = { kind: 'node', id };
+    model.order = ids;
+    return serializeDiagram({ model, layout: { nodes: {}, edges: {} } });
+  };
+  const setup = async () => {
+    const { json, layout } = written(['API', 'Banco']);
+    const adapter = createMemoryAdapter({ [DIAGRAM]: json, [LAYOUT]: layout });
+    const records = new Map<string, PersistedCollaborationRoom>();
+    const store = createCollaborationStore({
+      adapter: async () => adapter,
+      persistence: {
+        load: async (name) => records.get(name) ?? null,
+        append: async (name, update) => { records.get(name)!.updates.push(update); },
+        replace: async (name, state, baseline) => { records.set(name, { updates: [state], baseline }); },
+        baseline: async (name, baseline) => { records.get(name)!.baseline = baseline; },
+      },
+      delayMs: 0,
+    });
+    const doc = await store.load(room);
+    const positions = () => structuredClone(readCollaborativeDiagram(doc)!.layout.nodes);
+    const saved = async () => (await adapter.read(LAYOUT))!;
+    return { adapter, store, doc, positions, saved, empty: layout };
+  };
+  const guestOf = (doc: Y.Doc) => {
+    const guest = new Y.Doc();
+    Y.applyUpdate(guest, Y.encodeStateAsUpdate(doc));
+    return guest;
+  };
+  const move = (guest: Y.Doc, id: string, x: number) => {
+    const before = readCollaborativeDiagram(guest)!;
+    const undo = new Y.UndoManager(guest.getMap('positions'), { trackedOrigins: new Set(['local']) });
+    applyCollaborativeDiagramDelta(guest, before, { model: before.model, layout: { ...before.layout, nodes: { ...before.layout.nodes, [id]: { x, y: 0 } } } }, 'local');
+    return undo;
+  };
+
+  it('is arranged by the host for everyone, and written only with the first edit', async () => {
+    const h = await setup();
+    expect(Object.keys(h.positions()).sort()).toEqual(['API', 'Banco']);
+    await h.store.release!(room);
+    expect(await h.saved()).toBe(h.empty);
+  });
+
+  it('keeps both first edits made apart, and undo takes back only one\'s own', async () => {
+    const h = await setup();
+    const arranged = h.positions();
+    const a = guestOf(h.doc), b = guestOf(h.doc);
+    const undoA = move(a, 'API', 900);
+    move(b, 'Banco', -900);
+    for (const guest of [a, b]) Y.applyUpdate(h.doc, Y.encodeStateAsUpdate(guest));
+    expect([h.positions().API!.x, h.positions().Banco!.x]).toEqual([900, -900]);
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(h.doc));
+    undoA.undo();
+    Y.applyUpdate(h.doc, Y.encodeStateAsUpdate(a));
+    expect(h.positions()).toEqual({ API: arranged.API, Banco: { x: -900, y: 0 } });
+    await h.store.release!(room);
+    expect(Object.keys(JSON.parse(await h.saved()).nodes).sort()).toEqual(['API', 'Banco']);
+  });
+
+  it('keeps a position an agent wrote, and moves nothing when an agent adds a node', async () => {
+    const h = await setup();
+    await h.adapter.write(LAYOUT, JSON.stringify({ version: 1, nodes: { Banco: { x: 1500, y: 900 } } }));
+    h.store.project(room);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(h.positions().Banco).toMatchObject({ x: 1500, y: 900 });
+    const before = h.positions();
+    await h.adapter.write(DIAGRAM, written(['API', 'Banco', 'Novo']).json);
+    h.store.project(room);
+    await new Promise((done) => setTimeout(done, 100));
+    const after = h.positions();
+    expect(after.Novo).toBeDefined();
+    expect({ API: after.API, Banco: after.Banco }).toEqual(before);
+    await h.store.release!(room);
   });
 });

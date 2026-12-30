@@ -42,7 +42,6 @@ export function findFreeSpot(
  */
 export function nearestFreeSpot(pos: { x: number; y: number }, size: Size, occupied: readonly Rect[], gap = 24): { x: number; y: number } {
   const stepX = size.w + gap, stepY = size.h + gap;
-  // 40 rings reach thousands of pixels away; past that the asked spot is as good as any.
   for (let ring = 0; ring <= 40; ring++) {
     const spots: { x: number; y: number; far: number }[] = [];
     for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
@@ -52,5 +51,6 @@ export function nearestFreeSpot(pos: { x: number; y: number }, size: Size, occup
     const free = spots.find((spot) => !occupied.some((other) => intersects(other, { ...spot, ...size }, 12)));
     if (free) return { x: free.x, y: free.y };
   }
-  return { ...pos };
+  // Nothing free for thousands of pixels around: below everything, which is free by construction.
+  return { x: pos.x, y: Math.max(...occupied.map((other) => other.y + other.h)) + gap };
 }

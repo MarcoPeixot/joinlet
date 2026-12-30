@@ -4,7 +4,7 @@ import { own } from '@strukt/core';
 import { applyCollaborativeDiagramDelta, readCollaborativeDiagram, repairedLocalDiagram } from '@strukt/workspace/collaboration';
 import { aiStore } from '../ai/session';
 import { diagramStore } from '../state/appStore';
-import { isSeeding, unseeded } from '../state/seedPositions';
+import { isSeeding } from '../state/seedPositions';
 import { COLLAB_WAITING_LOCK } from '../state/locks';
 import { workspace, useWorkspace } from '../workspace/appWorkspace';
 import { matchesCollaborationSession } from '../workspace/collaborativeSource';
@@ -86,7 +86,7 @@ export function CollaborationBridge() {
       if (!initialized || applying || !workspace.isLocalEdit(slug)) return;
       const gestureEnded = Boolean(before.pending) && !state.pending;
       if (state.model !== before.model || state.layout.nodes !== before.layout.nodes && !isSeeding(before.layout.nodes, state.layout.nodes)) {
-        outbox.push({ model: before.model, layout: { ...before.layout, nodes: unseeded(before.layout.nodes) } }, { model: state.model, layout: state.layout }, Boolean(state.pending));
+        outbox.push({ model: before.model, layout: before.layout }, { model: state.model, layout: state.layout }, Boolean(state.pending));
       }
       if (gestureEnded) outbox.flush();
       if (state.past.length > before.past.length || gestureEnded) undo.stopCapturing();
