@@ -4,7 +4,7 @@ import { authText as uiText } from './messages';
 import { getLocale } from '../i18n';
 import { Button } from '../ui/Button';
 
-interface Agent { id: string; name: string; target: string; readOnly: boolean; authorizedAt: number | null; usedAt: number | null }
+interface Agent { id: string; name: string; repositoryToken?: boolean; target: string; readOnly: boolean; authorizedAt: number | null; usedAt: number | null }
 
 /** The agents this account authorized over MCP, each with a way to end its access right away. */
 export function ConnectedAgents() {
@@ -37,7 +37,7 @@ export function ConnectedAgents() {
   return <section aria-label={uiText('Agentes conectados')} className="mt-4 border-t border-line pt-3">
     <h3 className="flex items-center gap-2 text-body font-medium"><Bot size={14} />{uiText('Agentes conectados')}</h3>
     {data && !data.agents.length && <p className="mt-2 text-caption text-muted">{uiText('Nenhum agente tem acesso à sua conta.')}</p>}
-    <ul className="mt-2 flex flex-col gap-2">{data?.agents.map(agent => <li key={agent.id} aria-label={agent.name} className="flex items-center gap-3">
+    <ul className="mt-2 flex flex-col gap-2">{data?.agents.map(agent => ({ ...agent, name: agent.repositoryToken ? uiText('Token MCP (avançado)') : agent.name })).map(agent => <li key={agent.id} aria-label={agent.name} className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <p className="break-words text-body">{agent.name}</p>
         <p className="break-words text-caption text-muted">{agent.target} · {uiText(agent.readOnly ? 'Somente leitura' : 'Ler e escrever')}</p>
