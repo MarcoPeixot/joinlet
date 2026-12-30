@@ -177,6 +177,7 @@ export function createHostedBackend(
             "DELETE FROM records WHERE expires IS NOT NULL AND expires < ?",
           )
           .run((options.now ?? Date.now)());
+        auth.forgetEndedAgents();
         auth.database
           .query("DELETE FROM hosted_guests WHERE expires < ?")
           .run((options.now ?? Date.now)());
