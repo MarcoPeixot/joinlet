@@ -150,6 +150,6 @@ try{
  db.query('INSERT INTO repository_conflicts(connection,path,folder) VALUES (?,?,?)').run('old-server','docs/a.md','text');
  db.query('INSERT INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run('old-server','docs/b.md','k','lost',1);
  db.query('DELETE FROM repository_connections WHERE id=?').run('old-server');
- for(const table of ['repository_conflicts','repository_discarded'])assert.deepEqual(db.query(`SELECT * FROM ${table} WHERE connection='old-server'`).all(),[]);
+ for(const table of ['repository_conflicts','repository_discarded','repository_listed'])assert.deepEqual(db.query(`SELECT * FROM ${table} WHERE connection='old-server'`).all(),[]);
  console.log('Joinlet connector process smoke passed: code to Cloud, Cloud to filesystem, restart without a new pairing and revocation.');
 }finally{await stop();socket?.terminate();remote.drain();await collaboration.shutdown();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(root,{recursive:true,force:true});await rm(config,{recursive:true,force:true});}
