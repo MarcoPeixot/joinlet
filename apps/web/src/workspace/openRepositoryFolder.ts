@@ -2,7 +2,8 @@ import { uiText } from '../i18n';
 import { showToast } from '../ui/uiStore';
 import { openGithub } from '../github/session';
 import { catalogStore } from './catalog';
-import { collaborationSession, importFolderArchitecture, openConnectedRepository } from './boot';
+import { collaborationSession, openConnectedRepository } from './boot';
+import { runFolderImport } from '../panels/folderImport';
 import { canPickFolder, pickFolder } from './folder';
 import { getLocale } from '../i18n';
 import { requestAuthHeaders } from './requestAuth';
@@ -30,7 +31,7 @@ export async function openRepositoryFolder(): Promise<boolean> {
       else if(!local && !connections.length && canPickFolder()) {
         // No connector: read the folder right here.
         const folder=await pickFolder('read');
-        if(folder){showToast(uiText('Lendo e analisando a pasta…'));showToast(uiText('Arquitetura criada a partir de {0} arquivos.',[String(await importFolderArchitecture(folder))]));}
+        if(folder){showToast(uiText('Lendo e analisando a pasta…'));showToast(uiText('Arquitetura criada a partir de {0} arquivos.',[String(await runFolderImport(folder))]));}
       } else showToast(uiText(local?'O conector está desconectado. Inicie joinlet connect no computador pareado.':connections.length?'Este workspace está conectado ao GitHub. Crie outro workspace para conectar uma pasta local.':'Escolha a pasta do projeto no painel.'));
       return true;
     }
