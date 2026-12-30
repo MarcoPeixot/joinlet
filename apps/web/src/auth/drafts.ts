@@ -1,19 +1,17 @@
-import { diffModels } from '@strukt/core';
 // No import of storage helpers or of the example here: a lazy chunk that shares them splits the initial load into more files.
-import { loadWorkspace, MANIFEST_PATH } from '@strukt/workspace';
-import type { Snapshot } from '../state/diagramStore';
+import { MANIFEST_PATH } from '@strukt/workspace';
 import { readCatalog } from '../workspace/catalogStorage';
 import { createIdbAdapter } from '../workspace/idb';
 
 /** A workspace kept in this browser, made without an account. */
-export interface BrowserDraft { namespace: string | null; name: string; files: Record<string, string> }
+export interface BrowserDraft { namespace: string | null; name: string; files: Record<string, string>; touched: number | null }
 
 export async function browserDrafts(): Promise<BrowserDraft[]> {
   const catalog = await readCatalog().catch(() => null);
-  const namespaces = new Set<string | null>([null]);
-  for (const entry of catalog?.entries ?? []) if (entry.location.kind === 'browser') namespaces.add(entry.location.namespace);
+  const namespaces = new Map<string | null, number | null>([[null, null]]);
+  for (const entry of catalog?.entries ?? []) if (entry.location.kind === 'browser') namespaces.set(entry.location.namespace, entry.lastOpenedAt);
   const found: BrowserDraft[] = [];
-  for (const namespace of namespaces) {
+  for (const [namespace, opened] of namespaces) {
     const storage = createIdbAdapter(namespace), files: Record<string, string> = {};
     for (const path of await storage.list()) {
       const content = path.endsWith('.bak') ? null : await storage.read(path);
@@ -23,22 +21,66 @@ export async function browserDrafts(): Promise<BrowserDraft[]> {
     if (text === undefined) continue;
     let name = 'workspace';
     try { const manifest = JSON.parse(text); if (typeof manifest.name === 'string') name = manifest.name; } catch { /* A damaged manifest still deserves a backup. */ }
-    found.push({ namespace, name, files });
+    let touched = opened;
+    try { touched = Number(localStorage.getItem(`joinlet:touched:${namespace ?? ''}`)) || opened; } catch { /* The catalog's date. */ }
+    found.push({ namespace, name, files, touched });
   }
   return found;
 }
 
-/** False for what the editor creates by itself (the example or an empty workspace): nothing worth offering. */
-export async function hasOwnWork(files: Record<string, string>, exampleSnapshot: () => Snapshot): Promise<boolean> {
-  if (Object.keys(files).some((path) => path.startsWith('versions/') || path.startsWith('comments/'))) return true;
-  // Loading may convert old files: the writes are dropped, the draft is only read.
-  const loaded = await loadWorkspace({ kind: 'memory', label: 'draft', read: async (path) => files[path] ?? null, list: async () => Object.keys(files), write: async () => {}, remove: async () => {} });
-  if (!loaded) return false;
-  const { docs, sketches, diagrams, board } = loaded.data;
-  if (Object.keys(docs).length || Object.keys(sketches).length || Object.keys(diagrams).length > 1) return true;
-  if (board.sections.length || board.connections.length || board.cards.some((card) => card.kind === 'note')) return true;
-  const example = exampleSnapshot().model;
-  return Object.values(diagrams).some(({ model }) => Object.keys(model.elements).length > 0 && diffModels(example, model).length > 0);
+/** Any difference from what a first visit writes by itself: an edit, a move, a rename, a logo, a new file. */
+export function hasOwnWork(files: Record<string, string>, pristine: Record<string, string>): boolean {
+  // Generated files (schema, agent context) change with the app, not with the person.
+  return Object.keys(files).some((path) => path !== 'strukt.schema.json' && !path.startsWith('context/') && files[path] !== pristine[path]);
+}
+
+type Item = { slug: string; title: string };
+const LISTS = ['diagrams', 'docs', 'sketches'] as const;
+type Manifest = Partial<Record<(typeof LISTS)[number], Item[]>>;
+function manifestOf(files: Record<string, string>): Manifest {
+  try { return JSON.parse(files[MANIFEST_PATH]!) as Manifest; } catch { return {}; }
+}
+
+export function itemTitles(files: Record<string, string>): string[] {
+  const manifest = manifestOf(files);
+  return LISTS.flatMap((list) => (Array.isArray(manifest[list]) ? manifest[list]! : []).map((item) => String(item.title)));
+}
+
+/** The Cloud's limits (`hostedStore`): one file, then the whole workspace. */
+export const FILE_LIMIT = 1_000_000;
+export const TOTAL_LIMIT = 25 * 1024 * 1024;
+
+const ownerOf = { diagrams: /^(?:diagrams\/(.+?)\.(?:strukt|layout|flows|perspectives)\.json|versions\/([^/]+)\/.*|comments\/diagram-(.+)\.json)$/, docs: /^(?:docs\/(.+)\.md|comments\/doc-(.+)\.json)$/, sketches: /^sketches\/(.+)\.excalidraw$/ };
+
+/**
+ * What can be copied: a file above the limit leaves its item behind (never half of one), an old version or a
+ * comment file leaves alone; then old versions and the largest items until the rest fits.
+ */
+export function fitDraft(files: Record<string, string>): { files: Record<string, string>; large: string[]; full: string[] } {
+  const kept = { ...files }, large: string[] = [], full: string[] = [];
+  const manifest = manifestOf(files);
+  const size = (path: string) => new TextEncoder().encode(kept[path]).length;
+  const drop = (path: string, into: string[]) => {
+    const list = LISTS.find((kind) => !/^(versions|comments)\//.test(path) && ownerOf[kind].test(path));
+    const slug = list && ownerOf[list].exec(path)!.slice(1).find(Boolean);
+    const item = list && manifest[list]?.find((entry) => entry.slug === slug);
+    if (!list || !item) { delete kept[path]; into.push(path); return; }
+    for (const other of Object.keys(kept)) if (ownerOf[list].exec(other)?.slice(1).find(Boolean) === slug) delete kept[other];
+    manifest[list] = manifest[list]!.filter((entry) => entry !== item);
+    kept[MANIFEST_PATH] = JSON.stringify(manifest, null, 2) + '\n';
+    into.push(item.title);
+  };
+  for (const path of Object.keys(files)) if (path !== MANIFEST_PATH && kept[path] !== undefined && size(path) > FILE_LIMIT) drop(path, large);
+  let total = Object.keys(kept).reduce((sum, path) => sum + size(path), 0);
+  const oldVersions = Object.keys(kept).filter((path) => path.startsWith('versions/') && !path.endsWith('/index.json')).sort();
+  const bySize = Object.keys(kept).filter((path) => /^(diagrams|docs|sketches)\//.test(path)).sort((a, b) => size(b) - size(a));
+  for (const path of [...oldVersions, ...bySize]) {
+    if (total <= TOTAL_LIMIT) break;
+    if (kept[path] === undefined) continue;
+    drop(path, full);
+    total = Object.keys(kept).reduce((sum, other) => sum + size(other), 0);
+  }
+  return { files: kept, large, full };
 }
 
 /** Same content, same id: the server creates one copy however many times it is sent. */

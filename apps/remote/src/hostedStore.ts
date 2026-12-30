@@ -206,7 +206,7 @@ export function createHostedStore(
     return createWorkspace(userId, /^pt\b/i.test(locale ?? '') ? 'Meu workspace' : 'My workspace');
   }).immediate;
   /** A browser draft becomes one new workspace, all or nothing; sending the same draft again answers with it. */
-  const importWorkspace = db.transaction((userId: number, draft: unknown, files: unknown) => {
+  const importWorkspace = db.transaction((userId: number, draft: unknown, files: unknown, locale?: string) => {
     if (typeof draft !== 'string' || !/^[0-9a-f]{64}$/.test(draft) || !files || typeof files !== 'object' || Array.isArray(files))
       throw new HostedError(400, 'Invalid workspace import.');
     const made = db.query('SELECT workspace FROM hosted_imports WHERE owner=? AND draft=?').get(userId, draft) as { workspace: string } | null;
@@ -221,17 +221,26 @@ export function createHostedStore(
     }
     if (auth.beta.accountPlan(userId).id !== 'administrator' && bytes > MAX_BYTES) throw new HostedError(413, 'Workspace storage limit reached.');
     const manifest = (files as Record<string, string>)[MANIFEST_PATH];
-    let name: unknown;
+    let parsed: { name?: unknown };
     try {
       assertBetaManifest(null, manifest!, auth.beta.accountPlan(userId));
-      name = JSON.parse(manifest!).name;
+      parsed = JSON.parse(manifest!);
     } catch (error) {
       if (error instanceof BetaLimitError) throw error;
       throw new HostedError(400, 'Invalid workspace import.');
     }
-    const id = createWorkspace(userId, name as string);
+    if (typeof parsed.name !== 'string') throw new HostedError(400, 'Invalid workspace import.');
+    // Never two with the same name: the account's own stays as it was, the copy says where it came from.
+    const taken = new Set((db.query("SELECT f.text FROM hosted_workspaces w JOIN hosted_files f ON f.workspace=w.id AND f.path=? WHERE w.owner=?").all(MANIFEST_PATH, userId) as { text: string }[])
+      .map((row) => { try { return String(JSON.parse(row.text).name); } catch { return ''; } }));
+    const origin = /^pt\b/i.test(locale ?? '') ? 'deste navegador' : 'from this browser';
+    let name = parsed.name;
+    for (let copy = 1; taken.has(name); copy++) name = `${parsed.name.slice(0, 90)} (${origin}${copy > 1 ? ` ${copy}` : ''})`;
+    const id = createWorkspace(userId, name);
     db.query('DELETE FROM hosted_files WHERE workspace=?').run(id);
-    for (const [path, text] of entries) db.query('INSERT INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(id, path, text as string);
+    for (const [path, text] of entries)
+      db.query('INSERT INTO hosted_files(workspace,path,text) VALUES (?,?,?)').run(id, path,
+        path === MANIFEST_PATH && name !== parsed.name ? JSON.stringify({ ...parsed, name }, null, 2) + '\n' : text as string);
     db.query('INSERT INTO hosted_imports(owner,draft,workspace) VALUES (?,?,?)').run(userId, draft, id);
     return id;
   }).immediate;
@@ -259,8 +268,8 @@ export function createHostedStore(
     workspaceFor,
     createWorkspace,
     importWorkspace,
-    listWorkspaces(userId: number, create = true) {
-      if (create) workspaceFor(userId);
+    listWorkspaces(userId: number, create = true, locale?: string) {
+      if (create) workspaceFor(userId, locale);
       const rows=db.query("SELECT w.id,w.created,w.opened,f.text FROM hosted_workspaces w LEFT JOIN hosted_files f ON f.workspace=w.id AND f.path='strukt.json' WHERE w.owner=? ORDER BY w.opened DESC,w.created DESC,w.id").all(userId) as {id:string;created:number;opened:number;text:string|null}[];
       return rows.map(row=>{
         let manifest:{name?:string;logo?:string}={};try{manifest=JSON.parse(row.text??'{}');}catch{}

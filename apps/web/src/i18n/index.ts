@@ -9,17 +9,13 @@ export function registerTranslations(messages: Readonly<Record<string, string>>)
   errorPatterns = undefined;
 }
 const supported = (value: string | null): value is Locale => value === 'en' || value === 'pt-BR';
-/** The person's choice (the link's `?lang`, then the saved one) wins; without one, the browser's language. */
+/** The link's `?lang` (this visit only), then the person's saved choice; without either, the browser's language. */
 function readLocale(): { locale: Locale; chosen: boolean } {
   let stored: string | null = null;
   try { stored = localStorage.getItem(LOCALE_KEY); } catch { /* Blocked storage still follows the browser. */ }
   try {
     const query = new URLSearchParams(location.search).get('lang');
-    if (supported(query)) {
-      // A link carries `lang` only for a chosen language (see `appUrl`), so keep it on this origin too.
-      if (!supported(stored)) try { localStorage.setItem(LOCALE_KEY, query); } catch { /* The URL still carries it. */ }
-      return { locale: query, chosen: true };
-    }
+    if (supported(query)) return { locale: query, chosen: true };
     if (supported(stored)) return { locale: stored, chosen: true };
     return { locale: typeof window !== 'undefined' && /^pt\b/i.test(navigator.language) ? 'pt-BR' : 'en', chosen: false };
   } catch { return { locale: 'en', chosen: false }; }

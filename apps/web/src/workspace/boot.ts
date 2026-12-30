@@ -137,6 +137,9 @@ export function firstWorkspace(): { data: WorkspaceData; migrated: boolean } {
     : { data: newWorkspace(uiText(DEFAULT_WORKSPACE_NAME), { title: uiText("Exemplo"), snapshot: exampleSnapshot() }), migrated: false };
 }
 
+/** What a first visit writes by itself: anything that differs from it is the person's work. */
+export const exampleFiles = () => workspaceFiles(newWorkspace(uiText(DEFAULT_WORKSPACE_NAME), { title: uiText("Exemplo"), snapshot: exampleSnapshot() }));
+
 async function openBrowser(): Promise<void> {
   let migrated = false;
   const init = () => {
@@ -658,7 +661,7 @@ export async function importZip(file: File): Promise<void> {
     const current = workspace.store.getState().data;
     if (!current || !adapter) return;
     assertBetaGrowth('diagrams', current.manifest.diagrams.length, incoming.data.manifest.diagrams.length);
-    if (!window.confirm(uiText("Substituir o workspace “{0}” por “{1}”?", [current.manifest.name, incoming.data.manifest.name]))) return;
+    if (!window.confirm(uiText("O conteúdo do workspace “{0}” será substituído pelo do ZIP (“{1}”). Para manter os dois, cancele e crie um workspace novo antes de importar. Substituir?", [current.manifest.name, incoming.data.manifest.name]))) return;
     // A version comparison locks the diagram store the same way, but it is not the AI lock below: end
     // it first, so only a real pending AI draft still refuses the import.
     versionStore.getState().stopCompare();

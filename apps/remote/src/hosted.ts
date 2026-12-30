@@ -230,7 +230,7 @@ export function createHostedBackend(
       if (!access.valid()) throw new HostedError(401, "Sign in again.");
       if(req.path==='/api/remote/import' && req.method==='POST') {
         if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');
-        return res.status(201).json({id:store.importWorkspace(access.userId,req.body?.draft,req.body?.files)});
+        return res.status(201).json({id:store.importWorkspace(access.userId,req.body?.draft,req.body?.files,req.header('x-joinlet-locale') ?? req.header('accept-language'))});
       }
       if(req.path==='/api/remote/workspaces') {
         if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');

@@ -54,7 +54,12 @@ export function createRemoteApp(options: RemoteAuthOptions) {
   app.set('trust proxy', options.trustProxyHops ?? 1);
   app.use('/api/repositories/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
   app.use('/api/repository-connector', express.json({ limit: '22mb' }));
-  app.use('/api/remote/import', express.json({ limit: '32mb' }));
+  // A whole workspace (25 MB, plus the text it replaces) fits one request, only for someone signed in.
+  const wholeWorkspace = express.json({ limit: '64mb' });
+  app.use(['/api/remote/import', '/api/remote/workspace'], (req, res, next) => {
+    const token = cookie(req.headers.cookie, 'joinlet_session');
+    return token && auth.webSession(token) ? wholeWorkspace(req, res, next) : next();
+  });
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
   app.get('/health', (_req, res) => res.json({ ok: true, mode: 'remote' }));
@@ -199,7 +204,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     const plan = auth.beta.accountPlan(session.userId);
     setRequestPlans(plan, plan);
     // A new account gets its first workspace here; a session editing a GitHub repository is not given one.
-    const workspaces = hosted.store.listWorkspaces(session.userId, !session.repo);
+    const workspaces = hosted.store.listWorkspaces(session.userId, !session.repo, req.headers['accept-language']);
     const choice = workspaces.length
       ? `<form method="post" action="/mcp/consent" class="flex w-full flex-col gap-4">${hidden}<input type="hidden" name="csrf" value="${html(session.csrf)}"><label class="flex flex-col gap-1.5 text-body">Workspace<select name="workspace" class="${FIELD}">${workspaces.map((w) => `<option value="${html(w.id)}">${html(w.name)}</option>`).join('')}</select></label>${view.decide(t('Autorizar', 'Authorize'))}</form>`
       : `<p class="${TEXT}">${t('Esta conta ainda não tem workspace no Joinlet Cloud.', 'This account has no Joinlet Cloud workspace yet.')}</p>${deny}`;

@@ -30,7 +30,9 @@ const signUp = async (page: Page) => {
   await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByLabel('Confirmar senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
-  await expect(page.getByText('Joinlet Cloud', { exact: true }).first()).toBeVisible();
+  // A phone keeps the sidebar closed, so the workspace's own frame is what says the account is in.
+  await expect(page.getByRole('button', { name: 'Criar conta', exact: true })).toHaveCount(0);
+  await expect(page.locator('#canvas')).toBeVisible();
 };
 
 test.describe('a browser in Portuguese', () => {
@@ -60,7 +62,7 @@ test.describe('a browser in Portuguese', () => {
     await expect(nav(page).getByRole('button', { name: 'Rascunho anonimo', exact: true })).toBeVisible();
   });
 
-  test('declining keeps the draft, and an untouched example is never offered', async ({ page }) => {
+  test('"not now" keeps the draft and can be undone from the menu; an untouched example is never offered', async ({ page }) => {
     await page.goto(origin + '/app/');
     await expect(nav(page)).toBeVisible();
     await page.getByRole('button', { name: 'Entrar na conta' }).click();
@@ -72,16 +74,69 @@ test.describe('a browser in Portuguese', () => {
     await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
     await page.goto(origin + '/app/?account=login');
     await expect(nav(page).getByRole('button', { name: 'Depois', exact: true })).toHaveCount(0);
+    await expect(offer).toContainText('Depois');
+    await expect(offer).toContainText('Mexido pela última vez em');
     await offer.getByRole('button', { name: 'Agora não' }).click();
     await page.reload();
     await expect(nav(page)).toBeVisible();
     await expect(offer).toHaveCount(0);
-    await page.goto(origin + '/app/?account=local');
+    await page.getByRole('button', { name: 'Menu do workspace' }).click();
+    await page.getByRole('menuitem', { name: 'Trazer o que fiz sem conta' }).click();
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
     await expect(nav(page).getByRole('button', { name: 'Depois', exact: true })).toBeVisible();
+    // Told apart from the account's own workspace of the same name.
+    await expect(page.getByRole('button', { name: 'Menu do workspace' })).toContainText('Meu workspace (deste navegador)');
   });
 
-  test('the chosen language wins over the browser and is kept', async ({ page }) => {
+  test('a draft one account copied is not offered to the next, until changed again without an account', async ({ browser }) => {
+    const context = await browser.newContext({ locale: 'pt-BR' }), page = await context.newPage();
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await page.goto(origin + '/app/');
+    await newItem(page, 'documento', 'Da primeira pessoa');
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Entrar na conta' }).click();
+    await signUp(page);
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
+    await expect(nav(page).getByRole('button', { name: 'Da primeira pessoa', exact: true })).toBeVisible();
+    // Another person, same browser.
+    await context.clearCookies();
+    await page.goto(origin + '/app/?account=login');
+    await signUp(page);
+    await expect(nav(page)).toBeVisible();
+    await page.waitForTimeout(1000);
+    await expect(offer).toHaveCount(0);
+    await context.clearCookies();
+    await page.goto(origin + '/app/?account=local');
+    await newItem(page, 'documento', 'Mexido de novo');
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.goto(origin + '/app/?account=login');
+    await signUp(page);
+    await expect(offer).toContainText('Mexido de novo');
+    await context.close();
+  });
+
+  test('a file too large stays behind, by name, and the rest is brought', async ({ page }) => {
+    await page.goto(origin + '/app/');
+    await newItem(page, 'documento', 'Cabe');
+    await newItem(page, 'documento', 'Enorme');
+    await page.locator('.cm-content:visible').last().click();
+    await page.keyboard.insertText('x'.repeat(1_100_000));
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Entrar na conta' }).click();
+    await signUp(page);
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await expect(offer).toContainText('por ter mais de 1 MB: Enorme');
+    await offer.getByRole('button', { name: 'Trazer para a minha conta' }).click();
+    await expect(nav(page).getByRole('button', { name: 'Cabe', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: 'Enorme', exact: true })).toHaveCount(0);
+  });
+
+  test('a link sets the language for the visit; the chosen one is kept', async ({ page }) => {
     await page.goto(origin + '/app/?lang=en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.goto(origin + '/app/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
+    await page.getByRole('combobox', { name: /Idioma|Language/ }).selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await page.goto(origin + '/app/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -102,6 +157,42 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
   const offScreen = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('button, a[href], input, select')]
     .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).visibility !== 'hidden' && ((r.right > innerWidth + 1 && r.left < innerWidth + 400) || (r.left < -1 && r.right > -400)); })
     .map((e) => e.getAttribute('aria-label') || e.textContent?.trim() || e.tagName));
+
+  test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR')));
+
+  test('every diagram tool can be tapped, under the first-visit note', async ({ page }) => {
+    await page.goto(origin + '/app/');
+    const tools = page.getByRole('toolbar', { name: 'Ferramentas do diagrama' }).getByRole('button');
+    await expect(page.getByRole('status', { name: 'Primeiro acesso' })).toBeVisible();
+    const count = await tools.count();
+    expect(count).toBeGreaterThan(5);
+    for (let i = 0; i < count; i++) {
+      const tool = tools.nth(i), box = (await tool.boundingBox())!;
+      expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 780).toBe(true);
+      // A real click: fails if anything covers it. A disabled one still has to be on top.
+      expect(await tool.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), await tool.getAttribute('aria-label') ?? '').toBe(true);
+      if (await tool.isEnabled()) { await tool.tap(); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }
+    }
+  });
+
+  test('in the account, the sidebar button covers no tab and the offer covers no control', async ({ page }) => {
+    await page.goto(origin + '/app/');
+    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await newItem(page, 'documento', 'Um documento com nome bem comprido');
+    await page.waitForTimeout(1000);
+    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await nav(page).getByRole('button', { name: /Entrar/ }).first().tap();
+    await signUp(page);
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await expect(offer).toBeVisible();
+    const covered = (selector: string) => page.locator(selector).evaluateAll((list) => list.filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map((e) => e.getAttribute('aria-label') ?? e.textContent));
+    expect(await covered('.react-flow__controls button, .sk-overview-tools button:enabled')).toEqual([]);
+    await offer.getByRole('button', { name: 'Agora não' }).tap();
+    await expect(offer).toHaveCount(0);
+    const toggle = (await page.locator('.sk-sidebar-reopen button').boundingBox())!;
+    const tab = (await page.getByRole('tab').first().boundingBox())!;
+    expect(toggle.x + toggle.width).toBeLessThanOrEqual(tab.x);
+  });
 
   test('shows the diagram after a reload, with every button on screen', async ({ page }) => {
     await page.goto(origin + '/app/');

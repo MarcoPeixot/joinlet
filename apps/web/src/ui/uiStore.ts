@@ -54,6 +54,8 @@ export interface UiState {
   diagramTrail: string[];
   /** Visitor layout preferences: the workspace sidebar and the docked code panel's width. */
   sidebarOpen: boolean;
+  /** Work made without an account, offered to the signed-in one: none, showing, or closed for this visit. */
+  drafts: 'none' | 'open' | 'closed';
   codeWidth: number;
   sidebarWidth: number;
   dockWidth: number;
@@ -160,6 +162,7 @@ export const uiStore = createStore<UiState>()(() => ({
   sidebarWidth: Math.max(220, Math.min(360, Number(readPref('strukt:sidebar-width')) || 260)),
   dockWidth: Math.max(320, Math.min(640, Number(readPref('strukt:dock-width')) || 384)),
   // On a phone the sidebar is a drawer over the work: it always starts closed, so a reload shows the diagram.
+  drafts: 'none',
   sidebarOpen: !isMobileViewport() && readPref(SIDEBAR_KEY) !== 'closed',
   codeWidth: Number(readPref(CODE_WIDTH_KEY) ?? CODE_WIDTH.initial) || CODE_WIDTH.initial,
   // Off by default on phones: 175 px of minimap is ~45% of the screen width.
