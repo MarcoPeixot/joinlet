@@ -478,7 +478,7 @@ function publishSync(): void {
   const sync = dirty.some((client) => client.status !== 'connected' && !client.unwritten) ? 'offline'
     : [...live].some((client) => client.unwritten || client.oversize) ? 'unwritten'
     : dirty.length || elsewhere || [...live].some((client) => client.unprojected) ? 'saving' : 'saved';
-  unsentStore.setState({ sync, full: [...live].some((client) => client.full), volatile: dirty.some((client) => client.volatile) || keptStore.getState().kept.some((entry) => entry.unstored) });
+  unsentStore.setState({ sync, full: [...live].some((client) => client.full), tooBig: [...live].some((client) => client.oversize), volatile: dirty.some((client) => client.volatile) || keptStore.getState().kept.some((entry) => entry.unstored) });
 }
 keptStore.subscribe(publishSync);
 

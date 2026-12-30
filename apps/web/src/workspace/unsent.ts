@@ -9,7 +9,7 @@ import { createStore } from 'zustand/vanilla';
 /** `unwritten`: the server has the text but could not write it to the file (a full workspace). */
 export type SyncState = 'saved' | 'saving' | 'offline' | 'unwritten';
 
-export const unsentStore = createStore<{ sync: SyncState; /** localStorage refused a copy: leaving now would lose it. */ volatile: boolean; /** `unwritten` because the workspace is full. */ full: boolean }>()(() => ({ sync: 'saved', volatile: false, full: false }));
+export const unsentStore = createStore<{ sync: SyncState; /** localStorage refused a copy: leaving now would lose it. */ volatile: boolean; /** `unwritten` because the workspace is full. */ full: boolean; /** `unwritten` because a document passed the 1 MB a Cloud file holds. */ tooBig: boolean }>()(() => ({ sync: 'saved', volatile: false, full: false, tooBig: false }));
 export const useSyncState = () => useStore(unsentStore, (s) => s.sync);
 
 export const UNSENT_PREFIX = 'joinlet:unsent:';

@@ -3220,6 +3220,7 @@
   "O servidor não aceitou o que foi escrito em \"{0}\". O texto está abaixo, para copiar.": "The server did not accept what was written in \"{0}\". The text is below for you to copy.",
   "Texto não aceito": "Text not accepted",
   "Copie o texto antes de abrir um link novo: ele só aparece neste acesso.": "Copy the text before opening a new link: it only shows with this access.",
+  "O documento passou de 1 MB e não é gravado no arquivo. Divida-o ou apague um trecho.": "The document is over 1 MB and is not written to the file. Split it or delete part of it.",
   "Copiar o texto": "Copy the text",
   "Sua sessão terminou. Entre de novo para continuar.": "Your session has ended. Sign in again to continue.",
   "A conta em uso neste navegador não tem acesso a este workspace.": "The account in use in this browser does not have access to this workspace.",

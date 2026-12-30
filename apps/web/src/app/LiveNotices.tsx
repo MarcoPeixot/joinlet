@@ -21,6 +21,7 @@ export function LiveNotices() {
   const { client, status } = useCollaborationView();
   const unwritten = useSyncState() === 'unwritten';
   const full = useStore(unsentStore, (state) => state.full);
+  const tooBig = useStore(unsentStore, (state) => state.tooBig);
   const waiting = client !== null && !client.ready && !client.fatal;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -62,7 +63,7 @@ export function LiveNotices() {
   if (unwritten && status) {
     return (
       <div role="status" className={`${card} top-20`}>
-        <p>{full ? uiText("O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace está cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.") : uiText("O texto está guardado no servidor, mas ainda não foi gravado no arquivo. O Joinlet vai tentar de novo sozinho.")}</p>
+        <p>{tooBig ? uiText("O documento passou de 1 MB e não é gravado no arquivo. Divida-o ou apague um trecho.") : full ? uiText("O texto está guardado no servidor, mas não foi gravado no arquivo. O workspace está cheio: apague itens ou versões que não usa. O Joinlet tenta de novo sozinho.") : uiText("O texto está guardado no servidor, mas ainda não foi gravado no arquivo. O Joinlet vai tentar de novo sozinho.")}</p>
       </div>
     );
   }
