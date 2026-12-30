@@ -35,6 +35,13 @@ describe('mergeTexts', () => {
     expect(mergeTexts('- a\n', '- a\n- b', '- a\n- banana\n', true)).toBe('- a\n- b\n- banana\n');
     expect(mergeTexts('um dois', 'um tres', 'um tresentos', true)).toBe('um tres\num tresentos');
   });
+  const block = `# Plano\n${[1, 2, 3, 4, 5, 6].map((i) => `velho ${i}\n`).join('')}fim\n`, typed = block.replace('velho 3', 'velho 3 oi');
+  it.each([['the file only removes', typed, '# Plano\nfim\n'], ['the person only removes', '# Plano\nfim\n', typed]])('does not bring a removed block back when %s', (_name, ours, theirs) => {
+    expect(mergeTexts(block, ours, theirs)).toBe('# Plano\nvelho 3 oi\nfim\n');
+  });
+  it('does not bring the old block back when the file sums it up', () => {
+    expect(mergeTexts(block, typed, '# Plano\nresumo\nfim\n')).toBe('# Plano\nvelho 3 oi\nresumo\nfim\n');
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
