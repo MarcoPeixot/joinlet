@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isSyncedPath } from './collaborationHttp';
@@ -5,7 +6,10 @@ import { say } from './terminal';
 
 /** The most one file may weigh: what the Joinlet accepts (`hostedStore.ts`). */
 const MAX_FILE = 1_000_000;
-export type Reason = 'unreadable' | 'large' | 'name' | 'link';
+export type Reason = 'unreadable' | 'large' | 'name' | 'link' | 'kept';
+/** A document as last sent: its inode and a digest of its text. */
+export type Sent = [number, string];
+export const digest = (text: string) => createHash('sha1').update(text).digest('hex');
 /** What editors and systems leave around, and Joinlet's own files that stay on the computer: said to nobody. */
 const SILENT = /(^|\/)(Thumbs\.db|desktop\.ini|Icon\r|4913|#[^/]*#)$|(~|\.tmp|\.swp|\.swo|___jb_(tmp|old)___)$|^(cloud|agent)\.json$/;
 const denied = (error: unknown) => ['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
@@ -16,15 +20,17 @@ export interface ArchScan {
   /** Files (and whole folders) that stay out, and why. They exist: none of them was deleted. */
   leftOut: Map<string, Reason>;
   isLeftOut(path: string): boolean;
+  inodes: Map<string, number>;
 }
 
 /** Reads `.arch` for sending: one bad file never stops the others. */
 export async function scanArch(arch: string): Promise<ArchScan> {
-  const texts = new Map<string, string>(), leftOut = new Map<string, Reason>();
+  const texts = new Map<string, string>(), leftOut = new Map<string, Reason>(), inodes = new Map<string, number>();
   const visit = async (relative: string): Promise<void> => {
     const entries = await readdir(join(arch, relative), { withFileTypes: true }).catch((error) => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      if (!relative || !denied(error)) throw error;
+      if (!denied(error)) throw error;
+      // The empty path is `.arch` itself.
       leftOut.set(relative, 'unreadable');
       return [];
     });
@@ -35,9 +41,11 @@ export async function scanArch(arch: string): Promise<ArchScan> {
       if (SILENT.test(path)) continue;
       if (entry.isSymbolicLink()) { leftOut.set(path, 'link'); continue; }
       if (!entry.isFile()) continue;
-      if (!isSyncedPath(path)) { leftOut.set(path, 'name'); continue; }
       try {
-        if ((await lstat(join(arch, path))).size > MAX_FILE) leftOut.set(path, 'large');
+        const info = await lstat(join(arch, path));
+        inodes.set(path, info.ino);
+        if (!isSyncedPath(path)) leftOut.set(path, 'name');
+        else if (info.size > MAX_FILE) leftOut.set(path, 'large');
         else texts.set(path, await readFile(join(arch, path), 'utf8'));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') leftOut.set(path, 'unreadable');
@@ -45,8 +53,21 @@ export async function scanArch(arch: string): Promise<ArchScan> {
     }
   };
   await visit('');
-  const isLeftOut = (path: string) => path.split('/').some((_, index, parts) => leftOut.has(parts.slice(0, index + 1).join('/')));
-  return { texts, leftOut, isLeftOut };
+  const isLeftOut = (path: string) => leftOut.has('') || path.split('/').some((_, index, parts) => leftOut.has(parts.slice(0, index + 1).join('/')));
+  return { texts, leftOut, isLeftOut, inodes };
+}
+
+/**
+ * The documents sent before that are gone only because they were renamed to a name, or are now a size, that stays
+ * out: the same inode, or the same text, turned up among the files left out. They were not deleted.
+ */
+export async function renamedOut(arch: string, scan: ArchScan, sent: Iterable<string>, known: Map<string, Sent>): Promise<string[]> {
+  const gone = [...sent].filter((path) => known.has(path) && !scan.texts.has(path) && !scan.isLeftOut(path));
+  if (!gone.length) return [];
+  const out = [...scan.leftOut].filter(([, reason]) => reason === 'name' || reason === 'large');
+  const inodes = new Set(out.map(([path]) => scan.inodes.get(path))), texts = new Set<string>();
+  for (const [path, reason] of out) if (reason === 'name') await readFile(join(arch, path), 'utf8').then((text) => { if (text.length <= MAX_FILE) texts.add(digest(text)); }, () => {});
+  return gone.filter((path) => inodes.has(known.get(path)![0]) || texts.has(known.get(path)![1]));
 }
 
 /** The web app translates these (`repositoryMessages.ts`). */
@@ -55,13 +76,14 @@ const PENDING: Record<Reason, string> = {
   large: 'Left out, larger than 1 MB: ',
   name: 'Left out, Joinlet does not use this name: ',
   link: 'Left out, it is a symbolic link: ',
+  kept: 'Kept in Joinlet, renamed to a file left out: ',
 };
 /**
  * The connector's list for the same `pending` the analysis uses, bounded so that the status stays far from the
  * 2 MB the Joinlet accepts, however many files there are.
  */
 export function pendingList(leftOut: Map<string, Reason>, analysis: string[]): string[] {
-  const mine = [...leftOut].slice(0, 100).map(([path, reason]) => PENDING[reason] + path.slice(0, 300));
+  const mine = [...leftOut].slice(0, 100).map(([path, reason]) => PENDING[reason] + (path.slice(0, 300) || '.arch'));
   if (leftOut.size > 100) mine.push(`Left out, more files not listed here: ${leftOut.size - 100}`);
   // A file named above is not also "listed without content".
   const rest = analysis.filter((line) => !(line.startsWith('Listed item without content: ') && leftOut.has(line.slice('Listed item without content: '.length))));
@@ -72,6 +94,7 @@ export function terminalLine(path: string, reason: Reason): string {
   const name = `.arch/${path}`;
   if (reason === 'unreadable') return say(`Ficou de fora: ${name} (sem permissão de leitura). Libere a leitura dele.`, `Left out: ${name} (no permission to read it). Allow reading it.`);
   if (reason === 'large') return say(`Ficou de fora: ${name} (maior que 1 MB). Divida o arquivo ou tire-o da .arch.`, `Left out: ${name} (larger than 1 MB). Split it or move it out of .arch.`);
+  if (reason === 'kept') return say(`Mantido no Joinlet: ${name} virou um arquivo que ficou de fora. Dê a ele um nome aceito (ou volte o antigo), ou apague-o para excluir.`, `Kept in Joinlet: ${name} became a file left out. Give it an accepted name (or the old one back), or delete it to remove the document.`);
   if (reason === 'link') return say(`Ficou de fora: ${name} (é um link simbólico). Troque o link por uma cópia do arquivo.`, `Left out: ${name} (it is a symbolic link). Replace the link with a copy of the file.`);
   return say(`Ficou de fora: ${name} (nome que o Joinlet não usa). Use letras sem acento, números, "-" e "_".`, `Left out: ${name} (a name Joinlet does not use). Use unaccented letters, numbers, "-" and "_".`);
 }
