@@ -7,7 +7,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { applyRepositoryProposal, discardRepositoryProposal } from '../../server/src/repositoryReview';
 import express from 'express';
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto';
-import { createMemoryAdapter, itemPaths, loadWorkspace, MANIFEST_PATH, printManifest, StorageConflict, validEvidencePath, workspaceFiles } from '@strukt/workspace';
+import { createMemoryAdapter, loadWorkspace, MANIFEST_PATH, printManifest, StorageConflict, validEvidencePath, workspaceFiles } from '@strukt/workspace';
+import { keepListed, listedFiles, unlist } from './repositoryList';
 import type { Manifest } from '@strukt/workspace';
 import { RepositoryEngine,readRepositoryConfig } from '@strukt/workspace/repository';
 import { digest } from '@strukt/workspace/repository-reader';
@@ -59,41 +60,6 @@ const PROBLEMS: Record<Exclude<GithubProblem, 'other' | 'conflict'>, string> = {
   protected: 'A branch protection rule refused the Joinlet publication.',
   unavailable: 'GitHub is not responding.',
 };
-
-const LISTS=[['diagrams','diagram'],['docs','doc'],['sketches','sketch']] as const;
-/** `next` with the items of `before` it no longer lists although `stays` says their file is still there. */
-function keepListed(next:string,before:string,stays:(main:string)=>boolean):string {
-  let out:Manifest,old:Manifest;
-  try{out=JSON.parse(next);old=JSON.parse(before);}catch{return next;}
-  let kept=false;
-  for(const [list,kind] of LISTS){
-    let after=-1;
-    for(const entry of old[list]??[]){
-      const at=(out[list]??[]).findIndex(e=>e.slug===entry.slug);
-      if(at>=0){after=at;continue;}
-      if(!stays(itemPaths(kind,entry.slug)[0]!))continue;
-      (out[list]??=[]).splice(++after,0,entry);kept=true;
-    }
-  }
-  return kept?printManifest(out):next;
-}
-/** The manifest without the items whose main file `gone` picks. */
-function unlist(manifest:string,gone:(main:string)=>boolean):string {
-  let listed:Manifest;
-  try{listed=JSON.parse(manifest);}catch{return manifest;}
-  let next=manifest;
-  for(const [list,kind] of LISTS){
-    const rest=(listed[list]??[]).filter(entry=>!gone(itemPaths(kind,entry.slug)[0]!));
-    if(rest.length<(listed[list]??[]).length){listed={...listed,[list]:rest};next=printManifest(listed);}
-  }
-  return next;
-}
-/** Every file of the items a manifest lists, among the ones that exist. */
-function listedFiles(manifest:string,existing:string[]):string[] {
-  let listed:Manifest;
-  try{listed=JSON.parse(manifest);}catch{return [];}
-  return LISTS.flatMap(([list,kind])=>(listed[list]??[]).flatMap(entry=>kind==='diagram'?existing.filter(path=>path.startsWith(`diagrams/${entry.slug}.`)):itemPaths(kind,entry.slug).filter(path=>existing.includes(path))));
-}
 
 /** Authenticated control plane. Connector tokens and GitHub credentials never enter workspace files. */
 export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {
@@ -241,8 +207,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const of=(path:string)=>byPath.get(path)??[];
     const add=(command:string,changes:FileMutation[])=>{paths.set(command,changes.map(change=>change.path));for(const change of changes){const list=byPath.get(change.path);if(list)list.push({...change,command});else byPath.set(change.path,[{...change,command}]);}};
     for(const command of queue.allCommands(id)){const data=JSON.parse(command.data);if(data.type==='apply')add(command.id,data.changes);}
-    /** A command is confirmed whole: the other files it carried go with it. */
-    const drop=(path:string)=>{for(const {command} of of(path)){queue.ack(id,command);for(const other of paths.get(command)??[])byPath.set(other,of(other).filter(change=>change.command!==command));}};
+    /** A command is confirmed whole: the other files it carried go with it. Each list is filtered once. */
+    const drop=(path:string)=>{
+      const gone=new Set(of(path).map(change=>change.command)),touched=new Set<string>();
+      for(const command of gone){queue.ack(id,command);for(const other of paths.get(command)??[])touched.add(other);}
+      for(const other of touched)byPath.set(other,of(other).filter(change=>!gone.has(change.command)));
+    };
     const deliver=(path:string,text:string|null,expected:string|null)=>{drop(path);const changes=[{path,text,expected}];add(queue.command(id,{type:'apply',changes}),changes);};
     return {of,drop,deliver};
   };
@@ -301,7 +271,8 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const next=at<0?before:changes[at]!.text;
     const kept=before!=null&&next!=null?keepListed(next,before,path=>Object.hasOwn(previous,path)&&files[path]!==null):next;
     // Deleted on the computer and nowhere else either: it must not stay listed with no file.
-    const listed=before!=null&&kept!=null?unlist(kept,path=>files[path]===null&&(!Object.hasOwn(previous,path)||changes.some(change=>change.path===path&&change.text===null))):kept;
+    const removed=new Set(changes.filter(change=>change.text===null).map(change=>change.path));
+    const listed=before!=null&&kept!=null?unlist(kept,path=>files[path]===null&&(!Object.hasOwn(previous,path)||removed.has(path))):kept;
     if(listed!==next){
       if(at>=0)changes.splice(at,1);
       if(listed!==before)changes.push({path:MANIFEST_PATH,text:listed!,expected:before!});
