@@ -21,6 +21,8 @@ export interface GithubState {
   branch: string;
   publishing: boolean;
   publishedUrl: string | null;
+  /** A local branch with a publication an earlier version never sent. */
+  stranded: string | null;
   /** The published PR cannot be merged as it is. */
   prConflict: boolean;
   publishError: string | null;
@@ -80,6 +82,7 @@ export function createGithubStore(deps: GithubDeps) {
     publishing: false,
     publishedUrl: null,
     prConflict: false,
+    stranded: null,
     publishError: null,
     prText: '',
     prStatus: 'idle',
@@ -99,7 +102,7 @@ export function createGithubStore(deps: GithubDeps) {
       }
       set({ repoPath, repo: null, changes: [], diff: '', diffStatus: 'idle', status: repoPath ? 'loading' : 'idle', error: null,
         title: deps.defaultTitle ?? DEFAULT_TITLE, body: '', branch: '', draft: false, publishing: false,
-        publishedUrl: null, prConflict: false, publishError: null, prText: '', prStatus: 'idle', open: false });
+        publishedUrl: null, prConflict: false, stranded: null, publishError: null, prText: '', prStatus: 'idle', open: false });
       if (repoPath) void get().refresh();
     },
 
@@ -140,7 +143,7 @@ export function createGithubStore(deps: GithubDeps) {
         // While publishing, the PR in this reply is the one from before: showing it would look like success.
         const pr = get().publishing ? undefined : reply.pr;
         set({ status: 'ready', repo: reply.repo, changes: reply.changes, error: null,
-          publishedUrl: pr?.url ?? get().publishedUrl, prConflict: pr?.conflict ?? get().prConflict });
+          publishedUrl: pr?.url ?? get().publishedUrl, prConflict: pr?.conflict ?? get().prConflict, stranded: reply.stranded ?? null });
         if (reply.publishing && !get().publishing) {
           (deps.later ?? setTimeout)(() => { if (epoch === generation) void get().refresh({ quiet: true }); }, 2_000);
         }

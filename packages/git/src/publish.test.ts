@@ -1,4 +1,4 @@
-import { chmodSync, rmSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,7 +42,7 @@ function project(files: Record<string, string> = withArch('API')) {
   return repo;
 }
 const edit = (repo: ReturnType<typeof project>, ...ids: string[]) => repo.write('.arch/diagrams/a.strukt.json', nodeJson(...ids));
-const send = (repo: ReturnType<typeof project>, extra: { branch?: string; title?: string } = {}) => publish({ runner: repo.runner, cwd: repo.dir, title: 'Cache', ...extra });
+const send = (repo: ReturnType<typeof project>, extra: { branch?: string; title?: string; body?: string } = {}) => publish({ runner: repo.runner, cwd: repo.dir, title: 'Cache', ...extra });
 const opened = async (result: ReturnType<typeof send>) => {
   const done = await result;
   if (!done.ok) throw new Error(done.error);
@@ -212,6 +212,123 @@ describe('publish', { timeout: 30_000 }, () => {
     expect(repo.prs[0]!.body).not.toContain('repo_1f');
   });
 
+  const hook = (repo: ReturnType<typeof project>, body: string) => {
+    repo.write('.git/hooks/pre-commit', `#!/bin/sh\n${body}\n`);
+    chmodSync(join(repo.dir, '.git/hooks/pre-commit'), 0o755);
+  };
+
+  it('runs hooks as if on the PR branch, so one that forbids commits on main lets it through', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    hook(repo, '[ "$(git symbolic-ref --short HEAD)" = main ] && exit 1\ngit rev-parse --abbrev-ref HEAD > "$(git rev-parse --show-toplevel)/.git/seen"');
+    const done = await opened(send(repo));
+    expect(readFileSync(join(repo.dir, '.git/seen'), 'utf8').trim()).toBe(done.branch);
+    expect(repo.git('branch', '--show-current')).toBe('main');
+    expect(repo.git('branch', '--list', done.branch)).toBe('');
+  });
+
+  it('keeps the folder as it was when a hook stashes unstaged work, the way lint-staged and pre-commit do', async () => {
+    const repo = project();
+    repo.write('README.md', '# Loja\nainda escrevendo\n');
+    edit(repo, 'API', 'Cache');
+    repo.git('add', 'README.md');
+    repo.write('README.md', '# Loja\nainda escrevendo\nmais uma linha\n');
+    const before = snapshotOf(repo);
+    hook(repo, 'patch="$(git rev-parse --git-common-dir)/patch"\ngit diff --binary > "$patch"\ngit checkout -q -- .\ngit stash create >/dev/null\n[ -s "$patch" ] && git apply "$patch"\nexit 0');
+    await opened(send(repo));
+    expect(snapshotOf(repo)).toEqual(before);
+  });
+
+  it('refuses while a merge or a rebase is unfinished, and with conflicted files', async () => {
+    const repo = project();
+    repo.git('switch', '-q', '-c', 'outra');
+    edit(repo, 'Fila');
+    repo.git('commit', '-qam', 'outra');
+    repo.git('switch', '-q', 'main');
+    edit(repo, 'Cache');
+    repo.git('commit', '-qam', 'minha');
+    for (const command of ['merge', 'rebase']) {
+      expect(() => repo.git(command, 'outra')).toThrow();
+      expect(await failed(send(repo))).toContain(`git ${command} --continue`);
+      repo.git(command, '--abort');
+    }
+    expect(repo.prs).toHaveLength(0);
+  });
+
+  it('does not send back the old architecture after the merged files are discarded without a pull', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    const done = await opened(send(repo));
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.branch);
+    repo.prs[0]!.state = 'MERGED';
+    repo.git('checkout', '--', '.arch');
+    expect(await failed(send(repo))).toMatch(/Nada para publicar/);
+    repo.write('.arch/docs/nova.md', '# Nova\n');
+    expect(await failed(send(repo))).toMatch(/mais antiga[^]*Pull/);
+    expect(repo.prs).toHaveLength(1);
+  });
+
+  it('never takes a merge commit, or any commit that is not its own, along with the PR', async () => {
+    const repo = project();
+    repo.git('switch', '-q', '-c', 'lado');
+    repo.write('segredo.txt', 'x');
+    repo.git('add', 'segredo.txt');
+    repo.git('commit', '-qm', 'segredo');
+    repo.git('rm', '-q', 'segredo.txt');
+    edit(repo, 'API', 'Cache');
+    repo.git('commit', '-qam', 'tira segredo');
+    repo.git('switch', '-q', 'main');
+    repo.git('merge', '-q', '--no-ff', '-m', 'docs(arch): junta', 'lado');
+    const done = await opened(send(repo));
+    expect(repo.sh(repo.origin, 'log', '--format=%s', `main..${done.branch}`).split('\n')).toEqual(['docs(arch): Cache']);
+  });
+
+  it('keeps what people wrote in the PR description, and says when it cannot be updated', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    await opened(send(repo, { body: 'Por quê' }));
+    repo.prs[0]!.body = `${repo.prs[0]!.body.replace('<!-- strukt:pr -->', '- [ ] dentro\r\n<!-- strukt:pr -->')}\r\n\r\nNota depois`;
+    edit(repo, 'API', 'Cache', 'Fila');
+    repo.fail('gh pr edit', 'boom');
+    expect(await failed(send(repo))).toMatch(/descrição não foi atualizada[^]*boom/);
+    await opened(send(repo));
+    const body = repo.prs[0]!.body;
+    expect(body).toContain('Por quê');
+    expect(body).toContain('- [ ] dentro');
+    expect(body).toContain('Nota depois');
+    expect(body).toContain('Fila');
+    expect(body.match(/### Mudanças de arquitetura/g)).toHaveLength(1);
+    expect(body.match(/Adicionados:/g)).toHaveLength(1);
+  });
+
+  it('counts a sent deletion and a staged rename as sent', async () => {
+    const repo = project();
+    repo.write('.arch/docs/a.md', '# A\n');
+    repo.write('.arch/docs/b.md', '# B\n');
+    repo.git('add', '.arch');
+    repo.git('commit', '-qm', 'docs');
+    repo.git('push', '-q', 'origin', 'main');
+    repo.git('rm', '-q', '.arch/docs/a.md');
+    repo.git('mv', '.arch/docs/b.md', '.arch/docs/c.md');
+    expect((await pendingChanges(repo.runner, repo.dir))!.map((c) => c.path).sort()).toEqual(['.arch/docs/a.md', '.arch/docs/b.md', '.arch/docs/c.md']);
+    await opened(send(repo));
+    expect(await pendingChanges(repo.runner, repo.dir)).toEqual([]);
+  });
+
+  it('points at a publication the previous version committed and never sent', async () => {
+    const repo = project();
+    repo.git('switch', '-q', '-c', 'strukt/antiga');
+    edit(repo, 'API', 'Cache');
+    repo.git('commit', '-qam', 'docs(arch): Antiga');
+    repo.git('switch', '-q', 'main');
+    expect(await publishState(repo.runner, repo.dir)).toMatchObject({ stranded: 'strukt/antiga' });
+    expect(await failed(send(repo))).toContain('"strukt/antiga"');
+    repo.git('switch', '-q', 'strukt/antiga');
+    expect(await opened(send(repo))).toMatchObject({ branch: 'strukt/antiga' });
+    repo.git('switch', '-q', 'main');
+    expect(await publishState(repo.runner, repo.dir)).toMatchObject({ stranded: null });
+  });
+
   it('says there is nothing to publish in a project without .arch', async () => {
     const repo = publishRepo({ 'README.md': '# Loja\n' });
     expect(await failed(send(repo))).toMatch(/Nada para publicar/);
@@ -258,9 +375,9 @@ describe('publish', { timeout: 30_000 }, () => {
     await opened(send(repo));
     repo.prs[0]!.mergeable = 'CONFLICTING';
     expect(await prStatus(repo.runner, repo.dir)).toMatchObject({ ok: true, text: expect.stringContaining('merge: em conflito') });
-    expect(await publishState(repo.runner, repo.dir)).toEqual({ pr: { url: repo.prs[0]!.url, conflict: true }, publishing: false });
+    expect(await publishState(repo.runner, repo.dir)).toEqual({ pr: { url: repo.prs[0]!.url, conflict: true }, publishing: false, stranded: null });
     repo.prs[0]!.state = 'CLOSED';
-    expect(await publishState(repo.runner, repo.dir)).toEqual({ pr: null, publishing: false });
+    expect(await publishState(repo.runner, repo.dir)).toEqual({ pr: null, publishing: false, stranded: null });
     expect(await pendingChanges(repo.runner, repo.dir)).toHaveLength(1);
   });
 

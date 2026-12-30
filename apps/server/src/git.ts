@@ -41,7 +41,7 @@ export function withGithubToken(runner: CommandRunner, token: string | null, req
   return (cmd, args, options) => runner(cmd, args, { ...options, env: { ...options?.env, ...env } });
 }
 
-export type GitStatusReply = { ok: true; repo: GitRepoInfo; changes: GitChange[]; pr: { url: string; conflict: boolean } | null; publishing: boolean } | { ok: false; error: string };
+export type GitStatusReply = { ok: true; repo: GitRepoInfo; changes: GitChange[]; pr: { url: string; conflict: boolean } | null; publishing: boolean; stranded: string | null } | { ok: false; error: string };
 export type GitDiffReply = { ok: true; markdown: string } | { ok: false; error: string };
 export type GitPublishReply = { ok: true; url: string; branch: string; conflict: boolean } | { ok: false; error: string };
 export type GitPrReply = { ok: true; text: string } | { ok: false; error: string };
@@ -202,9 +202,9 @@ export async function updateGitWorktree(runner: CommandRunner, dir: string, acti
     if (next.code) return error('A branch upstream não existe.');
   }
   const sha = next.stdout.trim();
-  if (action === 'pull' && !(await dropAlreadyIncoming(git, dir, sha))) return error(dirtyMessage);
   const manifest = await git(['ls-tree', sha, '--', '.arch/strukt.json']);
   if (manifest.code || !/^100(?:644|755) blob /.test(manifest.stdout)) return error('A branch de destino não contém um workspace do Joinlet.');
+  if (action === 'pull' && !(await dropAlreadyIncoming(git, dir, sha))) return error(dirtyMessage);
   if (!(await clean()) || (await head()).stdout !== original.stdout || (await current()).stdout.trim() !== expectedBranch) return error('O repositório mudou durante a operação. Atualize o painel e tente novamente.');
   const result = action === 'switch'
     ? await git(['switch', '--no-guess', '--no-overwrite-ignore', '--', branch!])
@@ -214,24 +214,37 @@ export async function updateGitWorktree(runner: CommandRunner, dir: string, acti
 
 /**
  * After a published PR is merged, the files that were sent are still uncommitted here and would block the pull.
- * When every local change is byte for byte what the fast-forward brings, removing it loses nothing.
+ * They are only removed when the folder already matches what the fast-forward brings, deletions included, and
+ * nothing different is staged: then nothing is lost.
  */
 async function dropAlreadyIncoming(git: (args: string[]) => ReturnType<CommandRunner>, dir: string, sha: string): Promise<boolean> {
   const status = await git(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']);
   if (status.code !== 0) return false;
-  const entries = status.stdout.split('\0').filter(Boolean).map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
-  if (!entries.length) return true;
+  const paths = status.stdout.split('\0').filter(Boolean).map((entry) => entry.slice(3));
+  if (!paths.length) return true;
   if ((await git(['merge-base', '--is-ancestor', 'HEAD', sha])).code !== 0) return false;
   const top = (await git(['rev-parse', '--show-toplevel'])).stdout.trim();
-  for (const { path } of entries) {
-    if (!/(^|\/)\.arch\//.test(path) && !AGENT_CONFIG_PATHS.some((config) => path === config)) return false;
-    const incoming = await git(['rev-parse', '--verify', `${sha}:${path}`]);
+  const prefix = (await git(['rev-parse', '--show-prefix'])).stdout.trim();
+  /** The blob at `ref:path`; empty when the file is not there. */
+  const blob = async (name: string) => {
+    const found = await git(['rev-parse', '--verify', '--quiet', name]);
+    return found.code === 0 ? found.stdout.trim() : '';
+  };
+  const inHead = new Map<string, boolean>();
+  for (const path of paths) {
+    if (!path.startsWith(`${prefix}.arch/`) && !AGENT_CONFIG_PATHS.some((config) => path === `${prefix}${config}`)) return false;
+    const [incoming, head, staged] = await Promise.all([blob(`${sha}:${path}`), blob(`HEAD:${path}`), blob(`:0:${path}`)]);
     const local = await git(['hash-object', '--', join(top, path)]);
-    if (incoming.code !== 0 || local.code !== 0 || incoming.stdout !== local.stdout) return false;
+    if (incoming !== (local.code === 0 ? local.stdout.trim() : '') || (staged !== head && staged !== incoming)) return false;
+    inHead.set(path, head !== '');
   }
-  for (const { code, path } of entries) {
-    if (code === '??') await rm(join(top, path), { force: true });
-    else if ((await git(['checkout', 'HEAD', '--', `:/${path}`])).code !== 0) return false;
+  for (const [path, tracked] of inHead) {
+    if (tracked) {
+      if ((await git(['checkout', 'HEAD', '--', `:/${path}`])).code !== 0) return false;
+    } else {
+      if ((await git(['rm', '--cached', '--force', '--quiet', '--ignore-unmatch', '--', `:/${path}`])).code !== 0) return false;
+      await rm(join(top, path), { force: true });
+    }
   }
   return true;
 }
@@ -264,7 +277,7 @@ export async function gitStatus(runner: CommandRunner, dir: string, options: Git
     cache.set(resolved.root, { at: now(), key: cacheKey, value: info });
   }
   const changes = (await pendingChanges(runner, resolved.root)) ?? [];
-  const published = info.ghReady ? await publishState(runner, resolved.root) : { pr: null, publishing: false };
+  const published = info.ghReady ? await publishState(runner, resolved.root) : { pr: null, publishing: false, stranded: null };
   return {
     ok: true,
     repo: { root: resolved.root, archDir: resolved.archDir, nameWithOwner: info.nameWithOwner, branch, defaultBase: info.defaultBase, ghReady: info.ghReady },
