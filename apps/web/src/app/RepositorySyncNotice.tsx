@@ -28,6 +28,9 @@ registerTranslations({
   'A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.': 'The folder analysis failed and synchronization is stopped. Check the terminal; Synchronize, in the Repository panel, tries again.',
   'No Joinlet': 'In Joinlet',
   'Na pasta': 'In the folder',
+  'O GitHub e o Joinlet mudaram o mesmo ponto de {0}. As duas versões estão guardadas; veja-as e escolha qual vale.': 'GitHub and Joinlet changed the same place in {0}. Both versions are kept; look at them and choose which one wins.',
+  'No GitHub': 'On GitHub',
+  'Manter a do GitHub': "Keep GitHub's",
   '(apagado)': '(deleted)',
   'Manter a do Joinlet': "Keep Joinlet's",
   'Manter a da pasta': "Keep the folder's",
@@ -88,16 +91,16 @@ export function RepositorySyncNotice() {
     else if (c.problem === 'folder_missing') messages.add(uiText('A pasta do projeto foi movida ou apagada e a sincronização parou. Devolva a pasta ao lugar, ou abra o Joinlet na pasta nova.'));
     else if (c.problem === 'no_code') messages.add(uiText('Pasta sem código para ler: ela está vazia ou é ignorada pelo Git. Abra a pasta que tem o código, ou tire-a do .gitignore.'));
     else if (c.stuck && !c.conflicts?.length) messages.add(uiText('Mudanças feitas no Joinlet ainda não chegaram à pasta. Veja o terminal do "joinlet connect": ele diz o que impede. Se ele estiver parado, rode o comando de novo.'));
-    else if (c.phase === 'error') messages.add(uiText('A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.'));
+    else if (c.phase === 'error' && c.kind !== 'github') messages.add(uiText('A análise da pasta falhou e a sincronização está parada. Veja o terminal; o botão Sincronizar, no painel Repositório, tenta de novo.'));
   }
-  const conflicted = connections.flatMap((c) => (c.conflicts ?? []).map((path) => ({ id: c.id, path })));
+  const conflicted = connections.flatMap((c) => (c.conflicts ?? []).map((path) => ({ id: c.id, path, github: c.kind === 'github' })));
   const undoable = connections.flatMap((c) => (c.discarded ?? []).map((path) => ({ id: c.id, path }))).filter(({ id, path }) => !closed.includes(id + path));
   const update = (c: Connection) => { setFailed(false); setConnections((all) => all.map((x) => (x.id === c.id ? c : x))); };
   if (!messages.size && !conflicted.length && !undoable.length && !copies.length) return null;
   return (
     <div role="status" aria-live="polite" className="sk-float absolute left-1/2 top-[60px] z-30 flex max-h-[60vh] w-[min(560px,92vw)] -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-lg px-3 py-2 text-caption">
       {[...messages].map((message) => <p key={message} className="flex items-start gap-2"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-danger" />{message}</p>)}
-      {conflicted.map(({ id, path }) => <Conflict key={id + path} id={id} path={path} onFail={() => setFailed(true)} onDone={update} />)}
+      {conflicted.map(({ id, path, github }) => <Conflict key={id + path} id={id} path={path} github={github} onFail={() => setFailed(true)} onDone={update} />)}
       {undoable.map(({ id, path }) => <KeptVersion key={id + path} message={uiText('A outra versão de {0} está guardada.', [`.arch/${path}`])} undo={() => call(`/api/repositories/${encodeURIComponent(id)}/conflicts/undo`, { path }).then((c) => update(c as Connection))} onClose={() => setClosed((all) => [...all, id + path])} />)}
       {copies.map((c) => <KeptVersion key={c.copy} message={uiText('O mesmo trecho mudou na tela e no disco. Ficou a versão da tela; a outra está guardada em .arch/{0}.', [c.copy])} undo={c.canUndo ? () => useKeptVersion(c) : undefined} onClose={() => closeCopy(c.copy)} />)}
       {failed && <p role="alert" className="text-danger">{uiText('Não foi possível resolver o conflito. Tente de novo.')}</p>}
@@ -106,7 +109,7 @@ export function RepositorySyncNotice() {
 }
 
 /** The choice is only offered next to the two versions it decides between. */
-function Conflict({ id, path, onDone, onFail }: { id: string; path: string; onDone(connection: Connection): void; onFail(): void }) {
+function Conflict({ id, path, github, onDone, onFail }: { id: string; path: string; github: boolean; onDone(connection: Connection): void; onFail(): void }) {
   const [versions, setVersions] = useState<Versions | null>(null);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -123,18 +126,18 @@ function Conflict({ id, path, onDone, onFail }: { id: string; path: string; onDo
   };
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-2">
-      <p>{uiText('A pasta e o Joinlet mudaram o mesmo ponto de {0}. As duas versões estão guardadas; veja-as e escolha qual vale.', [`.arch/${path}`])}</p>
+      <p>{uiText(github ? 'O GitHub e o Joinlet mudaram o mesmo ponto de {0}. As duas versões estão guardadas; veja-as e escolha qual vale.' : 'A pasta e o Joinlet mudaram o mesmo ponto de {0}. As duas versões estão guardadas; veja-as e escolha qual vale.', [`.arch/${path}`])}</p>
       <details onToggle={(event) => { if (event.currentTarget.open) void call(`${url}?path=${encodeURIComponent(path)}`).then((v) => setVersions(v as Versions)).catch(onFail); }}>
         <summary className="cursor-pointer">{uiText('Ver as duas versões e escolher')}</summary>
         {versions && <>
-          {([['No Joinlet', versions.cloud], ['Na pasta', versions.folder]] as const).map(([title, text]) => (
+          {([['No Joinlet', versions.cloud], [github ? 'No GitHub' : 'Na pasta', versions.folder]] as const).map(([title, text]) => (
             <div key={title}><p className="mt-1 font-medium">{uiText(title)}</p><pre className="max-h-32 overflow-auto rounded-control bg-panel-2 p-2 font-mono">{text ?? uiText('(apagado)')}</pre></div>
           ))}
           <p className="mt-2 text-muted">{versions.whole ? uiText('Estas duas versões não dá para juntar: a escolhida vale inteira, e a outra fica guardada.') : uiText('O que não se chocou é mantido.')}</p>
           {changed && <p role="alert" className="mt-1 text-danger">{uiText('Uma das versões mudou enquanto você olhava. Confira a nova antes de escolher.')}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={keptButton} disabled={busy} onClick={() => void choose('cloud')}>{uiText('Manter a do Joinlet')}</button>
-            <button type="button" className={keptButton} disabled={busy} onClick={() => void choose('folder')}>{uiText('Manter a da pasta')}</button>
+            <button type="button" className={keptButton} disabled={busy} onClick={() => void choose('folder')}>{uiText(github ? 'Manter a do GitHub' : 'Manter a da pasta')}</button>
           </div>
         </>}
       </details>

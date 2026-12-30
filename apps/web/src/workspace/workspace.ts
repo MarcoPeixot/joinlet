@@ -182,7 +182,7 @@ export interface Workspace {
    * Re-reads the open workspace from disk, keeping the current view when its item still exists.
    * Pending writes are dropped first: they are stale and would overwrite what is on disk now.
    */
-  reload(): Promise<string[]>;
+  reload(options?: { keepEdits?: boolean }): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -522,6 +522,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
     store.setState({ view });
   };
 
+  /** `create`, `remove` and `restore` begun, and still running. */
+  let started = 0, running = 0;
   const api: Workspace = {
     store,
 
@@ -538,7 +540,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       // loaded. Chained on `openChain` so two interleaved `open()` calls can't race and leak a
       // mirror subscription.
       const attempt = openChain.then(async () => {
-        const loaded = await loadWorkspace(adapter, await adapter.snapshot?.());
+        const stored = await adapter.snapshot?.();
+        const loaded = await loadWorkspace(adapter, stored);
         const opened = loaded?.data ?? init();
         const schema = printDiagramJsonSchema();
         const diskSchema = loaded && !isCollaborativeSource(adapter.label) ? await adapter.read(SCHEMA_PATH) : schema;
@@ -1317,18 +1320,29 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       store.setState({ external: null });
     },
 
-    reload() {
+    reload({ keepEdits = false } = {}) {
+      const startedBefore = started;
       const run = openChain.then(async () => {
         const s = session, held = saver;
         if (!s || !held) return [];
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+        // `keepEdits` (the server rewrote the workspace by itself) drops nothing: it gives up while something
+        // is unsaved, or being created or removed, and the caller tries again later.
+        const overtaken = () => keepEdits && (running > 0 || started !== startedBefore);
+        // Never shown: the only caller that asks for `keepEdits` tries again.
+        const changed = () => new Error('The workspace changed while it was being read.');
+        if (keepEdits && (held.hasPending() || diagram.getState().pending || overtaken())) throw changed();
         const before = workspaceFiles(s.data);
         // The disk has a newer version: a queued write would clobber it. What is typed while the disk
         // is read stays queued until both have met.
-        held.cancel();
+        if (!keepEdits) held.cancel();
         held.hold();
         try {
-          const loaded = await loadWorkspace(s.adapter, await s.adapter.snapshot?.());
+          const stored = await s.adapter.snapshot?.();
+          // Before anything is taken from the answer: what the person started while it was on the way wins.
+          if (overtaken()) throw changed();
+          const forget = keepEdits ? s.adapter.checkpoint?.() : undefined;
+          const loaded = await loadWorkspace(s.adapter, stored);
           if (!loaded) throw new Error(uiText("O workspace não existe mais no disco."));
           await beforeSwitch(true);
           const { mergeFile } = await import('@strukt/workspace/repository-merge');
@@ -1364,6 +1378,7 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
           } while (s.data !== screen);
           if (session !== s) return [];
           if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+          if (overtaken()) { forget?.(); throw changed(); }
 
           const { view, diagram: slug } = store.getState();
           const keeps = slug !== null && own(next.diagrams, slug) !== undefined;
@@ -1391,6 +1406,15 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
     close,
   };
+  // In a shared workspace these ask the host before anything shows: a background reload must not swap under them.
+  const tracked = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    started++;
+    running++;
+    try { return await change(...args); } finally { running--; }
+  };
+  api.create = tracked(api.create);
+  api.remove = tracked(api.remove);
+  api.restore = tracked(api.restore);
   return api;
 }
 

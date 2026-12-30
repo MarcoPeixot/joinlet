@@ -167,6 +167,15 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
     read,
+    checkpoint() {
+      const kept = new Map(baseline), merged = new Map(diverged), manifest = seenManifest;
+      return () => {
+        baseline.clear();
+        for (const [path, text] of kept) baseline.set(path, text);
+        for (const [path, value] of merged) diverged.set(path, value);
+        seenManifest = manifest;
+      };
+    },
     async snapshot() {
       const data = await request(`${endpoint}&all=1`);
       if (!Array.isArray(data.files)) return read;

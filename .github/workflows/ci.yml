@@ -42,7 +42,7 @@ jobs:
       - run: bun run --filter @strukt/web e2e chat.spec.ts --grep 'sends the diagram|while it is being written'
       - run: bun run --filter @strukt/web e2e local-motor.spec.ts sync-conflict.spec.ts sketch-design.spec.ts password.spec.ts cloud-delete.spec.ts optional-login.spec.ts hosted.spec.ts beta.spec.ts admin.spec.ts selfHosted.spec.ts publicPreview.spec.ts analytics.spec.ts defaults.spec.ts documentation.spec.ts landing.spec.ts
       - name: Verify repository connections and Overview persistence, spacing and routing
-        run: bun run --filter @strukt/web e2e repository-real.spec.ts github-publish.spec.ts cloud-workspaces-real.spec.ts cloud-agent-real.spec.ts cloud-invite-real.spec.ts overview-persistence.spec.ts overview-spacing.spec.ts routing.spec.ts onboarding.spec.ts comments.spec.ts unsent-edits.spec.ts
+        run: bun run --filter @strukt/web e2e repository-real.spec.ts repository-publishing.spec.ts github-publish.spec.ts cloud-workspaces-real.spec.ts cloud-agent-real.spec.ts cloud-invite-real.spec.ts overview-persistence.spec.ts overview-spacing.spec.ts routing.spec.ts onboarding.spec.ts comments.spec.ts unsent-edits.spec.ts
       - name: Verify a folder opened in the browser and two guests creating items at once
         run: bun run --filter @strukt/web e2e browser-folder.spec.ts collaboration-diagrams.spec.ts --grep 'browser-folder|P1 manifest'
       - run: docker build -f apps/remote/Dockerfile -t joinlet-remote:check .

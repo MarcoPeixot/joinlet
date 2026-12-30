@@ -23,3 +23,11 @@ it('starts API and worker concurrently and preserves authenticated workspaces af
 it('authorizes `joinlet connect` in the browser, without codes, and reports it in `joinlet status`',()=>{
   expect(execFileSync('bun',[new URL('./repositoryBrowserSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:90_000})).toContain('Joinlet browser connect smoke passed');
 },95_000);
+
+it('explains why GitHub publication stopped, retries by itself and only reports real conflicts',()=>{
+  expect(execFileSync('bun',[new URL('./repositoryPublishingSmoke.ts',import.meta.url).pathname],{encoding:'utf8',timeout:60_000})).toContain('Joinlet GitHub publishing smoke passed');
+},65_000);
+
+it('keeps what each side of a GitHub connection changed since their last common version', () => {
+  expect(execFileSync('bun', [new URL('./repositorySyncSmoke.ts', import.meta.url).pathname], { encoding: 'utf8', timeout: 90_000 })).toContain('Joinlet GitHub synchronization smoke passed');
+}, 95_000);
