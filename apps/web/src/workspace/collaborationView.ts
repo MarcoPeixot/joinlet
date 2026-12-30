@@ -12,7 +12,7 @@ export const collaborationViewState = () => active.getState();
 export function setCollaborationHistory(canUndo: boolean | null, canRedo: boolean | null) { active.setState({ canUndo, canRedo }); }
 
 export function showCollaborationClient(client: CollaborationClient): () => void {
-  const stop = client.subscribe(() => active.setState({ status: client.status, peers: client.peers, others: client.others, client, error: client.error, fatal: client.fatal }));
+  const stop = client.subscribe(() => active.setState({ status: client.shownStatus, peers: client.peers, others: client.others, client, error: client.shownError, fatal: client.fatal }));
   return () => {
     stop();
     active.setState({ status: null, peers: [], others: [], client: null, error: null, fatal: false, canUndo: null, canRedo: null });

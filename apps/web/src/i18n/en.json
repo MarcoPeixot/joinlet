@@ -2428,6 +2428,8 @@
   "Participar de workspaces compartilhados não consome essa cota.": "Joining shared workspaces does not use this allowance.",
   "O Joinlet Beta permite {0} workspace próprio. Abra seu workspace existente.": "Joinlet Beta includes {0} owned workspace. Open your existing workspace.",
   "O Joinlet Beta permite {0} diagramas por workspace. Exclua um diagrama para criar outro. Seus dados foram preservados.": "Joinlet Beta allows {0} diagrams per workspace. Delete a diagram to create another. Your data has been preserved.",
+  "Sem espaço no servidor agora para este item. Nada foi perdido: o que você digitou fica guardado neste navegador e é enviado quando houver espaço.": "No room on the server for this item right now. Nothing was lost: what you typed stays in this browser and is sent once there is room.",
+  "Sem espaço no servidor": "No room on the server",
   "Este workspace atingiu o limite de {0} pessoas simultâneas do Joinlet Beta. Tente novamente quando alguém sair.": "This workspace has reached the Joinlet Beta limit of {0} concurrent participants. Try again when someone leaves.",
   "Administrador": "Administrator",
   "Sem limite": "Unlimited",

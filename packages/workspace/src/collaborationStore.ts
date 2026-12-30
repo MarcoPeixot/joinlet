@@ -1,3 +1,5 @@
+import { createRoomBudget, roomWeight } from './collaborationBudget';
+import type { RoomLimits } from './collaborationBudget';
 import { writeBatch } from './repository/transaction';
 import { refreshGeneratedContext } from './contextStorage';
 import * as Y from 'yjs';
@@ -88,6 +90,8 @@ export function createCollaborationStore(options: {
   onRepair?(room: string, repairs: CollaborativeRepair[]): void;
   /** Debounce before the files are written; a function picks it per workspace. */
   delayMs?: number | ((scope: string) => number);
+  /** Bounds what the open rooms weigh, on a host that serves more than its owner. */
+  limits?: RoomLimits;
   /** A steady stream of edits still projects at least this often (the debounce alone would wait for a pause). */
   maxWaitMs?: number;
 }): CollaborationRoomStore {
@@ -106,6 +110,7 @@ export function createCollaborationStore(options: {
     replaced?: Record<string, string | null>;
   };
   const active = new Map<string, Entry>();
+  const budget = options.limits && createRoomBudget(options.limits);
   const delay = options.delayMs ?? 1500;
   const delayOf = (name: string) => typeof delay === 'function' ? delay(parts(name).scope) : delay;
   const maxWait = options.maxWaitMs ?? 5000;
@@ -215,7 +220,7 @@ export function createCollaborationStore(options: {
     await options.persistence.baseline(name, files);
   };
 
-  const project = async (name: string): Promise<void> => {
+  const project = async (name: string, leaving = false): Promise<void> => {
     const entry = active.get(name);
     if (!entry) return;
     if (entry.projection) return entry.projection;
@@ -235,7 +240,12 @@ export function createCollaborationStore(options: {
       // Merging our own write into a doc that already holds it would type everything again.
       const sent = entry.attempted;
       if (sent && JSON.stringify(disk) === JSON.stringify(sent.files)) { entry.baseline = sent.files; entry.base = sent.base; }
-      if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) await merge(name, entry, item, disk);
+      // After adopting our own write: what this room wrote is not outside growth.
+      if (JSON.stringify(disk) !== JSON.stringify(entry.baseline)) {
+        // An outside write (an agent, a REST save) grows the room like an edit does.
+        budget?.take(name, scope, roomWeight(disk, item.kind === 'doc'), true);
+        await merge(name, entry, item, disk);
+      }
       const vector = Y.encodeStateVector(entry.doc);
       const files = projection(entry.doc, item, disk, report(name));
       const base = Y.encodeStateAsUpdate(entry.doc);
@@ -251,7 +261,12 @@ export function createCollaborationStore(options: {
       await writeBatch(adapter,mutations);
       // A flushing adapter (GitHub) only stages until `flush`, which commits the context along with the files.
       if (!adapter.flush) await stored();
-      await refreshGeneratedContext(adapter);
+      // The context is derived, and can pass the file limit: once the files are saved it must not keep a room that
+      // is being let go in memory for ever.
+      await refreshGeneratedContext(adapter).catch((error) => {
+        if (!leaving) throw error;
+        options.onError?.(name, error);
+      });
       if (adapter.flush) { await adapter.flush(); await stored(); }
       options.onProjected?.(name,mutations.map(change=>change.path));
       const now = Y.encodeStateVector(entry.doc);
@@ -276,58 +291,65 @@ export function createCollaborationStore(options: {
     }, wait);
   };
 
+  const open = async (name: string, scope: string, item: ReturnType<typeof parts>['item'], adapter: ProjectableAdapter, disk: Record<string, string | null>): Promise<Y.Doc> => {
+    // A diagram file with errors is backed up (once: same text, no write) and kept as is until an edit rewrites it,
+    // as a single-user load does; the room keeps what it holds, or seeds what could be read.
+    const broken = brokenDiagramText(item, disk);
+    if (broken !== null) {
+      const backup = `${diagramPath(item.slug)}.bak`;
+      if (await adapter.read(backup) !== broken) await adapter.write(backup, broken);
+    }
+    const saved = await options.persistence.load(name);
+    const doc = new Y.Doc();
+    if (saved) for (const update of saved.updates) Y.applyUpdate(doc, update);
+    else seedCollaborationFiles(doc, item, disk);
+    if (saved && await deletedItem(adapter, item, saved.baseline, disk)) {
+      // Deleted while the room was closed: it opens as it was (whoever joins is told) and writes nothing.
+      const stored = saved.updates.reduce((sum, update) => sum + update.length, 0);
+      active.set(name, { doc, baseline: saved.baseline, stored, live: Y.encodeStateAsUpdate(doc).length, gone: true });
+      return doc;
+    }
+    let baseline = saved?.baseline ?? disk;
+    if (broken !== null && JSON.stringify(disk) !== JSON.stringify(baseline)) {
+      baseline = disk;
+      await options.persistence.baseline(name, baseline);
+    } else if (JSON.stringify(disk) !== JSON.stringify(baseline)) {
+      if (JSON.stringify(disk) !== JSON.stringify(projectedCollaborationFiles(doc, item, report(name)))) {
+        const vector = Y.encodeStateVector(doc);
+        const path = docPath(item.slug);
+        // A file the room wrote and did not record changes nothing: the database is ahead of it.
+        if (!(item.kind === 'doc' && writtenByRoom(saved!.updates, baseline[path] ?? '', disk[path] ?? ''))) importCollaborationFiles(doc, item, baseline, disk, true);
+        const delta = Y.encodeStateAsUpdate(doc, vector);
+        await options.persistence.append(name, delta);
+      }
+      baseline = disk;
+      await options.persistence.baseline(name, baseline);
+    }
+    if (item.kind === 'diagram') {
+      const arranged = await arrangeCollaborativeDiagram(doc);
+      if (arranged && saved) await options.persistence.append(name, arranged);
+    }
+    const state = Y.encodeStateAsUpdate(doc);
+    const stored = (saved?.updates ?? []).reduce((sum, update) => sum + update.length, 0);
+    const entry: Entry = { doc, baseline, stored, live: state.length, present: Date.now() };
+    active.set(name, entry);
+    if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
+    if (broken !== null) return doc;
+    if (JSON.stringify(projection(doc, item, disk, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
+    else entry.base = Y.encodeStateAsUpdate(doc);
+    return doc;
+  };
+
   return {
     async load(name) {
       const { scope, item } = parts(name);
       const adapter = await options.adapter(scope);
       const disk = await readCollaborationFiles(adapter, item);
       assertCollaborationFilesFit(item, disk);
-      // A diagram file with errors is backed up (once: same text, no write) and kept as is until an edit rewrites it,
-      // as a single-user load does; the room keeps what it holds, or seeds what could be read.
-      const broken = brokenDiagramText(item, disk);
-      if (broken !== null) {
-        const backup = `${diagramPath(item.slug)}.bak`;
-        if (await adapter.read(backup) !== broken) await adapter.write(backup, broken);
-      }
-      const saved = await options.persistence.load(name);
-      const doc = new Y.Doc();
-      if (saved) for (const update of saved.updates) Y.applyUpdate(doc, update);
-      else seedCollaborationFiles(doc, item, disk);
-      if (saved && await deletedItem(adapter, item, saved.baseline, disk)) {
-        // Deleted while the room was closed: it opens as it was (whoever joins is told) and writes nothing.
-        const stored = saved.updates.reduce((sum, update) => sum + update.length, 0);
-        active.set(name, { doc, baseline: saved.baseline, stored, live: Y.encodeStateAsUpdate(doc).length, gone: true });
-        return doc;
-      }
-      let baseline = saved?.baseline ?? disk;
-      if (broken !== null && JSON.stringify(disk) !== JSON.stringify(baseline)) {
-        baseline = disk;
-        await options.persistence.baseline(name, baseline);
-      } else if (JSON.stringify(disk) !== JSON.stringify(baseline)) {
-        if (JSON.stringify(disk) !== JSON.stringify(projectedCollaborationFiles(doc, item, report(name)))) {
-          const vector = Y.encodeStateVector(doc);
-          const path = docPath(item.slug);
-          // A file the room wrote and did not record changes nothing: the database is ahead of it.
-          if (!(item.kind === 'doc' && writtenByRoom(saved!.updates, baseline[path] ?? '', disk[path] ?? ''))) importCollaborationFiles(doc, item, baseline, disk, true);
-          const delta = Y.encodeStateAsUpdate(doc, vector);
-          await options.persistence.append(name, delta);
-        }
-        baseline = disk;
-        await options.persistence.baseline(name, baseline);
-      }
-      if (item.kind === 'diagram') {
-        const arranged = await arrangeCollaborativeDiagram(doc);
-        if (arranged && saved) await options.persistence.append(name, arranged);
-      }
-      const state = Y.encodeStateAsUpdate(doc);
-      const stored = (saved?.updates ?? []).reduce((sum, update) => sum + update.length, 0);
-      const entry: Entry = { doc, baseline, stored, live: state.length, present: Date.now() };
-      active.set(name, entry);
-      if (!saved || (stored > COMPACT_MIN && stored > 4 * state.length)) await compact(name, entry);
-      if (broken !== null) return doc;
-      if (JSON.stringify(projection(doc, item, disk, report(name))) !== JSON.stringify(disk)) schedule(name, 0);
-      else entry.base = Y.encodeStateAsUpdate(doc);
-      return doc;
+      // Before anything is built from the files: that is where the memory goes.
+      budget?.take(name, scope, roomWeight(disk, item.kind === 'doc'));
+      try { return await open(name, scope, item, adapter, disk); }
+      catch (error) { budget?.free(name); throw error; }
     },
     append: persist,
     files: (name, doc) => projectedCollaborationFiles(doc, parts(name).item),
@@ -339,6 +361,7 @@ export function createCollaborationStore(options: {
       const read = item.kind === 'diagram' ? inspectCollaborativeDiagram(doc) : null;
       const files = projectedCollaborationFiles(doc, item, undefined, read);
       if (Object.values(files).some((text) => new TextEncoder().encode(text).length > 2_000_000)) throw new CollaborationRefusal('Arquivo grande demais para colaboração.');
+      budget?.take(name, parts(name).scope, roomWeight(files, item.kind === 'doc'), true);
       if (read) {
         inspected = { doc, read };
         doc.on('update', forget);
@@ -389,12 +412,13 @@ export function createCollaborationStore(options: {
       // A projection in flight may miss what changed after it started: wait for it, then project the final state.
       await entry.projection?.catch(() => {});
       clearTimeout(entry.timer);
-      await project(name);
+      await project(name, true);
       clearTimeout(entry.timer);
       if (entry.gone && options.persistence.drop) await options.persistence.drop(name);
       else await compact(name, entry);
       active.delete(name);
       reported.delete(name);
+      budget?.free(name);
     },
   };
 }
