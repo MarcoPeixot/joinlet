@@ -235,7 +235,6 @@ export class CollaborationClient {
       this.expect(JOIN_TIMEOUT_MS);
       socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
       this.sendPresence();
-      this.status = 'connected';
       this.emit();
     };
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
@@ -249,6 +248,8 @@ export class CollaborationClient {
         if (!this.synced && this.serverVector) {
           this.synced = true;
           this.expect(0);
+          // Only now: an open socket proves nothing on a network that swallows what it carries.
+          if (this.status !== 'error') this.status = 'connected';
           const diff = Y.encodeStateAsUpdate(this.doc, this.serverVector);
           if (diff.length > 2) this.send(diff);
           else this.confirmed();
