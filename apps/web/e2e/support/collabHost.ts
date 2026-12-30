@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { Browser } from '@playwright/test';
 import { parseDiagramJson } from '@strukt/json';
 
 export interface CollabHost {
@@ -26,6 +27,13 @@ export interface CollabSeed {
   name: string;
   docs?: Record<string, { title: string; text: string }>;
   diagrams?: Record<string, { title: string; nodes: string[] }>;
+}
+
+/** Custom contexts do not inherit Playwright's configured Portuguese storage state, and the app opens in English. */
+export async function portugueseContext(browser: Browser) {
+  const context = await browser.newContext();
+  await context.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR'));
+  return context;
 }
 
 const REPO = resolve(import.meta.dirname, '../../../..');

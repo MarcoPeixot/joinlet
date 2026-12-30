@@ -46,6 +46,8 @@ O worker separado compartilha SQLite com a API. Fila durável tem deduplicação
 
 ## Distribuição e validação
 
+A instalação é um comando mostrado no painel (`curl -fsSL <origem>/install.sh | sh`, macOS e Linux): `apps/web/public/install.sh` baixa da release do GitHub o pacote do sistema, confere o SHA-256 e instala em `~/.local`, mantendo a versão anterior; rodar de novo atualiza e `JOINLET_VERSION=vX.Y.Z` instala uma versão específica. O workflow de release anexa os pacotes à release sem segurar a publicação do site, e o workflow `installer.yml` roda o comando em máquinas limpas.
+
 `bun run build:connector` produz binário da plataforma, `elk-worker.js`, editor web e avisos de licença em `dist/connectors/`; mantenha esses arquivos juntos. `bun scripts/build-connector.ts --all` prepara os demais alvos. O worker inicia com `bun run start:repository-worker`; `deploy/compose.yml` fornece processo separado, volume persistente e sem listener próprio. Credenciais operacionais, pairing, cache, journal e banco ficam fora do Git.
 
 Testes cobrem Git real temporário, leitura incremental, mudanças concorrentes, evidências inventadas, IA controlada, HTTP/SQLite reais, o processo CLI pareado, reinício/revogação e GitHub simulado com commits idempotentes e um PR. O teste de navegador usa backend e Git reais e verifica uma dependência aparecendo no editor sem reconectar. A homologação externa com GitHub e credenciais reais continua sendo uma etapa operacional antes da ativação oficial.

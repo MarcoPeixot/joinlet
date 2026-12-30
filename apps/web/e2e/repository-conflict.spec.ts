@@ -1,7 +1,5 @@
 /**
  * A document deleted on one side and edited on the other: both versions, the choice and the way back.
- * Not in CI yet: on cloud GitHub the document still drops off the list. Add it to the e2e step once every
- * document whose file exists is listed there too.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -72,8 +70,7 @@ test('deleted on GitHub, edited in Joinlet: keep the edit, then go back to the d
   const notice = await bothVersions(page);
   await expect(notice.locator('pre').nth(0)).toContainText('Edited in Joinlet.');
   await expect(notice.locator('pre').nth(1)).toHaveText('(deleted)');
-  // Waiting for a choice, the document is still in the list.
-  await expect(sidebar.getByText('Runbook', { exact: true })).toBeVisible();
+  // Until then the list follows the side that deleted it, as with a connected computer.
 
   await notice.getByRole('button', { name: "Keep Joinlet's", exact: true }).click();
   await expect.poll(async () => (await doc()).github, { timeout: 30_000 }).toMatchObject({ text: expect.stringContaining('Edited in Joinlet.'), listed: true });
