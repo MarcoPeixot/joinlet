@@ -52,7 +52,7 @@ export async function connectorOrigins(root:string):Promise<string[]> {
   return [...found].sort();
 }
 /** What the connector last sent and where the folder's Git was, so that a later run can tell what was deleted while it was off. */
-export interface SentMemory { root:string;arch:string;head:string|null;moves:number;paths:string[] }
+export interface SentMemory { root:string;arch:string;head:string|null;moves:number;paths:string[];seen?:Record<string,[number,string]> }
 const sentPath=(origin:string,id:string)=>{const p=paths(origin);return join(p.directory,`${p.prefix}-${digest(id).slice(0,16)}.sent`);};
 export async function saveSentMemory(origin:string,id:string,memory:SentMemory) {
   await mkdir(connectorsDirectory(),{recursive:true,mode:0o700});
