@@ -74,11 +74,12 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   db.exec(`CREATE TABLE IF NOT EXISTS repository_credentials(owner INTEGER PRIMARY KEY,value TEXT NOT NULL,version INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_oauth(state TEXT PRIMARY KEY,owner INTEGER NOT NULL,session TEXT NOT NULL,expires INTEGER NOT NULL,workspace TEXT);
     CREATE TABLE IF NOT EXISTS repository_baseline(connection TEXT NOT NULL,path TEXT NOT NULL,text TEXT NOT NULL,PRIMARY KEY(connection,path));
+    CREATE TABLE IF NOT EXISTS repository_listed(connection TEXT PRIMARY KEY,manifest TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_conflicts(connection TEXT NOT NULL,path TEXT NOT NULL,folder TEXT,PRIMARY KEY(connection,path));
     CREATE TABLE IF NOT EXISTS repository_discarded(connection TEXT NOT NULL,path TEXT NOT NULL,kept TEXT,lost TEXT,created INTEGER NOT NULL,PRIMARY KEY(connection,path));
     -- A trigger, so that a previous version of the server (disconnect, account deletion) also leaves nothing behind.
     CREATE TRIGGER IF NOT EXISTS repository_conflicts_cleanup AFTER DELETE ON repository_connections BEGIN
-      DELETE FROM repository_conflicts WHERE connection=OLD.id; DELETE FROM repository_discarded WHERE connection=OLD.id; END;
+      DELETE FROM repository_conflicts WHERE connection=OLD.id; DELETE FROM repository_discarded WHERE connection=OLD.id; DELETE FROM repository_listed WHERE connection=OLD.id; END;
     CREATE TABLE IF NOT EXISTS repository_archives(workspace TEXT PRIMARY KEY,files TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_replies(id TEXT PRIMARY KEY,connection TEXT NOT NULL,value TEXT NOT NULL,created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS repository_analysis_cache(key TEXT PRIMARY KEY,value TEXT NOT NULL,created INTEGER NOT NULL);
@@ -144,7 +145,10 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const snapshot=async(workspace:string) => {const storage=hosted.store.adapter(workspace);return Object.fromEntries(await Promise.all((await storage.list()).map(async path=>[path,await storage.read(path)] as const))) as Record<string,string>;};
   const archive=async(workspace:string) => {if(!db.query('SELECT 1 FROM repository_archives WHERE workspace=?').get(workspace)) db.query('INSERT INTO repository_archives(workspace,files) VALUES (?,?)').run(workspace,JSON.stringify(await snapshot(workspace)));};
   const baselineOf=(id:string)=>Object.fromEntries((db.query('SELECT path,text FROM repository_baseline WHERE connection=?').all(id) as {path:string;text:string}[]).map(r=>[r.path,r.text])) as Record<string,string>;
-  const setBaseline=(id:string,path:string,text:string|null)=>{if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(id,path,text);};
+  /** Every item a synchronized manifest ever listed, so that a file kept after all gets its own entry back. */
+  const listedBefore=(id:string)=>(db.query('SELECT manifest FROM repository_listed WHERE connection=?').get(id) as {manifest:string}|null)?.manifest;
+  const remember=(id:string,manifest:string|null|undefined)=>{if(!manifest)return;const old=listedBefore(id);db.query('INSERT OR REPLACE INTO repository_listed(connection,manifest) VALUES (?,?)').run(id,old?keepListed(manifest,old,()=>true):manifest);};
+  const setBaseline=(id:string,path:string,text:string|null)=>{if(path===MANIFEST_PATH){remember(id,baselineOf(id)[path]);remember(id,text);}if(text===null)db.query('DELETE FROM repository_baseline WHERE connection=? AND path=?').run(id,path);else db.query('INSERT OR REPLACE INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(id,path,text);};
   /** Writes waiting for the computer. Each command carries one file. */
   const applies=(id:string,path:string)=>queue.commands(id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as FileMutation[]).filter(change=>change.path===path).map(change=>({...change,command:command.id})):[];});
   const dropApplies=(id:string,path:string)=>{for(const change of applies(id,path))queue.ack(id,change.command);};
@@ -152,6 +156,21 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   /** Sends the computer the files of listed items it does not have; it skips the ones already identical. */
   const restore=(id:string,manifest:string,cloud:Record<string,string>,held:Record<string,unknown>)=>{
     for(const path of listedFiles(manifest,Object.keys(cloud)))if(!Object.hasOwn(held,path)&&!applies(id,path).length)deliver(id,path,cloud[path]!,null);
+  };
+  /** After a choice between a deleted and an edited item, the list follows the file. */
+  const relist=async(c:RepositoryConnection,path:string,text:string|null)=>{
+    const storage=hosted.store.adapter(c.workspace),manifest=await storage.read(MANIFEST_PATH),before=listedBefore(c.id);
+    if(!manifest||!before)return;
+    const listed=JSON.parse(manifest) as Manifest;
+    let next=text===null?manifest:keepListed(manifest,before,main=>main===path);
+    if(text===null)for(const [list,kind] of LISTS){
+      const rest=(listed[list]??[]).filter(entry=>itemPaths(kind,entry.slug)[0]!==path);
+      if(rest.length<(listed[list]??[]).length)next=printManifest({...listed,[list]:rest});
+    }
+    if(next===manifest)return;
+    await writeBatch(storage,[{path:MANIFEST_PATH,text:next,expected:manifest}]);
+    if(c.kind==='local'){const waiting=applies(c.id,MANIFEST_PATH).at(-1);deliver(c.id,MANIFEST_PATH,next,waiting?waiting.expected:manifest);}
+    notify(c.workspace,[MANIFEST_PATH]);
   };
   /** Files only the computer writes: nothing in them is worth a question. */
   const generated=(path:string)=>path.startsWith('context/')||path==='repository-state.json'||path==='strukt.schema.json';
@@ -371,6 +390,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       db.query('INSERT OR REPLACE INTO repository_discarded(connection,path,kept,lost,created) VALUES (?,?,?,?,?)').run(c.id,path,merged.text,choice==='cloud'?seen.folder:seen.cloud,now());
       db.query('DELETE FROM repository_conflicts WHERE connection=? AND path=?').run(c.id,path);
     })();
+    await relist(c,path,merged.text);
     notify(c.workspace,[path]);res.json(view(queue.get(c.id)!));
   }));
   /** Swaps the version in use with the one set aside, unless the file changed since. */
@@ -382,6 +402,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     if(await storage.read(path)!==row.kept)return res.status(409).json({error:'The file changed after that choice.'});
     await writeBatch(storage,[{path,text:row.lost,expected:row.kept}]);
     db.transaction(()=>{const waiting=applies(c.id,path).at(-1);deliver(c.id,path,row.lost,waiting?waiting.expected:row.kept);db.query('UPDATE repository_discarded SET kept=?,lost=?,created=? WHERE connection=? AND path=?').run(row.lost,row.kept,now(),c.id,path);})();
+    await relist(c,path,row.lost);
     notify(c.workspace,[path]);res.json(view(queue.get(c.id)!));
   }));
   router.post('/api/repositories/:id/disconnect',protect((req,res)=>{const {c}=owned(req);queue.remove(c.id);db.query('DELETE FROM repository_conflicts WHERE connection=?').run(c.id);db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);db.query('DELETE FROM repository_replies WHERE connection=?').run(c.id);res.json({ok:true});}));
