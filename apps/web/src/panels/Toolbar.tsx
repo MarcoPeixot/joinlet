@@ -49,7 +49,7 @@ export function Toolbar({ center }: { center: () => { x: number; y: number } }) 
       <IconButton {...tip} label={uiText("Agrupar seleção / novo grupo (⌘G)")} disabled={locked} onClick={() => groupSelectionOrCreate(center())}>
         <Group />
       </IconButton>
-      <Popover label={uiText("Diagramas no canvas")} open={diagramsOpen && !locked} onOpenChange={setDiagramsOpen} side={row ? 'bottom' : 'right'} align="start" trigger={<IconButton {...tip} label={uiText("Adicionar diagrama ao canvas")} disabled={locked} active={diagramsOpen}><PanelsTopLeft /></IconButton>}>
+      <Popover label={uiText("Diagramas no canvas")} open={diagramsOpen && !locked} onOpenChange={setDiagramsOpen} onCloseAutoFocus={(event) => { if (uiStore.getState().editingId) event.preventDefault(); }} side={row ? 'bottom' : 'right'} align="start" trigger={<IconButton {...tip} label={uiText("Adicionar diagrama ao canvas")} disabled={locked} active={diagramsOpen}><PanelsTopLeft /></IconButton>}>
         {diagramsOpen && !locked && <ChunkBoundary><Suspense fallback={<p className="p-4 text-caption text-muted">{uiText("Carregando…")}</p>}><CanvasDiagrams onClose={() => setDiagramsOpen(false)} /></Suspense></ChunkBoundary>}
       </Popover>
       <span data-slot="comments-tool" className="contents" />
