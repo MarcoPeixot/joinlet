@@ -211,20 +211,22 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     if(typeof id!=='string'||!queue.commands(c.id).some(command=>command.id===id))throw Error('Unknown connector request.');
     db.query('INSERT OR REPLACE INTO repository_replies(id,connection,value,created) VALUES (?,?,?,?)').run(id,c.id,values.seal(JSON.stringify(req.body.result),`repository-reply:${c.id}`),now());queue.ack(c.id,id);res.json({ok:true});
   }));
+  // Changes only the named fields, in one statement: writing the whole record back could bring a disconnected token back. `null` removes a field.
+  const patchData=(id:string,change:Record<string,unknown>)=>{db.query('UPDATE repository_connections SET data=json_patch(data,?) WHERE id=?').run(JSON.stringify(change),id);};
   const askConnector=async(c:RepositoryConnection,type:string,extra:Record<string,unknown>={})=>{
     const id=queue.command(c.id,{type,...extra}),deadline=Date.now()+120_000;
     try { while(Date.now()<deadline) { if(!queue.get(c.id))throw Error('Connector was disconnected.'); const row=db.query('SELECT value FROM repository_replies WHERE id=? AND connection=?').get(id,c.id) as {value:string}|null;if(row)return JSON.parse(values.open(row.value,`repository-reply:${c.id}`));await new Promise(done=>setTimeout(done,150)); } throw Error('Connector did not respond.'); }
     finally {db.query('DELETE FROM repository_replies WHERE id=? AND connection=?').run(id,c.id);queue.ack(c.id,id);}
   };
   router.post('/api/repositories/:id/mcp',protect((req,res)=>{
-    const {c}=owned(req),token=authToken();db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),mcp:tokenHash(token),mcpAt:now(),mcpUsedAt:undefined}),c.id);res.json({url:`${auth.publicUrl}/mcp/repositories/${c.id}`,token});
+    const {c}=owned(req),token=authToken();patchData(c.id,{mcp:tokenHash(token),mcpAt:now(),mcpUsedAt:null});res.json({url:`${auth.publicUrl}/mcp/repositories/${c.id}`,token});
   }));
   router.use('/mcp/repositories/:id',(req,res,next)=>{res.set({'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'authorization, content-type, mcp-protocol-version, mcp-session-id','Access-Control-Expose-Headers':'mcp-session-id'});if(req.method==='OPTIONS')return res.sendStatus(204);next();});
   router.all('/mcp/repositories/:id',protect(async(req,res)=>{
     const c=queue.get(String(req.params.id)),token=req.header('authorization')?.replace(/^Bearer /,'')??'';
     if(!c || token.length<32 || JSON.parse(c.data).mcp!==tokenHash(token) || auth.accounts.get(c.owner)?.session_version!==c.version)return res.status(401).set('WWW-Authenticate','Bearer').json({error:'Authorize this repository MCP session.'});
     // "Last used" for the connected agents list: one write a minute is enough.
-    const used=JSON.parse(c.data);if((used.mcpUsedAt??0)<now()-60_000)db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...used,mcpUsedAt:now()}),c.id);
+    const used=JSON.parse(c.data);if((used.mcpUsedAt??0)<now()-60_000)patchData(c.id,{mcpUsedAt:now()});
     const plan=auth.beta.accountPlan(c.owner);setRequestPlans(plan,plan);
     const adapter=hosted.store.adapter(c.workspace),loaded=await loadWorkspace(adapter);if(!loaded)return res.sendStatus(409);
     const disk=Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async path=>[path,await adapter.read(path)] as const)));
@@ -309,9 +311,9 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
       await withAccessPlan(auth.beta.accountPlan(c.owner),()=>writeBatch(storage,mutations));
       db.transaction(()=>{db.query('DELETE FROM repository_baseline WHERE connection=?').run(c.id);for(const [path,text]of Object.entries(files))db.query('INSERT INTO repository_baseline(connection,path,text) VALUES (?,?,?)').run(c.id,path,text);})();
       queue.update(c.id,{...result.status,id:c.id,persistedRevision:target.commit});
-      db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(queue.get(c.id)!.data),workBranch:target.branch,pullRequest,failures:0}),c.id);
+      patchData(c.id,{workBranch:target.branch,pullRequest:pullRequest??null,failures:0});
       notify(c.workspace,mutations.map(change=>change.path));queue.finish(job.id,'done');
-    }catch(error){const current=queue.get(c.id);if(current){const data=JSON.parse(current.data);db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...data,failures:(data.failures??0)+1}),c.id);}queue.update(c.id,{phase:/conflict|changed/i.test(String(error))?'conflict':'paused',error:error instanceof Error?error.message:'Repository analysis failed.'});queue.finish(job.id,'failed');}
+    }catch(error){const current=queue.get(c.id);if(current){patchData(c.id,{failures:(JSON.parse(current.data).failures??0)+1});}queue.update(c.id,{phase:/conflict|changed/i.test(String(error))?'conflict':'paused',error:error instanceof Error?error.message:'Repository analysis failed.'});queue.finish(job.id,'failed');}
     finally{clearInterval(renew);activeJobs--;}return true;
   }
   let lastReconcile=0;
@@ -322,7 +324,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
   const agentTokens=(owner:number)=>tokenConnections(owner).map(c=>{const data=JSON.parse(c.data);return {id:`repository:${c.id}`,name:'Token MCP (avançado)',target:c.workspace,cloud:true,readOnly:false,repositoryToken:true,authorizedAt:(data.mcpAt??null) as number|null,usedAt:(data.mcpUsedAt??null) as number|null};});
   const revokeAgentToken=(owner:number,id:string)=>{
     const c=tokenConnections(owner).find(c=>`repository:${c.id}`===id);if(!c)return false;
-    db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),mcp:undefined,mcpAt:undefined,mcpUsedAt:undefined}),c.id);return true;
+    patchData(c.id,{mcp:null,mcpAt:null,mcpUsedAt:null});return true;
   };
   return {router,queue,runNext,issuePairing,agentTokens,revokeAgentToken,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/')||isTrashPath(path))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }

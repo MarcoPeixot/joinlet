@@ -522,7 +522,7 @@
 - `repo_71391bfad4e6b4`: `packages/git/src/diff.ts#L1` — trecho esperado: `import { compareModels, emptyModel, own } from '@strukt/core';`
 - `repo_71391bfad4e6b4`: `packages/git/src/diffSvg.ts#L1` — trecho esperado: `import { compareModels, computeRects, defaultSize, emptyModel, own } from '@strukt/core';`
 - `repo_71391bfad4e6b4`: `packages/git/src/index.ts#L1` — trecho esperado: `export { createProcessRunner, readArchAtRef } from './run';`
-- `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L1` — trecho esperado: `import { access, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';`
+- `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L1` — trecho esperado: `import { access, constants, cp, mkdir, readFile, readdir, rm, symlink, writeFile, realpath } from 'node:fs/promises';`
 - `repo_71391bfad4e6b4`: `packages/git/src/publish.ts#L2` — trecho esperado: `'node:path'`
 - `repo_71391bfad4e6b4`: `packages/git/src/run.ts#L1` — trecho esperado: `import { execFile } from 'node:child_process';`
 - `repo_71391bfad4e6b4`: `packages/git/src/testing.ts#L1` — trecho esperado: `import { execFileSync } from 'node:child_process';`
