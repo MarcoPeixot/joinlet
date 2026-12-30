@@ -1,4 +1,5 @@
 import { useStore } from 'zustand';
+import { errorText } from '../i18n/errors';
 import { createStore } from 'zustand/vanilla';
 import { ITEM_HASH, openHash } from '../workspace/actions';
 import { workspace } from '../workspace/appWorkspace';
@@ -50,7 +51,7 @@ function command(change: (layout: EditorLayout) => EditorLayout): Promise<void> 
       if (owner !== workspace.storage()) return;
       restoreHistory();
       editorStore.setState(next, true); persist();
-    } catch (error) { showToast(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { showToast(errorText(error)); }
     finally { busy = false; }
   });
   return queue;

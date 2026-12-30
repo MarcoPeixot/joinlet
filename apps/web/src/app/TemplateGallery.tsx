@@ -1,4 +1,5 @@
 import {catalogMatches} from '@strukt/core';
+import { errorText } from '../i18n/errors';
 import { uiText } from '../i18n';
 import { ArrowLeft, ArrowRight, LayoutTemplate, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -51,10 +52,10 @@ export function TemplateGallery() {
           if (workspace.storage() !== owner) return showToast(uiText("Reabra o workspace original para restaurar esse modelo."));
           const current = workspace.store.getState().data?.library;
           try { if (current) workspace.setLibrary({ ...current, templates: [...current.templates.filter((entry) => entry.id !== template.id), template] }); }
-          catch (error) { showToast(error instanceof Error ? error.message : uiText("Não foi possível restaurar o modelo.")); }
+          catch (error) { showToast(errorText(error)); }
         },
       });
-    } catch (error) { showToast(error instanceof Error ? error.message : uiText("Não foi possível remover o modelo.")); }
+    } catch (error) { showToast(errorText(error)); }
   };
   const create = async () => {
     if (!selected || busy) return;

@@ -50,6 +50,9 @@ const validPath = (path: string) =>
     /^context\/[A-Za-z0-9_./-]+\.(md|txt|json)$/.test(path));
 const MAX_BYTES = 25 * 1024 * 1024;
 
+/** A guest as a member. A comment's owner holds 60 characters at most (`comments.ts`), so the hash is cut. */
+const guestMember = (id: string) => `g:${id.slice(0, 32)}`;
+
 export function createHostedStore(
   db: Database,
   auth: RemoteAuth,
@@ -370,7 +373,7 @@ export function createHostedStore(
             : [access.workspace]),
         ) as { id: string }[];
       for (const guest of guests)
-        auth.beta.presence(access.workspace).leave(`g:${guest.id}`);
+        auth.beta.presence(access.workspace).leave(guestMember(guest.id));
       db.query(
         `UPDATE hosted_invites SET revoked=1 WHERE workspace=?${typeof id === "string" ? " AND id=?" : ""}`,
       ).run(
@@ -404,7 +407,7 @@ export function createHostedStore(
         csrf = token();
       const presence = auth.beta.presence(invite!.workspace);
       presence.touch(`u:${owner(invite!.workspace)}`);
-      presence.touch(`g:${id}`);
+      presence.touch(guestMember(id));
       db.query(
         "INSERT INTO hosted_guests(id,invite,csrf,expires) VALUES (?,?,?,?)",
       ).run(id, invite!.id, csrf, now() + 86400_000);
@@ -426,7 +429,7 @@ export function createHostedStore(
         workspace: invite!.workspace,
         ownerId: owner(invite!.workspace),
         csrf: row.csrf,
-        member: `g:${id}`,
+        member: guestMember(id),
         owner: false,
         name: "Guest",
         role: invite!.role,

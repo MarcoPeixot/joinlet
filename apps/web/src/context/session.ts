@@ -1,4 +1,5 @@
 import { uiText } from '../i18n';
+import { errorText } from '../i18n/errors';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { showToast } from '../ui/uiStore';
@@ -31,7 +32,7 @@ export async function generateAgentContext(): Promise<void> {
     contextStore.setState({ status: 'ready', files });
   } catch (err) {
     contextStore.setState({ open: false });
-    showToast(uiText("Não foi possível gerar o contexto: {0}", [err instanceof Error ? err.message : String(err)]));
+    showToast(uiText("Não foi possível gerar o contexto: {0}", [errorText(err)]));
   }
 }
 

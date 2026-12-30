@@ -423,3 +423,22 @@ describe('the host rule for the comment role', () => {
     expect(checkCommentWrite(null, printComments(file(passage)), 'diagram', me, NOW)).not.toBeNull();
   });
 });
+
+describe('a change sent again late', () => {
+  const start = () => applyCommentOp(emptyComments(), { op: 'thread', thread: newThread({ id: 't', anchor: { type: 'node', id: 'API' }, message: { id: 'm', owner: 'i:ana', author: { name: 'Ana', color: '#3972dc' }, text: 'um', at: 1000 } }) });
+  const edit = (text: string, at: number): CommentOp => ({ op: 'edit', thread: 't', message: 'm', text, mentions: [], at });
+
+  it('does not put an older edit over a newer one', () => {
+    const newer = applyCommentOp(start(), edit('três', 3000));
+    expect(applyCommentOp(newer, edit('dois', 2000))).toEqual(newer);
+  });
+
+  it('does not put a reply\'s first words back over its edit or its removal', () => {
+    const reply: CommentOp = { op: 'reply', thread: 't', message: { id: 'r', owner: 'i:ana', author: { name: 'Ana', color: '#3972dc' }, text: 'resposta', at: 2000 } };
+    const sent = applyCommentOp(start(), reply);
+    for (const op of [{ ...edit('outra', 3000), message: 'r' } as CommentOp, { op: 'remove', thread: 't', message: 'r', at: 3000 } as CommentOp]) {
+      const changed = applyCommentOp(sent, op);
+      expect(applyCommentOp(changed, reply)).toEqual(changed);
+    }
+  });
+});

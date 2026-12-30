@@ -1,5 +1,6 @@
 import { createFocused } from '../app/createFocus';
 import { editorLanguage } from '../i18n/codemirror';
+import { errorText } from '../i18n/errors';
 import { uiText } from '../i18n';
 import { autocompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
@@ -209,7 +210,7 @@ export function CodePanel() {
       await createFocused('diagram', () => workspace.create('diagram', file.name.replace(/\.[^.]+$/, ''), { model, layout: { nodes, edges: {} } }));
       requestFit();
       showToast(uiText("Diagrama importado{0}.", [diagnostics.length ? uiText(" com {0}", [pluralize(diagnostics.length, uiText("aviso"), uiText("avisos"))]) : '']));
-    } catch (err) { showToast(err instanceof Error ? err.message : String(err)); }
+    } catch (err) { showToast(errorText(err)); }
   };
 
   const exportJson = async () => {

@@ -1,4 +1,5 @@
 import { useStore } from 'zustand';
+import { errorText } from '../i18n/errors';
 import { closeRightPanel, showToast, toggleRightPanel, uiStore } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 import { githubClient } from './client';
@@ -56,7 +57,7 @@ export function openGithub(): void {
   }
   void workspace.show({ kind: 'diagram' }).then(
     () => { if (workspace.store.getState().view.kind === 'diagram') githubStore.getState().setOpen(true); },
-    (cause) => showToast(cause instanceof Error ? cause.message : String(cause)),
+    (cause) => showToast(errorText(cause)),
   );
 }
 
