@@ -24,6 +24,8 @@ const diagram = (kb: number) => {
 const host = (sizes: Record<string, number>) => {
   const records = new Map<string, PersistedCollaborationRoom>();
   const adapters = new Map<string, ReturnType<typeof createMemoryAdapter>>();
+  /** Reads take this long, as in a repository on the network. */
+  const slow = { ms: 0 };
   for (const [name, kb] of Object.entries(sizes)) {
     const { json, layout } = diagram(kb);
     adapters.set(name.split('/')[0]!, adapters.get(name.split('/')[0]!) ?? createMemoryAdapter({}));
@@ -31,7 +33,10 @@ const host = (sizes: Record<string, number>) => {
     void adapters.get(name.split('/')[0]!)!.write(`diagrams/${name.split('/')[1]}.layout.json`, layout);
   }
   const store = createCollaborationStore({
-    adapter: async (scope) => adapters.get(scope)!,
+    adapter: async (scope) => {
+      const adapter = adapters.get(scope)!;
+      return { ...adapter, read: async (path: string) => { if (slow.ms) await new Promise((done) => setTimeout(done, slow.ms)); return adapter.read(path); } };
+    },
     persistence: {
       load: async (name) => records.get(name) ?? null,
       append: async (name, update) => { records.get(name)!.updates.push(update); },
@@ -39,28 +44,28 @@ const host = (sizes: Record<string, number>) => {
       baseline: async (name, baseline) => { records.get(name)!.baseline = baseline; },
     },
     // Workspaces "a1", "a2" belong to the account "a".
-    limits: { owner: (scope) => scope[0]!, total: 500_000, perOwner: 250_000 },
+    limits: { owner: (scope) => scope[0]!, total: 500_000, perOwner: 250_000, small: { total: 20_000, perOwner: 8_000 } },
   });
   const rooms = createCollaborationRooms(store);
   const join = async (path: string) => {
     const [scope, slug] = path.split('/');
     const name = collaborationRoomName(scope!, `diagram:${slug}`);
     const got: number[] = [], closed: number[] = [];
-    const peer: CollaborationPeer = { id: path + Math.random(), send: (packet) => { got.push(packet[0]!); }, close: (code) => { closed.push(code); } };
+    const doc = new Y.Doc();
+    const peer: CollaborationPeer = { id: path + Math.random(), send: (packet) => { got.push(packet[0]!); if (packet[0] === COLLAB_UPDATE) Y.applyUpdate(doc, packet.subarray(1)); }, close: (code) => { closed.push(code); } };
     await rooms.join(name, peer);
-    return { name, peer, got, closed };
+    return { name, peer, got, closed, doc };
   };
   const describeNode = (name: string, text: string) => async (guest: Awaited<ReturnType<typeof join>>) => {
-    const doc = await store.load(name).catch(() => null);
     const copy = new Y.Doc();
-    Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc!));
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(guest.doc));
     const before = readCollaborativeDiagram(copy)!, vector = Y.encodeStateVector(copy);
     const after = structuredClone(before);
     after.model.elements.API!.description = text;
     applyCollaborativeDiagramDelta(copy, before, after);
     await rooms.receive(name, guest.peer, collaborationPacket(COLLAB_UPDATE, Y.encodeStateAsUpdate(copy, vector)));
   };
-  return { rooms, join, describeNode, adapters };
+  return { rooms, join, describeNode, adapters, slow };
 };
 
 describe('what the open rooms may weigh', () => {
@@ -117,5 +122,49 @@ describe('what the open rooms may weigh', () => {
     expect(um.closed).toEqual([COLLAB_CLOSE_BUSY]);
     expect(um.got).not.toContain(COLLAB_ACK);
     await h.rooms.shutdown();
+  });
+
+  it('lets a small item in whatever the large ones of others take, inside its own reserve', async () => {
+    const h = host({ 'a1/x': 200, 'b1/y': 200, 'c1/z': 200, 'd1/nota': 3, 'd1/outra': 6 });
+    await h.join('a1/x');
+    await h.join('b1/y');
+    await expect(h.join('c1/z')).rejects.toThrow('O servidor está sem espaço');
+    await expect(h.join('d1/nota')).resolves.toBeDefined();
+    // The reserve has its own ceiling per account.
+    await expect(h.join('d1/outra')).rejects.toBeInstanceOf(CollaborationBusy);
+    await h.rooms.shutdown();
+  });
+
+  it('stops the growth of rooms of many accounts at the server limit', async () => {
+    const h = host({ 'a1/x': 200, 'b1/y': 200, 'c1/z': 2 });
+    await h.join('a1/x');
+    await h.join('b1/y');
+    const z = await h.join('c1/z');
+    // Alone in its account: only the server's limit can stop it.
+    await h.describeNode(z.name, 'y'.repeat(240_000))(z);
+    expect(z.closed).toEqual([COLLAB_CLOSE_BUSY]);
+    await h.rooms.shutdown();
+  });
+
+  it('keeps who joins a room that is being let go in a room the store still knows', async () => {
+    const h = host({ 'a1/um': 150, 'a1/dois': 150 });
+    const um = await h.join('a1/um');
+    await h.rooms.leave(um.name, um.peer);
+    h.slow.ms = 20;
+    // "dois" needs the place of the idle "um", and someone returns to "um" while it is being released.
+    const dois = h.join('a1/dois').catch((error: unknown) => error);
+    await new Promise((done) => setTimeout(done, 30));
+    const back = h.join('a1/um');
+    await dois;
+    h.slow.ms = 0;
+    const again = await back.catch(() => null);
+    if (again) {
+      await h.describeNode(again.name, 'typed after coming back')(again);
+      await h.rooms.shutdown();
+      expect(await h.adapters.get('a1')!.read('diagrams/um.strukt.json')).toContain('typed after coming back');
+    } else {
+      // Refused because "dois" took the place: then nothing of "um" may be left counted.
+      await h.rooms.shutdown();
+    }
   });
 });

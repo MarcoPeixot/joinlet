@@ -75,9 +75,15 @@ test('a room past the limit says so and opens once another closes', async ({ pag
   }, repo);
 
   await item('d4').click();
-  await expect(page.getByText('Sem espaço no servidor agora')).toBeVisible({ timeout: 20_000 });
+  const notice = page.getByText('o que você digitou fica guardado neste navegador');
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  // Longer than a toast and across retries: the reason stays, in one language.
+  await page.waitForTimeout(6_000);
+  await expect(notice).toBeVisible();
+  await expect(page.getByText(/Nothing was lost|Erro na colaboração|Verifique a conexão/)).toHaveCount(0);
   expect(joined).toBe(false);
 
   await page.evaluate(() => (window as unknown as { held: WebSocket[] }).held[1]!.close());
   await expect.poll(() => joined, { timeout: 40_000 }).toBe(true);
+  await expect(notice).toHaveCount(0);
 });

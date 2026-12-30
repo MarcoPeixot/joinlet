@@ -22,6 +22,7 @@ export const ACK_TIMEOUT_MS = 5_000;
 /** The room state can be large and slow to load. */
 const JOIN_TIMEOUT_MS = 15_000;
 const ITEM_GONE = uiText("Este item foi excluído.");
+export const NO_ROOM = uiText("Sem espaço no servidor agora para este item. Nada foi perdido: o que você digitou fica guardado neste navegador e é enviado quando houver espaço.");
 const SWEEP_MS = 3_000;
 const ROOM_REPLACED = uiText("Este item foi recriado no servidor e o que estava por enviar não se encaixa mais nele.");
 /** Cursors and pointers move far faster than anyone needs to see them: at most one update per this long. */
@@ -37,7 +38,7 @@ export interface CollaborationOptions {
   onDiscard?: (client: CollaborationClient, reason: string) => void;
 }
 
-export type CollaborationStatus = 'connecting' | 'connected' | 'disconnected' | 'error';
+export type CollaborationStatus = 'connecting' | 'connected' | 'disconnected' | 'error' | 'busy';
 export type Collaborator = { id: string; name: string; color: string; cid?: string; state?: PresenceState };
 type Listener = () => void;
 
@@ -65,11 +66,12 @@ export class CollaborationClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private attempt = 0;
-  private saidBusy = false;
   private openedAt = 0;
   private refused = 0;
   /** True once the session gave up (too many discards): no reconnect, the banner offers "Recarregar". */
   fatal = false;
+  /** The server had no room for this item, and has not taken what is waiting since: the screen keeps saying so. */
+  private noRoom = false;
   private listeners = new Set<Listener>();
   private identity = { name: uiText("Colaborador"), color: '#3972dc', cid: randomClientId() };
   private state: PresenceState | null = null;
@@ -104,6 +106,10 @@ export class CollaborationClient {
     live.add(this);
     void (options.gate ?? saveFirst)().then(() => this.connect());
   }
+
+  /** `status` and `error` as the screen says them: a refusal for room outlasts the reconnections it causes. */
+  get shownStatus(): CollaborationStatus { return this.noRoom ? 'busy' : this.status; }
+  get shownError(): string | null { return this.noRoom ? NO_ROOM : this.error; }
 
   /** Takes over the edits an earlier page left unconfirmed: they reach the server with the next sync. */
   private restore(): Uint8Array | null {
@@ -152,6 +158,7 @@ export class CollaborationClient {
   get volatile(): boolean { return this.dirty && !this.stored; }
 
   private confirmed(): void {
+    this.noRoom = false;
     this.unsent = null;
     removeUnsent(this.unsentKey);
   }
@@ -291,6 +298,7 @@ export class CollaborationClient {
           this.expect(0);
           // Only now: an open socket proves nothing on a network that swallows what it carries.
           if (this.status !== 'error') this.status = 'connected';
+          if (!this.dirty) this.noRoom = false;
           const diff = Y.encodeStateAsUpdate(this.doc, this.serverVector);
           if (diff.length > 2) this.send(diff);
           else this.confirmed();
@@ -343,10 +351,7 @@ export class CollaborationClient {
       }
       if (event?.code === 1011 && this.error) return this.discard(this.error);
       // No room on the server for now: what was typed stays here and the retries go on.
-      if (event?.code === COLLAB_CLOSE_BUSY && !this.saidBusy) {
-        this.saidBusy = true;
-        showToast(uiText("Sem espaço no servidor agora (há diagramas grandes ou abas demais abertos). Nada foi perdido: a conexão volta sozinha quando houver espaço."));
-      }
+      this.noRoom = event?.code === COLLAB_CLOSE_BUSY;
       if (event?.code === COLLAB_CLOSE_NOT_FOUND && ++this.refused === 3) showToast(uiText("Salve o novo item antes de iniciar a colaboração."));
       if (this.status !== 'error') this.status = 'disconnected';
       this.emit();

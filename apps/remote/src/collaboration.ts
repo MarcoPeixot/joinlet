@@ -17,7 +17,7 @@ import type { HostedBackend } from './hosted';
 import { errorInfo, logEvent } from './requestLog';
 
 /** Live connections of one account at once: each may hold a whole room's state in its send buffer. */
-export const ACCOUNT_SOCKETS = 100;
+export const ACCOUNT_SOCKETS = 500;
 const TOO_MANY_TABS = 'Há abas e convidados demais conectados nesta conta. Feche algumas: a conexão volta sozinha. Nada foi perdido. / Too many tabs and guests are connected on this account. Close some: the connection comes back by itself. Nothing was lost.';
 
 const vanishedWorkspace = (repo: string): StorageAdapter => ({

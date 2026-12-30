@@ -187,12 +187,12 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
           <span
             role="status"
             title={collaboration.error ?? undefined}
-            className={`flex max-w-40 items-center gap-1.5 truncate px-1 text-caption ${collaboration.status === 'error' ? 'text-danger' : 'text-muted'}`}
+            className={`flex max-w-40 items-center gap-1.5 truncate px-1 text-caption ${collaboration.status === 'error' || collaboration.status === 'busy' ? 'text-danger' : 'text-muted'}`}
           >
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${collaboration.status === 'connected' ? 'bg-accent' : collaboration.status === 'error' ? 'bg-danger' : 'bg-line-strong'}`} />
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${collaboration.status === 'connected' ? 'bg-accent' : collaboration.status === 'error' || collaboration.status === 'busy' ? 'bg-danger' : 'bg-line-strong'}`} />
             <PresenceAvatars people={collaboration.others} />
             <UsersRound size={13} className="shrink-0" />
-            <span className="hidden truncate sm:inline">{collaboration.status === 'connected' ? `${collaboration.peers.length} ${collaboration.peers.length === 1 ? uiText("pessoa") : uiText("pessoas")}` : collaboration.status === 'error' ? uiText("Erro na colaboração") : uiText("Reconectando…")}</span>
+            <span className="hidden truncate sm:inline">{collaboration.status === 'connected' ? `${collaboration.peers.length} ${collaboration.peers.length === 1 ? uiText("pessoa") : uiText("pessoas")}` : collaboration.status === 'error' ? uiText("Erro na colaboração") : collaboration.status === 'busy' ? uiText("Sem espaço no servidor") : uiText("Reconectando…")}</span>
           </span>
         )}
         {isViewOnly() && (
@@ -238,6 +238,7 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
           <Settings />
         </IconButton>
       </div>
+      {onDiagram && collaboration.status === 'busy' && <p className="sk-float pointer-events-auto absolute right-0 top-full mt-2 w-72 p-3 text-caption text-danger">{collaboration.error}</p>}
     </header>
   );
 }
