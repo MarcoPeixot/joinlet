@@ -1068,6 +1068,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
       };
       if (!removed.length && printManifest(final) === printManifest(s.data.manifest) && !loaded) return unchanged;
       setData(next);
+      // A list write scheduled before this still names what was removed; write the merged one instead.
+      if (removed.length) scheduleManifest();
       const { view, diagram: open } = store.getState();
       const lostDiagram = removed.some((item) => item.kind === 'diagram' && item.slug === open);
       const lostView = view.kind !== 'board' && view.kind !== 'diagram' && removed.some((item) => item.kind === view.kind && item.slug === view.slug);

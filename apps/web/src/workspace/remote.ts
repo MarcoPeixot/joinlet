@@ -4,7 +4,7 @@ import { systemMessage, uiText } from '../i18n';
 import { BOARD_PATH, MANIFEST_PATH, StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded } from './accessEnded';
-import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
+import { forgetRemoved, mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, type NoteCopy } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
 
 export interface RemoteSession {
@@ -314,7 +314,9 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       if (theirs === null || mark !== manifestWrites || theirs === seenManifest) return null;
       seenManifest = theirs;
       const base = baseline.get(MANIFEST_PATH) ?? null;
-      return theirs === base ? null : { base, theirs };
+      if (theirs === base) return null;
+      if (base !== null) baseline.set(MANIFEST_PATH, forgetRemoved(base, theirs));
+      return { base, theirs };
     },
     onManifestMerged(listener) {
       mergedListeners.add(listener);
