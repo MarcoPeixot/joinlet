@@ -7,6 +7,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+// Its tests do not depend on each other: CI may split this file between parts (see ci.yml).
+test.describe.configure({ mode: 'parallel' });
+
 const root = mkdtempSync(join(tmpdir(), 'joinlet-browser-folder-'));
 let server: ChildProcess, origin: string;
 const open: BrowserContext[] = [];

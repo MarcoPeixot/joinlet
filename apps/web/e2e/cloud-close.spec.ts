@@ -2,6 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
+// Its tests do not depend on each other: CI may split this file between parts (see ci.yml).
+test.describe.configure({ mode: 'parallel' });
+
 // What a person sees on screen survives closing the tab or pressing F5 right away (cloud, real hosted server).
 for (const latency of [0, 400]) test.describe(`${latency} ms network`, () => {
   let server: ChildProcess, origin: string;

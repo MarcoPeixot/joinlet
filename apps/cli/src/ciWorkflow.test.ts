@@ -11,7 +11,7 @@ describe('CI workflow', () => {
   it('runs the whole end-to-end folder in shards, with no hand-written list of specs', () => {
     expect(script('e2e')).toContain('playwright test --shard=');
     expect(script('e2e')).not.toContain('.spec.ts');
-    expect(ci.jobs.e2e!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ci.jobs.e2e!.strategy!.matrix.shard).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it('refuses a forgotten `test.only`, which would turn every other test off', () => {
