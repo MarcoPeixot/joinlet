@@ -157,7 +157,7 @@ function clash(group: Sided[]): boolean {
  * Where both rewrote the same words, both lines stay whole, one below the other; of the side that changed less, only the
  * lines it wrote, so a change too large to align does not double the text.
  */
-export function mergeTexts(base: string, ours: string, theirs: string, behind = false): string {
+export function mergeTexts(base: string, ours: string, theirs: string, behind = false, clashed?: () => void): string {
   const from = words(base);
   const all: Sided[] = [ours, theirs].flatMap((text, side) => wordChanges(base, text).map((change) => ({ ...change, side })));
   function apply(list: Change[], start: number, end: number): string {
@@ -175,6 +175,7 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
   const marks: Sided[] = [];
   for (const { start, end, group } of clusters(all, from.length)) {
     if (!clash(group) || apply(group.filter((c) => c.side === 0), start, end) === apply(group.filter((c) => c.side === 1), start, end)) continue;
+    clashed?.();
     let first = start, last = end;
     // Inside the previous mark already: walking a very long line again for each place in it takes too long.
     if (marks.length && last <= marks[marks.length - 1]!.end) continue;

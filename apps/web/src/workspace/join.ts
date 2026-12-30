@@ -1,3 +1,4 @@
+import { mergeTexts } from '@strukt/workspace/collaboration-merge';
 import { mergeFile } from '@strukt/workspace/repository-merge';
 import type { MergedFile, MergeSide } from '@strukt/workspace/repository-merge';
 
@@ -25,9 +26,15 @@ function fitted(base: string, mine: string, stored: string): string {
 /**
  * `mergeFile` for what is on screen (`mine`) and what is stored.
  * When storage wins, a diagram loses only what really clashes, not every change made on screen.
+ * A paragraph is one line in Markdown, so two changes to a line are only a clash when they touch the same words.
  */
 export function join(path: string, base: string | null, mine: string, stored: string, prefer: MergeSide): MergedFile {
   const merged = mergeFile(path, base, mine, stored, prefer);
+  if (merged.conflict && base !== null && path.endsWith('.md')) {
+    let clashed = false;
+    const text = mergeTexts(base, mine, stored, false, () => { clashed = true; });
+    return clashed ? merged : { text, conflict: false };
+  }
   if (!merged.whole || !path.endsWith('.strukt.json') || prefer !== 'folder' || base === null) return merged;
   const again = mergeFile(path, base, fitted(base, mine, stored), stored, prefer);
   return again.whole ? merged : { text: again.text, conflict: true };
