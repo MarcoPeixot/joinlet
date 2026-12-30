@@ -26,10 +26,10 @@ import { noteError, requestLog } from './requestLog';
 const html = (text: string) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const cookie = (header: string | undefined, name: string) => header?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
 
-/** The workspace as a read-only agent gets it: whatever tries to save fails, whichever tool asked. */
 /** A read-only agent cannot create the workspace, so its tools have to say what is missing. */
 const NO_ARCHITECTURE = 'Este repositório ainda não tem arquitetura no Joinlet. Abra o repositório no Joinlet ou autorize o agente com permissão de ler e escrever para criá-la. / This repository has no architecture in Joinlet yet. Open the repository in Joinlet or authorize the agent to read and write to create it.';
 
+/** The workspace as a read-only agent gets it: whatever tries to save fails, whichever tool asked. */
 function refusingWrites<T extends StorageAdapter>(adapter: T): T {
   const refuse = async (): Promise<never> => { throw new Error('Este agente só tem acesso de leitura. / This agent has read-only access.'); };
   return { ...adapter, readOnly: true, write: refuse, remove: refuse, batch: refuse, writeBatch: refuse };

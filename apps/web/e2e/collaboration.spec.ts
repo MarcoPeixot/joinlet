@@ -55,8 +55,8 @@ test('two guests coedit Markdown and see diagram changes', async ({ browser }) =
   ]);
   await expect(editorA).toContainText('A ');
   await expect(editorB).toContainText(' B');
-  // Both sides read on each try: reading one once can catch it before the other's edit arrives.
-  await expect.poll(async () => await editorA.textContent() === await editorB.textContent()).toBe(true);
+  // Both read on every try: one of them may still be receiving the other's keys.
+  await expect.poll(async () => (await editorA.textContent()) === (await editorB.textContent())).toBe(true);
 
   await Promise.all([
     sidebarA.getByRole('button', { name: 'Mapa', exact: true }).click(),
@@ -201,11 +201,14 @@ test('the read-only link shows the live workspace but changes nothing', async ({
   // A read-only link opens the document in its visual form; the text is one click away.
   const viewerMode = viewer.getByRole('group', { name: 'Modo do documento' });
   await expect(viewerMode.getByRole('button', { name: 'Visual' })).toHaveAttribute('aria-pressed', 'true');
-  await viewerMode.getByRole('button', { name: 'Texto' }).click();
-  await expect(editorViewer).toContainText('Olá');
+  // What a reader sees by default follows the owner's typing live.
+  const visual = viewer.getByRole('region', { name: 'Visão visual do documento' });
+  await expect(visual).toContainText('Olá');
   await editorOwner.click();
   await owner.keyboard.press('End');
   await owner.keyboard.type(' mundo');
+  await expect(visual).toContainText('Olá mundo');
+  await viewerMode.getByRole('button', { name: 'Texto' }).click();
   await expect(editorViewer).toContainText('Olá mundo');
   await editorViewer.click();
   await viewer.keyboard.press('End');

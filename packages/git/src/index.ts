@@ -4,5 +4,5 @@ export { anyChange, diffRefs, diffSides, diffWorktree, diffWorkspaces, renderDif
 export type { DiagramDiff, DiffOutcome, DiffResult, Side, SidesOutcome } from './diff';
 export { assignDiffSvgNames, diffSvgFileName, renderDiagramSvg, renderDiffSvg, renderDiffSvgs } from './diffSvg';
 export type { DiagramSvg, DiffSvgOptions } from './diffSvg';
-export { publish, pendingChanges, publishState, prComment, prStatus, PR_MARKER, DIFF_MARKER, AGENT_CONFIG_PATHS } from './publish';
+export { publish, lastPublished, pendingChanges, publishState, prComment, prStatus, PR_MARKER, DIFF_MARKER, AGENT_CONFIG_PATHS } from './publish';
 export type { PendingChange, PrCommentOptions, PrCommentResult, PrStatusResult, PublishOptions, PublishResult } from './publish';
