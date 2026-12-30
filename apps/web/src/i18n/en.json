@@ -436,7 +436,6 @@
   "Corrija o JSON no painel Código antes de trocar de projeto ou diagrama.": "Fix the JSON in the Code panel before switching projects or diagrams.",
   "Corrija ou apague o arquivo em .arch/comments/ para voltar a comentar.": "Fix or delete the file in .arch/comments/ to comment again.",
   "Credenciais e endereços ficam só no servidor local (": "Credentials and URLs stay on the local server (",
-  "Cria a branch, commita": "Creates the branch and commits",
   "Cria e edita diagramas, documentos e sketches": "Creates and edits diagrams, documents, and sketches",
   "Criar": "Create",
   "Criar componente": "Create component",
@@ -1655,7 +1654,6 @@
   "do projeto: o agente passa a consultar antes de alterar.": "in the project: the agent consults it before making changes.",
   "documentar e evoluir.": "document, and evolve.",
   "duplo clique": "double-click",
-  "e as configurações MCP do projeto (nunca com force) e abre o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings (never with force), and opens a PR with the semantic diff in its body. The title becomes the commit subject.",
   "e atualizado sozinho a cada mudança nos diagramas e documentos.": "and updated automatically with every diagram and document change.",
   "e configure apenas o Client ID em": "and configure only the Client ID in",
   "e ele ganha Notificações.": "and it gains Notifications.",
@@ -3205,5 +3203,10 @@
   "Não foi possível analisar a pasta.": "The folder could not be analyzed.",
   "Nenhum arquivo de código ou documento foi reconhecido nessa pasta.": "No code or document files were recognized in that folder.",
   "Outra pessoa mudou o mesmo trecho em {0}. A versão dela ficou salva: copie a sua e recarregue a página.": "Someone else changed the same part of {0}. Their version was saved: copy yours and reload the page.",
-  "Tinha mudanças de outra pessoa: Desfazer traz essa versão.": "It had someone else's changes: Undo brings that version back."
+  "Tinha mudanças de outra pessoa: Desfazer traz essa versão.": "It had someone else's changes: Undo brings that version back.",
+  "PR aberto, mas com conflito: {0}": "PR opened, but with a conflict: {0}",
+  "Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.": "This PR conflicts with its target branch. Open the PR on GitHub and use \"Resolve conflicts\", then refresh this panel.",
+  "Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.": "A publication on branch {0} was never sent. Switch to it under \"Manage local branches\" and publish.",
+  "Sem trocar a sua branch, commita": "Without switching your branch, commits",
+  "e as configurações MCP do projeto numa branch do Joinlet (nunca com force) e abre ou atualiza o PR com o diff semântico no corpo. O título vira o assunto do commit.": "and the project's MCP settings on a Joinlet branch (never forced), then opens or updates the PR with the semantic diff in its body. The title becomes the commit subject."
 }
