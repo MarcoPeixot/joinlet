@@ -104,7 +104,9 @@ for (const kind of ['motor', 'pasta'] as const) for (const what of ['documento',
         }
         await it.look();
         const banner = page.getByRole('button', { name: 'Recarregar', exact: false }).first();
-        await expect(it.shows(n).or(banner).first(), `${when} ${gap} ms`).toBeVisible({ timeout: kind === 'motor' ? 3000 : 10_000 });
+        // By itself: a banner raised because it crossed the save goes away once the save is done.
+        await expect(it.shows(n).first(), `${when} ${gap} ms`).toBeVisible({ timeout: kind === 'motor' ? 5000 : 10_000 });
+        await expect(banner, `${when} ${gap} ms`).toHaveCount(0);
         await context.close();
       });
     }
