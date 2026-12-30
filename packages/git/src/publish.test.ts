@@ -268,6 +268,42 @@ describe('publish', { timeout: 30_000 }, () => {
     expect(repo.prs).toHaveLength(1);
   });
 
+  it('says what a pull brings when the only change left is a file taken back', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    const done = await opened(send(repo));
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.branch);
+    repo.prs[0]!.state = 'MERGED';
+    repo.git('checkout', '--', '.arch');
+    expect(await failed(send(repo))).toMatch(/Nada para publicar[^]*a\.strukt\.json[^]*Pull traz de volta a versão juntada/);
+  });
+
+  it('never lets a hook write to a branch of the person, and leaves no branch behind while it runs', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    repo.git('branch', 'meu-pr');
+    const first = await opened(send(repo, { branch: 'strukt/um' }));
+    // The person has a local branch with the PR's name, at a commit of their own.
+    repo.git('switch', '-q', '-c', first.branch);
+    repo.git('commit', '-q', '--allow-empty', '-m', 'meu');
+    const mine = repo.git('rev-parse', 'HEAD');
+    repo.git('switch', '-q', 'main');
+    edit(repo, 'API', 'Cache', 'Fila');
+    const seen = join(repo.home, 'seen');
+    repo.write('.git/hooks/pre-commit', `#!/bin/sh\n{ git symbolic-ref HEAD; git rev-parse HEAD; env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE git -C "${repo.dir}" for-each-ref --format='%(refname) %(objectname)' refs/heads; } > "${seen}"\ngit commit -q --no-verify --allow-empty -m do-hook\n`);
+    chmodSync(join(repo.dir, '.git/hooks/pre-commit'), 0o755);
+    const branches = repo.git('for-each-ref', 'refs/heads');
+    await opened(send(repo, { branch: first.branch }));
+    const [ref, head, ...during] = readFileSync(seen, 'utf8').trim().split('\n');
+    expect(ref).toBe(`refs/heads/${first.branch}`);
+    expect(head).toBe(repo.git('rev-parse', 'main'));
+    // A process killed here would leave the branches exactly like this: as the person had them.
+    expect(during).toContain(`refs/heads/${first.branch} ${mine}`);
+    expect(repo.git('for-each-ref', 'refs/heads')).toBe(branches);
+    // Removing the throwaway git folder never follows its links into the real one.
+    expect(readFileSync(join(repo.dir, '.git/hooks/pre-commit'), 'utf8')).toContain('do-hook');
+  });
+
   it('never takes a merge commit, or any commit that is not its own, along with the PR', async () => {
     const repo = project();
     repo.git('switch', '-q', '-c', 'lado');

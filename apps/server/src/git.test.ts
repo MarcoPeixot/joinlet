@@ -329,6 +329,41 @@ describe('gitPublish and gitPrStatus', { timeout: 30_000 }, () => {
     expect(repo.git('show', ':.arch/docs/apagar.md')).toBe('preparado');
   });
 
+  /** A merged PR that changed two files; then one is taken back and the other changed again, without a pull. */
+  const takenBack = async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'publicado\n');
+    repo.write('.arch/docs/antigo.md', 'publicado\n');
+    await publishAndMerge();
+    repo.git('checkout', '--', '.arch/docs/apagar.md');
+    repo.write('.arch/docs/antigo.md', 'mudado de novo\n');
+    const read = (file: string) => readFile(join(repo.dir, '.arch/docs', file), 'utf8');
+    return { repo, read };
+  };
+
+  it('pulls keeping what was taken back and what was changed again since the merged PR', async () => {
+    const { repo, read } = await takenBack();
+    repo.write('local.txt', 'meu');
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
+    expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['# A\n', 'mudado de novo\n']);
+    expect(repo.git('log', '-1', '--format=%s')).toBe('docs(arch): Nota');
+    expect(repo.git('status', '--porcelain').split('\n').map((line) => line.trim()).sort()).toEqual(['?? local.txt', 'M .arch/docs/antigo.md', 'M .arch/docs/apagar.md'].sort());
+  });
+
+  it('does not delete a file written while the pull was on its way, and puts everything back', async () => {
+    const { repo, read } = await takenBack();
+    let hashed = 0;
+    const runner: CommandRunner = async (command, args, options) => {
+      const result = await repo.runner(command, args, options);
+      // The second read of this file is the pull looking at its copy, just before removing the original.
+      if (args[0] === 'hash-object' && args[2]!.endsWith('antigo.md') && ++hashed === 2) repo.write('.arch/docs/antigo.md', 'de fora\n');
+      return result;
+    };
+    expect(await updateGitWorktree(runner, repo.dir, 'pull', 'main')).toMatchObject({ ok: false, error: expect.stringContaining('mudou durante') });
+    expect([await read('apagar.md'), await read('antigo.md')]).toEqual(['# A\n', 'de fora\n']);
+    expect(repo.git('log', '-1', '--format=%s')).not.toBe('docs(arch): Nota');
+  });
+
   it('reports the PR status', async () => {
     const dir = await tempRepo(nodeJson('API'));
     const runner = fakeRunner({
