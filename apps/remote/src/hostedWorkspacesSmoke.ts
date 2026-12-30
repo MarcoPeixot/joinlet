@@ -103,6 +103,13 @@ try {
  assert.equal(remote.hosted.store.listWorkspaces(importer.id,false).length,2);
  assert.deepEqual((await remote.hosted.store.adapter(brought.id).list()).sort(),['docs/draft.md','strukt.json']);
  assert.deepEqual(await remote.hosted.store.adapter(home).list(),untouched);
+ // The same name twice would be indistinguishable in the list.
+ const named=remote.hosted.store.importWorkspace(importer.id,'b'.repeat(64),{'strukt.json':(await remote.hosted.store.adapter(home).read('strukt.json'))!},'pt-BR');
+ assert.match((await remote.hosted.store.adapter(named).read('strukt.json'))!,/Meu workspace \(deste navegador\)/);
+ // A request above 1 MB (a ZIP import, a large draft) is accepted from a signed-in person, never from a stranger.
+ const big={draft:'c'.repeat(64),files:{'strukt.json':draft.files['strukt.json'],'docs/a.md':'a'.repeat(900_000),'docs/b.md':'b'.repeat(900_000)}};
+ assert.equal((await bring(big)).status,201);
+ assert.equal((await fetch(base+'/api/remote/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(big)})).status,413);
  console.log('Joinlet multiple workspaces smoke passed: legacy migration, existing identity and invitations, scoped connections, isolated writes, CSRF and guest restrictions.');
 } finally {
  remote.drain();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(dir,{recursive:true,force:true});

@@ -63,6 +63,7 @@ function WorkspaceHeader() {
   const busy = useCatalog((s) => s.busy);
   const cloud = useCatalog((s) => s.cloud);
   const available = useCatalog((s) => s.available);
+  const drafts = useUi((s) => s.drafts);
   return (
     <>
       <Menu
@@ -91,6 +92,7 @@ function WorkspaceHeader() {
           }}>{entry.name}</MenuCheckItem>)}
           <MenuSeparator />
         </>}
+        {drafts !== 'none' && <MenuItem icon={<Upload size={15} />} onSelect={() => { uiStore.setState({ drafts: 'open' }); closeSidebarOnMobile(); }}>{uiText("Trazer o que fiz sem conta")}</MenuItem>}
         {githubOwnerSession() && <GithubSessionWorkspaces session={githubOwnerSession()!} />}
         {isBrowserGuest() && <MenuItem onSelect={() => void import('../workspace/boot').then(m => m.signInToCloud()).catch(error => showToast(String(error)))}>{uiText('Entrar na conta')}</MenuItem>}
         <MenuItem icon={<Settings2 size={15} />} onSelect={() => openSettings('workspace')}>{uiText("Configurações do workspace")}</MenuItem>

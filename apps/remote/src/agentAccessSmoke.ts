@@ -72,6 +72,11 @@ try {
   assert.match(english, /Sign in to Joinlet/);
   assert.match(english, /Deny/);
 
+  // An account whose first workspace is made by this page gets it in the browser's language.
+  const fresh = remote.auth.accounts.register('fresh@example.test', 'synthetic')!;
+  const freshPage = await (await request(`/mcp/consent?state=${pending}`, { headers: { cookie: `joinlet_session=${remote.auth.createWebSession(fresh.id).token}`, 'accept-language': 'pt-BR,pt;q=0.9' } })).text();
+  assert.match(freshPage, /Meu workspace/);
+
   // Tampered requests authorize nothing.
   assert.equal((await form('/mcp/consent', { state: pending, csrf: other.csrf, workspace: owner.workspace }, { cookie: owner.cookie })).status, 403, 'another session token');
   assert.equal((await form('/mcp/consent', { state: pending, csrf: other.csrf, workspace: owner.workspace }, { cookie: other.cookie })).status, 400, 'another account, this workspace');

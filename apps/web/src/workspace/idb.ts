@@ -55,12 +55,14 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, action: (s: ID
 
 export function createIdbAdapter(namespace: string | null = null): StorageAdapter {
   const key = (path: string): IDBValidKey => namespace === null ? path : [namespace, path];
+  // When the work in this browser was last changed, shown before it is copied to an account.
+  const touched = () => { try { localStorage.setItem(`joinlet:touched:${namespace ?? ''}`, String(Date.now())); } catch { /* Shown without a date. */ } };
   return identifyNavigation({
     kind: 'indexeddb',
     label: uiText("Navegador"),
     read: async (path) => ((await run('files', 'readonly', (s) => s.get(key(path)))) as string | undefined) ?? null,
-    write: async (path, text) => void (await run('files', 'readwrite', (s) => s.put(text, key(path)))),
-    remove: async (path) => void (await run('files', 'readwrite', (s) => s.delete(key(path)))),
+    write: async (path, text) => { await run('files', 'readwrite', (s) => s.put(text, key(path))); touched(); },
+    remove: async (path) => { await run('files', 'readwrite', (s) => s.delete(key(path))); touched(); },
     // Everything queued in one transaction, opened at once: a save still running as the page closes (no "leave
     // site?" prompt waits for it) is committed whole, never cut after its first file.
     batch: async (changes) => {
@@ -72,7 +74,7 @@ export function createIdbAdapter(namespace: string | null = null): StorageAdapte
           if (text === null) files.delete(key(path));
           else files.put(text, key(path));
         }
-        tx.oncomplete = () => resolve();
+        tx.oncomplete = () => { touched(); resolve(); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error ?? new Error(uiText("Transação do IndexedDB abortada.")));
         // Commit now rather than when the event loop idles: the page may be on its way out.

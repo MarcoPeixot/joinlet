@@ -1,4 +1,5 @@
 {
+  "Trazer o que fiz sem conta": "Bring over my work from before signing in",
   " (no navegador)": " (in your browser)",
   " Você quis dizer {0}?": " Did you mean {0}?",
   " até {0}": " to {0}",
@@ -1874,7 +1875,7 @@
   "Sobre o grupo": "About the group",
   "Substituir a chave ({0})": "Replace key ({0})",
   "Substituir o token ({0})": "Replace token ({0})",
-  "Substituir o workspace “{0}” por “{1}”?": "Replace workspace “{0}” with “{1}”?",
+  "O conteúdo do workspace “{0}” será substituído pelo do ZIP (“{1}”). Para manter os dois, cancele e crie um workspace novo antes de importar. Substituir?": "The contents of workspace “{0}” will be replaced with the ZIP (“{1}”). To keep both, cancel and create a new workspace before importing. Replace?",
   "Tecnologia e responsabilidade": "Technology and responsibility",
   "Tente buscar por outro nome.": "Try searching for another name.",
   "Todo o workspace": "Entire workspace",
