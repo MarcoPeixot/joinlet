@@ -9,8 +9,10 @@ async function create(page: Page, title: string, text = '') {
   await side(page).getByRole('button', { name: 'Novo documento' }).click();
   await page.getByRole('textbox', { name: 'Nome do documento', exact: true }).fill(title);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.cm-content:visible')).toHaveCount(1);
-  await page.locator('.cm-content:visible').fill(text);
+  // The previous document stays on screen while this one is being created: wait for this one by name.
+  const created = page.getByRole('region', { name: `Documento: ${title}`, exact: true }).locator('.cm-content');
+  await expect(created).toBeVisible();
+  await created.fill(text);
 }
 async function openSplit(page: Page, title: string) {
   await page.getByRole('button', { name: 'Dividir documentos', exact: true }).click();
@@ -30,6 +32,7 @@ test('two documents edit, save and undo independently; focus follows the chat ta
   // Begin an undo history before opening the split: the first editor must survive.
   const first = page.getByRole('region', { name: 'Documento: Primeiro', exact: true });
   await first.locator('.cm-content').click();
+  await page.waitForTimeout(600); // CodeMirror joins edits less than 500 ms apart into one undo step.
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(' editado');
   await openSplit(page, 'Segundo');
