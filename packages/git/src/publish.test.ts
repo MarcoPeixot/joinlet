@@ -204,6 +204,19 @@ describe('publish', { timeout: 30_000 }, () => {
     await opened(run());
   });
 
+  it('names the elements in the PR body, not their generated ids', async () => {
+    const repo = project();
+    repo.write('.arch/diagrams/a.strukt.json', JSON.stringify({ version: 1, nodes: [{ id: 'repo_1f', label: 'loja-api' }], connections: [] }) + '\n');
+    await opened(send(repo));
+    expect(repo.prs[0]!.body).toContain('`loja-api`');
+    expect(repo.prs[0]!.body).not.toContain('repo_1f');
+  });
+
+  it('says there is nothing to publish in a project without .arch', async () => {
+    const repo = publishRepo({ 'README.md': '# Loja\n' });
+    expect(await failed(send(repo))).toMatch(/Nada para publicar/);
+  });
+
   it('publishes from a detached HEAD and from a git worktree without moving either', async () => {
     const repo = project();
     repo.git('switch', '-q', '--detach');
