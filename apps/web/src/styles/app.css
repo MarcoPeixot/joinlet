@@ -629,6 +629,12 @@ kbd,
   }
 }
 
+/* 320 px phones: seven actions only fit narrower and side by side (still above the 24 px minimum target). */
+@media (max-width: 359px) {
+  .sk-topbar-group.sk-float { gap: 0; padding-inline: 1px; }
+  .sk-topbar-group.sk-float button { width: 34px; min-width: 34px; }
+}
+
 /* Comment tool (comments/CommentLayer): while it is on, the canvas asks for a click, and the pins stay clickable. */
 .react-flow.sk-commenting,
 .react-flow.sk-commenting .react-flow__pane,

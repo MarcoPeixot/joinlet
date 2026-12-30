@@ -1,4 +1,5 @@
-import { chmodSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -266,6 +267,87 @@ describe('publish', { timeout: 30_000 }, () => {
     repo.write('.arch/docs/nova.md', '# Nova\n');
     expect(await failed(send(repo))).toMatch(/mais antiga[^]*Pull/);
     expect(repo.prs).toHaveLength(1);
+  });
+
+  it('says what a pull brings when the only change left is a file taken back', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    const done = await opened(send(repo));
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.branch);
+    repo.prs[0]!.state = 'MERGED';
+    repo.git('checkout', '--', '.arch');
+    expect(await failed(send(repo))).toMatch(/Nada para publicar[^]*a\.strukt\.json[^]*Pull traz de volta a versão juntada/);
+  });
+
+  it('names only the first files of an old folder and says how many more there are', async () => {
+    const repo = project();
+    for (let n = 1; n <= 8; n++) repo.write(`.arch/docs/n${n}.md`, '# N\n');
+    const done = await opened(send(repo));
+    repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.branch);
+    repo.prs[0]!.state = 'MERGED';
+    for (let n = 1; n <= 8; n++) await rm(join(repo.dir, `.arch/docs/n${n}.md`));
+    expect(await failed(send(repo))).toMatch(/\(\.arch\/docs\/n1\.md(, [^,]+){4} \(\+3\)\)/);
+  });
+
+  it('never lets a hook write to a branch of the person, and leaves no branch behind while it runs', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    repo.git('branch', 'meu-pr');
+    const first = await opened(send(repo, { branch: 'strukt/um' }));
+    // The person has a local branch with the PR's name, at a commit of their own.
+    repo.git('switch', '-q', '-c', first.branch);
+    repo.git('commit', '-q', '--allow-empty', '-m', 'meu');
+    const mine = repo.git('rev-parse', 'HEAD');
+    repo.git('switch', '-q', 'main');
+    edit(repo, 'API', 'Cache', 'Fila');
+    const seen = join(repo.home, 'seen');
+    repo.write('.git/hooks/pre-commit', `#!/bin/sh\n{ git symbolic-ref HEAD; git rev-parse HEAD; env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE git -C "${repo.dir}" for-each-ref --format='%(refname) %(objectname)' refs/heads; } > "${seen}"\ngit commit -q --no-verify --allow-empty -m do-hook\n`);
+    chmodSync(join(repo.dir, '.git/hooks/pre-commit'), 0o755);
+    const branches = repo.git('for-each-ref', 'refs/heads');
+    await opened(send(repo, { branch: first.branch }));
+    const [ref, head, ...during] = readFileSync(seen, 'utf8').trim().split('\n');
+    expect(ref).toBe(`refs/heads/${first.branch}`);
+    expect(head).toBe(repo.git('rev-parse', 'main'));
+    // A process killed here would leave the branches exactly like this: as the person had them.
+    expect(during).toContain(`refs/heads/${first.branch} ${mine}`);
+    expect(repo.git('for-each-ref', 'refs/heads')).toBe(branches);
+    // Removing the throwaway git folder never follows its links into the real one.
+    expect(readFileSync(join(repo.dir, '.git/hooks/pre-commit'), 'utf8')).toContain('do-hook');
+  });
+
+  it('publishes with the socket of the file system monitor inside the git folder', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    // What `core.fsmonitor=true` leaves there.
+    const socket = createServer();
+    const cwd = process.cwd();
+    process.chdir(join(repo.dir, '.git'));
+    await new Promise<void>((resolve) => socket.listen('fsmonitor--daemon.ipc', resolve));
+    process.chdir(cwd);
+    hook(repo, 'exit 0');
+    try { await opened(send(repo)); } finally { socket.close(); }
+  });
+
+  it('runs the hooks of a hooks folder that is a link', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    rmSync(join(repo.dir, '.git/hooks'), { recursive: true, force: true });
+    mkdirSync(join(repo.home, 'meus-hooks'));
+    symlinkSync(join(repo.home, 'meus-hooks'), join(repo.dir, '.git/hooks'));
+    hook(repo, 'echo "pelo link" >&2\nexit 1');
+    expect(await failed(send(repo))).toMatch(/hook pre-commit[^]*pelo link/);
+    hook(repo, 'exit 0');
+    await opened(send(repo));
+  });
+
+  it('still publishes when the throwaway git folder cannot be made', async () => {
+    const repo = project();
+    edit(repo, 'API', 'Cache');
+    repo.write('.git/ilegivel', 'x');
+    chmodSync(join(repo.dir, '.git/ilegivel'), 0o000);
+    hook(repo, 'exit 0');
+    const done = await opened(send(repo));
+    expect(repo.git('branch', '--list', done.branch)).toBe('');
   });
 
   it('never takes a merge commit, or any commit that is not its own, along with the PR', async () => {

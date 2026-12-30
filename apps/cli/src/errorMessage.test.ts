@@ -9,9 +9,10 @@ describe('errorMessage', () => {
 
   it('says what happened and what to do, in the terminal language', () => {
     lang('pt_BR.UTF-8');
-    expect(errorMessage(system('ENOENT', '/x'))).toBe('O caminho "/x" não existe. Confira o caminho e rode o comando de novo.');
+    expect(errorMessage(system('ENOENT', '/x'))).toBe('O caminho "/x" não existe. Confira o caminho e rode o comando de novo.\nDetalhe técnico: ENOENT: lstat \'/x\'');
     lang('en_US.UTF-8');
-    expect(errorMessage(system('EACCES', '/x'))).toBe('No permission to access "/x". Allow access and run the command again.');
+    for (const code of ['EACCES', 'EPERM', 'ENOSPC', 'EROFS']) expect(errorMessage(system(code, '/x'))).toContain(`\nTechnical detail: ${code}: lstat`);
+    expect(errorMessage(new Error('fatal: https://ana:ghp_secret@github.com/a/b'))).not.toContain('ghp_secret');
   });
 
   it('keeps raw text in the technical detail only, and leaves our own messages alone', () => {

@@ -1,4 +1,5 @@
 import { systemMessage } from '../i18n';
+import { DETAIL } from '../i18n/errors';
 import type { ID, Rect, SnapGuide } from '@strukt/core';
 import type { ReachDirection } from '../diagram/focus';
 import type { PerspectiveRead } from '../perspectives/project';
@@ -209,6 +210,9 @@ let toastRemaining = 0;
 let toastStartedAt = 0;
 let toastPaused = false;
 
+/** An error with a technical detail stays until the person closes it: there is no time to open it otherwise. */
+export const staysOpen = (message: string | null) => message?.includes(DETAIL) ?? false;
+
 const armToast = (ms: number) => {
   clearTimeout(toastTimer);
   toastRemaining = ms;
@@ -252,7 +256,7 @@ export function dismissToast(): void {
 export function showToast(message: string, action?: ToastAction): void {
   message = systemMessage(message);
   const { toast: current, toastAction: replaced } = uiStore.getState();
-  if (!action && replaced) {
+  if (!action && (replaced || staysOpen(current))) {
     enqueueToast(message);
     return;
   }
@@ -260,13 +264,15 @@ export function showToast(message: string, action?: ToastAction): void {
   toastPaused = false;
   const ms = action ? TOAST_ACTION_MS : TOAST_MS;
   uiStore.setState((s) => ({ toast: message, toastAction: action ?? null, toastMs: ms, toastPaused: false, toastId: s.toastId + 1 }));
-  armToast(ms);
+  if (!action && staysOpen(message)) clearTimeout(toastTimer);
+  else armToast(ms);
   replaced?.onExpire?.();
 }
 
 /** Holds the auto-dismiss while the pointer or focus is on the toast (WCAG 2.2.1). */
 export function pauseToast(): void {
-  if (toastPaused || !uiStore.getState().toast) return;
+  const { toast } = uiStore.getState();
+  if (toastPaused || !toast || staysOpen(toast)) return;
   toastPaused = true;
   uiStore.setState({ toastPaused: true });
   clearTimeout(toastTimer);
