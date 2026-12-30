@@ -223,7 +223,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
-- `Browser`: `apps/web/src/workspace/boot.ts#L705` — trecho esperado: `export function shouldWarnOnUnload`
+- `Browser`: `apps/web/src/workspace/boot.ts#L717` — trecho esperado: `export function shouldWarnOnUnload`
 - `Browser`: `apps/web/src/workspace/boot.test.ts#L437` — trecho esperado: `warns for the actual memory fallback`
 - `Domain`: `packages/core/src/model.ts#L127` — trecho esperado: `export interface DiagramModel`
 - `Domain`: `packages/layout/src/nestedComposition.ts` — trecho esperado: `const nested = new Map`
@@ -277,8 +277,8 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/src/workspace/ProjectsView.tsx` — trecho esperado: `Um workspace por enquanto`
 - `Web`: `apps/web/e2e/publicPreview.spec.ts` — trecho esperado: `name: 'One workspace for now'`
 - `Web`: `apps/web/src/onboarding/journey.ts#L10` — trecho esperado: `export function createJourney`
-- `Web`: `apps/web/src/workspace/boot.ts#L246` — trecho esperado: `if (optional && query.get('account') === 'local')`
-- `Web`: `apps/web/src/workspace/boot.ts#L256` — trecho esperado: `if (optional && query.get('account') !== 'login'`
+- `Web`: `apps/web/src/workspace/boot.ts#L248` — trecho esperado: `if (optional && query.get('account') === 'local')`
+- `Web`: `apps/web/src/workspace/boot.ts#L259` — trecho esperado: `if (optional && query.get('account') !== 'login'`
 - `Web`: `apps/remote/src/config.ts#L44` — trecho esperado: `optionalLogin: env.JOINLET_OPTIONAL_LOGIN === '1'`
 - `Web`: `apps/web/src/auth/AuthForm.tsx#L58` — trecho esperado: `allowsOptionalLogin() && \<Button`
 - `Web`: `apps/web/e2e/optional-login.spec.ts#L13` — trecho esperado: `test('opens without login`
@@ -875,13 +875,13 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L279` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L24` — trecho esperado: `export function RepositoryConnection`
 - `Editor`: `apps/web/src/workspace/remote.ts#L24` — trecho esperado: `export function matchesRemoteSource`
-- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L37` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
-- `Editor`: `apps/web/src/docs/DocView.tsx#L178` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
+- `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L38` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
+- `Editor`: `apps/web/src/docs/DocView.tsx#L184` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L905` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L12` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
-- `Editor`: `apps/web/src/app/AppShell.tsx#L114` — trecho esperado: `function RepositoryDock()`
+- `Editor`: `apps/web/src/app/AppShell.tsx#L116` — trecho esperado: `function RepositoryDock()`
 - `Editor`: `apps/web/src/github/session.ts#L42` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
 - `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L19` — trecho esperado: `export function RepositoryEnrichmentNotice`
