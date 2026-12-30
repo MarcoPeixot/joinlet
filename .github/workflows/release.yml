@@ -258,8 +258,13 @@ jobs:
               # An upload of this workflow that was interrupted leaves a draft: start it over.
               # A draft a person wrote is never deleted.
               gh release delete "$VERSION" --repo "$GITHUB_REPOSITORY" --yes
+            elif [[ "$state" == true* ]]; then
+              echo "::error::Há um rascunho de release $VERSION escrito por uma pessoa; nada foi publicado. Copie o texto dele, apague o rascunho e use 'Re-run failed jobs' nesta execução. / A draft release $VERSION written by a person exists; nothing was published. Copy its text, delete the draft and use 'Re-run failed jobs' on this run."
+              exit 1
             else
-              have=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name | select(startswith("joinlet-"))] | length')
+              names=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+              grep -qx release.json <<<"$names" || gh release upload "$VERSION" "$RUNNER_TEMP/release.json" --repo "$GITHUB_REPOSITORY"
+              have=$(grep -c '^joinlet-' <<<"$names" || true)
               if (( ${#packages[@]} > have )); then
                 gh release upload "$VERSION" "${packages[@]}" --repo "$GITHUB_REPOSITORY" --clobber
               fi
