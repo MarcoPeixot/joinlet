@@ -8,6 +8,20 @@ import { importCollaborationFiles, projectedCollaborationFiles, readCollaboratio
 import { deserializeDiagram, serializeDiagram } from './diagram';
 
 describe('collaborative files', () => {
+  it('a node deleted in the room stays deleted when the file is then written by someone who had it', async () => {
+    const item = { kind: 'diagram' as const, slug: 'sample' };
+    const files = (ids: string[]) => {
+      const { json, layout } = serializeDiagram({ model: { ...emptyModel(), elements: Object.fromEntries(ids.map((id) => [id, { id, kind: 'node' as const, label: id }])), order: ids }, layout: emptyLayout() });
+      return { 'diagrams/sample.strukt.json': json, 'diagrams/sample.layout.json': layout };
+    };
+    const doc = new Y.Doc();
+    seedCollaborationFiles(doc, item, files(['A', 'B']));
+    const read = readCollaborativeDiagram(doc)!;
+    applyCollaborativeDiagramDelta(doc, read, { model: { ...read.model, elements: { B: read.model.elements.B! }, order: ['B'] }, layout: read.layout });
+    importCollaborationFiles(doc, item, files(['A', 'B']), files(['A', 'B', 'Agente']));
+    expect(Object.keys(readCollaborativeDiagram(doc)!.model.elements).sort()).toEqual(['Agente', 'B']);
+  });
+
   it('projects a diagram edit into valid portable JSON and layout files', async () => {
     const item = { kind: 'diagram' as const, slug: 'sample' };
     const adapter = createMemoryAdapter();
