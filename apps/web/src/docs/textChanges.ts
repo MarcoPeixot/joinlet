@@ -2,6 +2,8 @@ export interface TextChange { from: number; to: number; insert: string }
 
 /** `old[from..to]` → `insert` edits that turn `old` into `next`, narrow enough that a cursor outside them stays put. */
 export function textChanges(old: string, next: string): TextChange[] {
+  // An editor holds `\n` only: a `\r` put into it is one more line.
+  if (!old.includes('\r')) next = next.replace(/\r\n?/g, '\n');
   const a = old.split(/(?<=\n)/), b = next.split(/(?<=\n)/);
   let start = 0, endA = a.length, endB = b.length;
   while (start < endA && start < endB && a[start] === b[start]) start++;
@@ -19,6 +21,9 @@ export function textChanges(old: string, next: string): TextChange[] {
     let head = 0, tail = 0;
     while (head < removed.length && head < added.length && removed[head] === added[head]) head++;
     while (tail < removed.length - head && tail < added.length - head && removed[removed.length - 1 - tail] === added[added.length - 1 - tail]) tail++;
+    // Never between the two halves of one character (an emoji).
+    if (head && /[\uD800-\uDBFF]/.test(removed[head - 1]!)) head--;
+    if (tail && /[\uDC00-\uDFFF]/.test(removed[removed.length - tail]!)) tail--;
     if (removed.length > head + tail || added.length > head + tail) out.push({ from: offset + head, to: offset + removed.length - tail, insert: added.slice(head, added.length - tail) });
     offset += removed.length;
     removed = added = '';
