@@ -1,7 +1,7 @@
 import { assertBetaGrowth, BetaLimitError } from '@strukt/workspace';
 import { isAbsolute, join, resolve } from 'node:path';
 import { lstat, mkdtemp, rename, rm, stat } from 'node:fs/promises';
-import { AGENT_CONFIG_PATHS, diffWorktree, prStatus, publish, renderDiffMarkdown } from '@strukt/git';
+import { AGENT_CONFIG_PATHS, diffWorktree, pendingChanges, prStatus, publish, publishState, renderDiffMarkdown } from '@strukt/git';
 import type { CommandRunner } from '@strukt/git';
 import { createMemoryAdapter, loadWorkspace, openConcerns, parseCommentsPath, workspaceFiles, writeFiles } from '@strukt/workspace';
 import { checkEvidence } from '@strukt/workspace/health';
@@ -41,18 +41,12 @@ export function withGithubToken(runner: CommandRunner, token: string | null, req
   return (cmd, args, options) => runner(cmd, args, { ...options, env: { ...options?.env, ...env } });
 }
 
-export type GitStatusReply = { ok: true; repo: GitRepoInfo; changes: GitChange[] } | { ok: false; error: string };
+export type GitStatusReply = { ok: true; repo: GitRepoInfo; changes: GitChange[]; pr: { url: string; conflict: boolean } | null; publishing: boolean; stranded: string | null } | { ok: false; error: string };
 export type GitDiffReply = { ok: true; markdown: string } | { ok: false; error: string };
-export type GitPublishReply = { ok: true; url: string; branch: string } | { ok: false; error: string };
+export type GitPublishReply = { ok: true; url: string; branch: string; conflict: boolean } | { ok: false; error: string };
 export type GitPrReply = { ok: true; text: string } | { ok: false; error: string };
 export type GitDiagramReply = { ok: true; ref: string; json: string; layout: string | null; shared: string | null; flows: string | null } | { ok: false; error: string };
 export type GitHealthReply = { ok: true; concerns: ReturnType<typeof openConcerns>; evidence: Awaited<ReturnType<typeof checkEvidence>> } | { ok: false; error: string };
-
-const parseChanges = (text: string): GitChange[] =>
-  text
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => ({ status: line.slice(0, 2).trim() || '?', path: line.slice(3) }));
 
 /** Finds the exact git root before a workspace exists; used only by the first-time connection. */
 export async function gitRepoRoot(runner: CommandRunner, dir: string): Promise<{ root: string } | { error: string }> {
@@ -162,9 +156,8 @@ export type GitChangesReply = { ok: true; changes: GitChange[] } | { ok: false; 
 export async function gitChanges(runner: CommandRunner, dir: string): Promise<GitChangesReply> {
   const resolved = await resolveLightRoot(dir);
   if ('error' in resolved) return { ok: false, error: resolved.error };
-  const status = await runner('git', ['status', '--porcelain', '--', '.arch', ...AGENT_CONFIG_PATHS], { cwd: resolved.root });
-  if (status.code !== 0) return { ok: false, error: 'A pasta não é um repositório git.' };
-  return { ok: true, changes: parseChanges(status.stdout) };
+  const changes = await pendingChanges(runner, resolved.root);
+  return changes ? { ok: true, changes } : { ok: false, error: 'A pasta não é um repositório git.' };
 }
 
 export async function gitBranches(runner: CommandRunner, dir: string) {
@@ -191,7 +184,8 @@ export async function updateGitWorktree(runner: CommandRunner, dir: string, acti
   };
   const original = await head();
   if (original.code || (await current()).stdout.trim() !== expectedBranch) return error('A branch atual mudou. Atualize o painel e tente novamente.');
-  if (!(await clean())) return error('Há mudanças locais. Faça commit ou stash antes de trocar de branch ou atualizar.');
+  const dirtyMessage = 'Há mudanças locais. Faça commit ou stash antes de trocar de branch ou atualizar.';
+  if (action === 'switch' && !(await clean())) return error(dirtyMessage);
 
   let next;
   if (action === 'switch') {
@@ -210,11 +204,49 @@ export async function updateGitWorktree(runner: CommandRunner, dir: string, acti
   const sha = next.stdout.trim();
   const manifest = await git(['ls-tree', sha, '--', '.arch/strukt.json']);
   if (manifest.code || !/^100(?:644|755) blob /.test(manifest.stdout)) return error('A branch de destino não contém um workspace do Joinlet.');
+  if (action === 'pull' && !(await dropAlreadyIncoming(git, dir, sha))) return error(dirtyMessage);
   if (!(await clean()) || (await head()).stdout !== original.stdout || (await current()).stdout.trim() !== expectedBranch) return error('O repositório mudou durante a operação. Atualize o painel e tente novamente.');
   const result = action === 'switch'
     ? await git(['switch', '--no-guess', '--no-overwrite-ignore', '--', branch!])
     : await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-overwrite-ignore', sha]);
   return result.code ? error(result.stderr.trim() || 'Não foi possível atualizar a branch.') : { ok: true as const };
+}
+
+/**
+ * After a published PR is merged, the files that were sent are still uncommitted here and would block the pull.
+ * They are only removed when the folder already matches what the fast-forward brings, deletions included, and
+ * nothing different is staged: then nothing is lost.
+ */
+async function dropAlreadyIncoming(git: (args: string[]) => ReturnType<CommandRunner>, dir: string, sha: string): Promise<boolean> {
+  const status = await git(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']);
+  if (status.code !== 0) return false;
+  const paths = status.stdout.split('\0').filter(Boolean).map((entry) => entry.slice(3));
+  if (!paths.length) return true;
+  if ((await git(['merge-base', '--is-ancestor', 'HEAD', sha])).code !== 0) return false;
+  const top = (await git(['rev-parse', '--show-toplevel'])).stdout.trim();
+  const prefix = (await git(['rev-parse', '--show-prefix'])).stdout.trim();
+  /** The blob at `ref:path`; empty when the file is not there. */
+  const blob = async (name: string) => {
+    const found = await git(['rev-parse', '--verify', '--quiet', name]);
+    return found.code === 0 ? found.stdout.trim() : '';
+  };
+  const inHead = new Map<string, boolean>();
+  for (const path of paths) {
+    if (!path.startsWith(`${prefix}.arch/`) && !AGENT_CONFIG_PATHS.some((config) => path === `${prefix}${config}`)) return false;
+    const [incoming, head, staged] = await Promise.all([blob(`${sha}:${path}`), blob(`HEAD:${path}`), blob(`:0:${path}`)]);
+    const local = await git(['hash-object', '--', join(top, path)]);
+    if (incoming !== (local.code === 0 ? local.stdout.trim() : '') || (staged !== head && staged !== incoming)) return false;
+    inHead.set(path, head !== '');
+  }
+  for (const [path, tracked] of inHead) {
+    if (tracked) {
+      if ((await git(['checkout', 'HEAD', '--', `:/${path}`])).code !== 0) return false;
+    } else {
+      if ((await git(['rm', '--cached', '--force', '--quiet', '--ignore-unmatch', '--', `:/${path}`])).code !== 0) return false;
+      await rm(join(top, path), { force: true });
+    }
+  }
+  return true;
 }
 
 /** Repo info + pending `.arch/` changes, for the GitHub panel. */
@@ -244,11 +276,13 @@ export async function gitStatus(runner: CommandRunner, dir: string, options: Git
     }
     cache.set(resolved.root, { at: now(), key: cacheKey, value: info });
   }
-  const changes = parseChanges((await git(['status', '--porcelain', '--', '.arch', ...AGENT_CONFIG_PATHS])).stdout);
+  const changes = (await pendingChanges(runner, resolved.root)) ?? [];
+  const published = info.ghReady ? await publishState(runner, resolved.root) : { pr: null, publishing: false, stranded: null };
   return {
     ok: true,
     repo: { root: resolved.root, archDir: resolved.archDir, nameWithOwner: info.nameWithOwner, branch, defaultBase: info.defaultBase, ghReady: info.ghReady },
     changes,
+    ...published,
   };
 }
 
@@ -309,7 +343,7 @@ export async function gitPublish(
     base: options.base,
     draft: options.draft,
   });
-  return result.ok ? { ok: true, url: result.url, branch: result.branch } : result;
+  return result;
 }
 
 /** Read-only PR summary (state, review, checks). */
