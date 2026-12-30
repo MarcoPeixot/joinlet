@@ -2,7 +2,8 @@
 # Installs or updates the Joinlet connector (macOS and Linux) from the GitHub release, checking its SHA-256.
 #   curl -fsSL https://app.joinlet.co/install.sh | sh
 # A specific version: curl -fsSL https://app.joinlet.co/install.sh | JOINLET_VERSION=v0.1.0 sh
-# JOINLET_RELEASES_URL, JOINLET_HOME and JOINLET_BIN override the source and the destination.
+# JOINLET_RELEASES_URL, JOINLET_HOME and JOINLET_BIN override the source and the destination;
+# JOINLET_STALL_SECONDS, how long a download may stand still (30).
 set -eu
 
 # Portuguese or English, by the terminal's language.
@@ -13,7 +14,9 @@ say() {
   esac
 }
 die() { say "$1" "$2" >&2; exit 1; }
-fetch() { curl -fsSL --retry 2 --connect-timeout 20 "$@"; }
+# A connection that stops moving (under 1 KB/s for that long) ends with curl's status 28 instead of hanging.
+fetch() { curl -fsSL --retry 2 --connect-timeout 20 --speed-limit 1024 --speed-time "${JOINLET_STALL_SECONDS:-30}" "$@"; }
+stalled() { die 'O download parou de andar. Confira a internet e rode o comando de novo.' 'The download stopped moving. Check your connection and run the command again.'; }
 # A value as one shell word, whatever it contains (spaces, apostrophes).
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
@@ -48,7 +51,7 @@ main() {
 
   mkdir -p "$home" "$bin"
   work=$(mktemp -d "$home/.download.XXXXXX")
-  pid=
+  pid= tty_state=
   trap 'stop_check; rm -rf "$work"' EXIT
   trap 'exit 130' INT TERM
 
@@ -57,14 +60,19 @@ main() {
     printf '%s' "$JOINLET_VERSION" | grep -qx 'v[0-9][0-9A-Za-z._-]*' || die 'JOINLET_VERSION deve ser como v1.2.3.' 'JOINLET_VERSION must look like v1.2.3.'
     tags=$JOINLET_VERSION
   else
-    feed=$(fetch "$releases.atom" 2>/dev/null) || die 'Não foi possível consultar as versões no GitHub. Confira a internet e rode o comando de novo.' \
-      'Could not read the releases on GitHub. Check your connection and run the command again.'
+    feed=$(fetch "$releases.atom" 2>/dev/null) || {
+      [ "$?" -ne 28 ] || stalled
+      die 'Não foi possível consultar as versões no GitHub. Confira a internet e rode o comando de novo.' \
+        'Could not read the releases on GitHub. Check your connection and run the command again.'
+    }
     # Newest first; prereleases count. A release still without packages is skipped.
     tags=$(printf '%s\n' "$feed" | grep -o 'releases/tag/v[0-9A-Za-z._-]*' | sed 's#.*/##' | head -n 10)
   fi
   version=
   for tag in $tags; do
-    if fetch -o "$work/$asset.sha256" "$releases/download/$tag/$asset.sha256" 2>/dev/null; then version=$tag; break; fi
+    if fetch -o "$work/$asset.sha256" "$releases/download/$tag/$asset.sha256" 2>/dev/null; then version=$tag; break
+    else [ "$?" -ne 28 ] || stalled # not "this release has no package": never fall back to an older one
+    fi
   done
   [ -n "$version" ] || die "Não encontrei o pacote para este computador${JOINLET_VERSION:+ na versão $JOINLET_VERSION}. Tente de novo em alguns minutos." \
     "No package for this computer was found${JOINLET_VERSION:+ in version $JOINLET_VERSION}. Try again in a few minutes."
@@ -73,7 +81,10 @@ main() {
   target=$home/$version-$(printf '%s' "$expected" | cut -c 1-12)
   if [ ! -x "$target/joinlet" ]; then
     say "Baixando o Joinlet ${version}…" "Downloading Joinlet ${version}…"
-    fetch -o "$work/$asset" "$releases/download/$version/$asset" || die 'O download falhou. Rode o comando de novo.' 'The download failed. Run the command again.'
+    fetch -o "$work/$asset" "$releases/download/$version/$asset" || {
+      [ "$?" -ne 28 ] || stalled
+      die 'O download falhou. Rode o comando de novo.' 'The download failed. Run the command again.'
+    }
     # From stdin: with a backslash in the path, sha256sum prefixes its output with one.
     actual=$($hasher <"$work/$asset" | cut -d ' ' -f 1)
     [ "$actual" = "$expected" ] || die 'O arquivo baixado não confere com a verificação de integridade; nada foi instalado. Rode o comando de novo.' \
@@ -151,7 +162,13 @@ opens_in_new_terminal() {
   esac
   # To a file, not a pipe (a process left behind by the shell settings would hold a pipe open), and
   # in the background, so settings that wait for typing or start tmux are stopped after a few seconds.
-  env PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "$shell" $monitor "$flags" 'command -v joinlet; echo joinlet-checked' \
+  # The settings may turn echo off (a password question) and be stopped before turning it back on.
+  tty_state=$(stty -g 2>/dev/null </dev/tty) || tty_state=
+  # In a session of its own where setsid exists (Linux): an interactive bash otherwise takes the terminal
+  # over even with +m, so Ctrl-C would miss this script and the echo could not be restored.
+  session=
+  if command -v setsid >/dev/null 2>&1; then session=setsid; fi
+  $session env PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin "$shell" $monitor "$flags" 'command -v joinlet; echo joinlet-checked' \
     </dev/null >"$work/check" 2>/dev/null &
   pid=$!
   waited=0
@@ -175,6 +192,10 @@ stop_check() {
   fi
   wait "$pid" 2>/dev/null || true
   pid=
+  # Only when it changed: setting it from a background job would stop the installer.
+  if [ -n "$tty_state" ] && [ "$(stty -g 2>/dev/null </dev/tty)" != "$tty_state" ]; then
+    stty "$tty_state" 2>/dev/null </dev/tty || true
+  fi
 }
 
 # fish has its own quoting: only \ and ' are special between single quotes.
