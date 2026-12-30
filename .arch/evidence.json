@@ -11,9 +11,9 @@
     "Agents": [
       {
         "contains": "export function createStruktServer",
-        "line": 41,
+        "line": 51,
         "path": "apps/mcp/src/server.ts",
-        "snippet": "9cd3748e"
+        "snippet": "ee5cc201"
       },
       {
         "contains": "export async function runInit",
@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 696,
+        "line": 704,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 27,
+        "line": 34,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -173,7 +173,7 @@
       },
       {
         "contains": "if (mode === 'register' && !isNewPassword(password))",
-        "line": 23,
+        "line": 25,
         "path": "apps/web/src/auth/AuthForm.tsx",
         "snippet": "4bf0b440"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 244,
+        "line": 245,
         "path": "apps/web/src/workspace/boot.ts",
-        "snippet": "b50fa85d"
+        "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 247,
+        "line": 255,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b12a3e4e"
       },
@@ -330,10 +330,10 @@
         "snippet": "db4932fb"
       },
       {
-        "contains": "{allowsOptionalLogin() && <Button",
-        "line": 56,
+        "contains": "allowsOptionalLogin() && <Button",
+        "line": 58,
         "path": "apps/web/src/auth/AuthForm.tsx",
-        "snippet": "e0e428dd"
+        "snippet": "3878dbf9"
       },
       {
         "contains": "test('opens without login",
@@ -671,9 +671,9 @@
     "edge:repo_86104d06094ed0→repo_d4ff4b28356bed": [
       {
         "contains": "'@strukt/workspace'",
-        "line": 2,
-        "path": "apps/remote/src/betaAccounts.ts",
-        "snippet": "bbe47e7a"
+        "line": 15,
+        "path": "apps/remote/src/app.ts",
+        "snippet": "695de5dd"
       }
     ],
     "edge:repo_86104d06094ed0→repo_e27f3faa9152db": [
@@ -1638,16 +1638,16 @@
         "snippet": "e9ed8c7a"
       },
       {
+        "contains": "'@modelcontextprotocol/sdk/client/index.js'",
+        "line": 3,
+        "path": "apps/remote/src/agentAccessSmoke.ts",
+        "snippet": "2ffef38d"
+      },
+      {
         "contains": "'express'",
         "line": 4,
         "path": "apps/remote/src/app.ts",
         "snippet": "87efe964"
-      },
-      {
-        "contains": "'@modelcontextprotocol/sdk/server/auth/router.js'",
-        "line": 9,
-        "path": "apps/remote/src/app.ts",
-        "snippet": "582863ca"
       },
       {
         "contains": "'bun:sqlite'",
@@ -2607,7 +2607,7 @@
       },
       {
         "contains": "configureRuntimeDatabase(db)",
-        "line": 98,
+        "line": 107,
         "path": "apps/remote/src/auth.ts",
         "snippet": "9305744d"
       },
