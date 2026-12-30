@@ -1,6 +1,7 @@
 import { uiText } from '../i18n';
 import { reloadWorkspace, useWorkspace } from '../workspace/appWorkspace';
 import { retrySave } from '../workspace/boot';
+import { useSyncState } from '../workspace/unsent';
 
 const dot = 'h-1.5 w-1.5 flex-none rounded-full';
 
@@ -9,10 +10,13 @@ const dot = 'h-1.5 w-1.5 flex-none rounded-full';
  * permanent warning when the browser blocked storage (memory workspace: nothing of this tab is saved).
  */
 export function SaveIndicator() {
-  const save = useWorkspace((s) => s.save);
+  const stored = useWorkspace((s) => s.save);
+  const sync = useSyncState();
   const error = useWorkspace((s) => s.saveError);
   const source = useWorkspace((s) => s.source);
   const memory = source?.kind === 'memory';
+  // A shared item is saved by its room, not by the autosave: both must be done before this says "Salvo".
+  const save = stored === 'saved' && sync === 'saving' ? 'saving' : stored;
   if (memory) {
     return (
       <span
@@ -27,6 +31,13 @@ export function SaveIndicator() {
     return (
       <span className="flex items-center gap-2 px-1 text-caption text-danger" title={error ?? undefined} role="status" aria-live="polite">
         <span className={`${dot} bg-danger`} />{uiText("Não salvo")}<button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void retrySave()}>{uiText("Tentar de novo")}</button>{source?.kind === 'folder' && <button type="button" className="rounded-chip border border-line-strong px-2 py-0.5 text-ink hover:bg-panel-2" onClick={() => void reloadWorkspace()}>{uiText("Recarregar")}</button>}
+      </span>
+    );
+  }
+  if (sync === 'offline') {
+    return (
+      <span className="flex items-center gap-1.5 px-1 text-caption text-danger" role="status" aria-live="polite" title={uiText("As mudanças ainda não chegaram ao servidor. Elas ficam guardadas neste navegador e são enviadas quando a conexão voltar.")}>
+        <span className={`${dot} bg-danger`} />{uiText("Não enviado")}
       </span>
     );
   }
