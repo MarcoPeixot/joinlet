@@ -23,6 +23,8 @@ export interface UiState {
   /** Group rects pinned while a child is dragged (see computeRects). */
   frozen: Record<string, Rect> | null;
   paletteOpen: boolean;
+  /** A search hit to show: the document it opened scrolls to it and clears this. */
+  passage: { slug: string; query: string } | null;
   toast: string | null;
   /** Optional button on the toast ("Desfazer"); cleared with the toast. */
   toastAction: ToastAction | null;
@@ -138,6 +140,7 @@ export const uiStore = createStore<UiState>()(() => ({
   guides: [],
   frozen: null,
   paletteOpen: false,
+  passage: null,
   toast: null,
   toastAction: null,
   toastMs: 0,

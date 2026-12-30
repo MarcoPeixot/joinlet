@@ -83,6 +83,6 @@ test('the command palette exposes combobox, listbox and option roles', async ({ 
   await page.keyboard.press('ArrowDown');
   await expect.poll(() => combo.getAttribute('aria-activedescendant')).not.toBe(first);
   await combo.fill('zzzzzz');
-  await expect(page.getByRole('status').filter({ hasText: 'Nenhum comando' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Nenhum resultado' })).toBeVisible();
   await expect(combo).toHaveAttribute('aria-expanded', 'false');
 });

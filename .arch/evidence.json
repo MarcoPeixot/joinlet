@@ -2311,7 +2311,7 @@
       },
       {
         "contains": "matchesCollaborationSession(source?.label, session)",
-        "line": 178,
+        "line": 179,
         "path": "apps/web/src/docs/DocView.tsx",
         "snippet": "cad0cf49"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 114,
+        "line": 116,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
