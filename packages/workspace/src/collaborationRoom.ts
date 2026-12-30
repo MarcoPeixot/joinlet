@@ -58,6 +58,8 @@ export interface CollaborationRoomStore {
   release?(room: string): Promise<void>;
   /** Writes the room's files now, without waiting for the debounce. */
   flush?(room: string): Promise<void>;
+  /** The item's files as the doc has them. */
+  files?(room: string, doc: Y.Doc): Record<string, string>;
   validate?(room: string, doc: Y.Doc): void;
   /** Writes the repairs the room's content needs into `doc` (one transaction, origin `COLLAB_REPAIR`) and returns
    * that update, or null when there is nothing to repair (no transaction at all). */
@@ -84,6 +86,8 @@ interface Room {
  * incoming update or a load, never for its own transaction, and a clean doc gets none.
  */
 /** `report` defaults to the console, for the local host; a host with a public log gives its own. */
+export type SealedRoom = ((deleted: boolean) => Promise<void>) & { live?: Record<string, string> };
+
 export function createCollaborationRooms(store: CollaborationRoomStore, report: ReportFailure = warnFailure) {
   const rooms = new Map<string, Promise<Room>>();
   const encoder = new TextEncoder();
@@ -139,26 +143,32 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
     },
     /**
      * Before the room's item is deleted: stops taking updates and writes everything accepted to the files. Call the
-     * returned function with whether it was deleted; what was not taken stays with whoever typed it.
+     * returned function with whether it was deleted; what was not taken stays with whoever typed it. When the files
+     * cannot take it (a full workspace), `live` holds their text as the room has it, for the trash.
      */
-    async seal(name: string): Promise<(deleted: boolean) => Promise<void>> {
+    async seal(name: string): Promise<SealedRoom> {
       const room = await rooms.get(name)?.catch(() => null);
       if (!room) return async () => {};
       room.sealed = true;
+      await room.queue.catch(() => {});
+      let live: Record<string, string> | undefined;
       try {
-        await room.queue.catch(() => {});
         await store.flush?.(name);
       } catch (error) {
-        room.sealed = false;
-        throw error;
+        live = store.files?.(name, room.doc);
+        if (!live) {
+          room.sealed = false;
+          throw error;
+        }
       }
-      return async (deleted) => {
+      const release = async (deleted: boolean) => {
         try {
           if (!deleted) { for (const peer of room.peers.keys()) peer.close(1013); return; }
           for (const peer of room.peers.keys()) peer.send(collaborationPacket(COLLAB_GONE));
           await store.flush?.(name); // the store learns the files are gone and stops writing them
         } finally { room.sealed = false; }
       };
+      return Object.assign(release, live ? { live } : {});
     },
     async error(name: string, error: unknown): Promise<void> {
       const room = await rooms.get(name)?.catch(() => null);

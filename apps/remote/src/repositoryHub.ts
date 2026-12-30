@@ -1,4 +1,5 @@
 import { withAccessPlan, setRequestPlans } from '@strukt/workspace/access-context';
+import { isTrashPath } from '@strukt/workspace';
 import { createStruktServer } from '@strukt/mcp';
 import type { McpWorkspace } from '@strukt/mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -227,7 +228,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const plan=auth.beta.accountPlan(c.owner);setRequestPlans(plan,plan);
     const adapter=hosted.store.adapter(c.workspace),loaded=await loadWorkspace(adapter);if(!loaded)return res.sendStatus(409);
     const disk=Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async path=>[path,await adapter.read(path)] as const)));
-    const ws:McpWorkspace={root:`repository:${c.id}`,archDir:c.workspace,scope:`${c.owner}:${c.workspace}`,agent:tokenHash(token),adapter,data:loaded.data,warnings:loaded.warnings,disk,
+    const ws:McpWorkspace={root:`repository:${c.id}`,archDir:c.workspace,scope:`${c.owner}:${c.workspace}`,agent:tokenHash(token),sealItem:(kind,slug)=>hosted.seal(c.workspace,`${kind}:${slug}`),adapter,data:loaded.data,warnings:loaded.warnings,disk,
       requestRepositorySync:async()=>{if(c.kind==='local')queue.command(c.id,{type:'sync'});else queue.enqueue(c.id);return view(queue.get(c.id)!);},
       onSaved:async paths=>{for(const path of paths)hosted.notify(c.workspace,path);},
     };
@@ -323,5 +324,5 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     const c=tokenConnections(owner).find(c=>`repository:${c.id}`===id);if(!c)return false;
     db.query('UPDATE repository_connections SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(c.data),mcp:undefined,mcpAt:undefined,mcpUsedAt:undefined}),c.id);return true;
   };
-  return {router,queue,runNext,issuePairing,agentTokens,revokeAgentToken,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/'))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
+  return {router,queue,runNext,issuePairing,agentTokens,revokeAgentToken,close(){stopping=true;clearInterval(timer);},async drained(){while(activeJobs)await new Promise(done=>setTimeout(done,100));},changed(workspace:string,path:string){if(projecting)return;const c=queue.forWorkspace(workspace);if(!c||path.startsWith('context/')||isTrashPath(path))return;if(c.kind==='github')queue.enqueue(c.id);else void (async()=>{const storage=hosted.store.adapter(workspace);const baseline=db.query('SELECT text FROM repository_baseline WHERE connection=? AND path=?').get(c.id,path) as {text:string}|null;const prior=queue.commands(c.id).flatMap(command=>{const data=JSON.parse(command.data);return data.type==='apply'?(data.changes as {path:string;text:string|null}[]):[];}).filter(change=>change.path===path).at(-1);queue.command(c.id,{type:'apply',changes:[{path,text:await storage.read(path),expected:prior?prior.text:baseline?.text??null}]});})().catch(()=>queue.update(c.id,{phase:'error'}));}};
 }

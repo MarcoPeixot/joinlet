@@ -17,6 +17,10 @@ export interface StorageAdapter {
   /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
+  /** The files under `.joinlet-trash/`, which `list` leaves out on a disk or on the cloud host. */
+  trashFiles?(): Promise<string[]>;
+  /** `false`: deletions keep no copy here (a GitHub branch, whose history already does). */
+  readonly trash?: false;
   /** A remote backend answers a whole load in one request. The returned reader is for that load only, never a cache. */
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**

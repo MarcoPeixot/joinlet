@@ -155,6 +155,11 @@ export class CollaborationClient {
     removeUnsent(this.unsentKey);
   }
 
+  /** Puts what the server has not confirmed where the person can copy it from, before it is forgotten. */
+  keepUnsent(): void {
+    if (this.dirty) keepText(this.session.repo, this.item, this.content() || this.text);
+  }
+
   /** The unconfirmed edits will never be accepted (refused, or the item was deleted). */
   forget(): void {
     this.confirmed();
@@ -444,6 +449,7 @@ export function collaborationClient(session: RemoteSession, item: string): Colla
 export function closeCollaborationClient(session: RemoteSession, item: string): void {
   const key = JSON.stringify([session.repo, item]);
   const client = clients.get(key);
+  client?.keepUnsent(); // the list can drop the item before the room says it is gone
   client?.forget();
   client?.destroy();
   clients.delete(key);

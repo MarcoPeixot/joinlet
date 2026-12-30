@@ -71,6 +71,11 @@ try{
   assert.equal((await disconnect(`joinlet_session=${otherSession.token}`,otherSession.csrf)).status,404);
   assert.equal((await disconnect(mine,'wrong')).status,401);
   const status=await client.callTool({name:'get_sync_status',arguments:{}});assert.ok(!status.isError,JSON.stringify(status));assert.match(JSON.stringify(status),/partial|coverage/);const task=await client.callTool({name:'request_repository_sync',arguments:{}});assert.ok(!task.isError,JSON.stringify(task));
+  await client.callTool({name:'write_doc',arguments:{title:'Descartar',markdown:'x\n'}});
+  assert.ok(!(await client.callTool({name:'delete_item',arguments:{kind:'doc',slug:'descartar'}})).isError);
+  remote.repositories.queue.enqueue(connected.id);await remote.repositories.runNext();
+  assert.ok((await remote.hosted.store.adapter(workspace).trashFiles!()).length>0);
+  assert.ok(![...flatTrees.values()].some(tree=>[...tree.keys()].some(path=>path.includes('trash'))),'nothing of the trash reaches a branch');
   assert.equal((await disconnect(mine,session.csrf)).status,200);
   assert.deepEqual(await listed(mine),[]);
   await assert.rejects(()=>client.callTool({name:'get_sync_status',arguments:{}}));

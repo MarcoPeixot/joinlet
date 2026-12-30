@@ -129,7 +129,8 @@ export function guestWriteRule(path: string): Rule | null {
   if (path === LIBRARY_PATH) return { removable: true, check: (text) => { try { parseLibrary(text); return null; } catch (error) { return (error as Error).message; } } };
   if (['board.json', 'evidence.json', 'model.json', 'concerns.json', 'assistants.json'].includes(path)) return jsonFile(true);
   // What an agent deleted, kept so it can be restored: copies of files, never read as part of the workspace.
-  if (/^trash\/[a-z0-9-]+\/(item\.json|(diagrams|docs|sketches)\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[a-z]+){1,2})$/.test(path)) return { removable: true, check: () => null };
+  if (path === '.joinlet-trash/.gitignore') return { removable: false, check: () => null };
+  if (/^\.joinlet-trash\/[a-z0-9-]+\/(item\.json|(diagrams|docs|sketches)\/[A-Za-z0-9][A-Za-z0-9_-]*(\.[a-z]+){1,2})$/.test(path)) return { removable: true, check: () => null };
   let match = new RegExp(`^diagrams/(${SLUG})\\.strukt\\.json$`).exec(path);
   if (match) return {
     removable: true,

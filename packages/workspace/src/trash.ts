@@ -10,16 +10,19 @@ import { loadWorkspace, workspaceFiles } from './workspace';
 import type { WorkspaceData } from './workspace';
 
 /**
- * What an agent deleted: `trash/<id>/item.json` plus the item's own files under `trash/<id>/`, so the person can bring
- * it back from the screen. Versions and comments stay where they are.
+ * What an agent deleted: `.joinlet-trash/<id>/item.json` plus the item's own files under `.joinlet-trash/<id>/`, so the
+ * person can bring it back from the screen. The `.joinlet-` name keeps it out of what is listed, uploaded, synced and,
+ * with its own `.gitignore`, committed. Versions and comments stay where they are.
  */
-export const TRASH_KEEP = 20;
+export const TRASH_DIR = '.joinlet-trash';
 export const TRASH_DAYS = 30;
 const expired = (entry: { deletedAt: string }) => Date.parse(entry.deletedAt) < Date.now() - TRASH_DAYS * 86_400_000;
 /** What an agent deleted is the owner's: a guest neither lists nor reads it, by any path. */
-export const isTrashPath = (path: string) => /^trash(\/|$)/i.test(path);
+export const isTrashPath = (path: string) => /^\.joinlet-trash(\/|$)/i.test(path);
 const filesOf = (kind: ItemKind, slug: string) => [...itemPaths(kind, slug), ...(kind === 'diagram' ? [flowsPath(slug), perspectivesPath(slug)] : [])];
-const META = /^trash\/([a-z0-9-]+)\/item\.json$/;
+const META = /^\.joinlet-trash\/([a-z0-9-]+)\/item\.json$/;
+type Reader = Pick<StorageAdapter, 'read' | 'list' | 'trashFiles'>;
+const trashFiles = async (adapter: Reader) => adapter.trashFiles ? adapter.trashFiles() : (await adapter.list()).filter(isTrashPath);
 
 export interface TrashEntry {
   id: string; kind: ItemKind; slug: string; title: string; folder?: string; deletedAt: string;
@@ -27,9 +30,9 @@ export interface TrashEntry {
   extra?: { evidence?: unknown; concerns?: unknown[]; views?: unknown; viewRelations?: unknown };
 }
 
-async function entriesOf(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<TrashEntry[]> {
+async function entriesOf(adapter: Reader): Promise<TrashEntry[]> {
   const entries: TrashEntry[] = [];
-  for (const path of await adapter.list()) {
+  for (const path of await trashFiles(adapter)) {
     const id = META.exec(path)?.[1];
     if (!id) continue;
     try {
@@ -40,7 +43,7 @@ async function entriesOf(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promis
   return entries.sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
 }
 
-export async function listTrash(adapter: Pick<StorageAdapter, 'read' | 'list'>): Promise<TrashEntry[]> {
+export async function listTrash(adapter: Reader): Promise<TrashEntry[]> {
   return (await entriesOf(adapter)).filter((entry) => !expired(entry));
 }
 
@@ -50,27 +53,30 @@ export async function emptyTrash(adapter: StorageAdapter, which: 'expired' | 'al
 }
 
 async function removeEntry(adapter: StorageAdapter, id: string): Promise<void> {
-  for (const path of (await adapter.list()).filter((file) => file.startsWith(`trash/${id}/`))) {
+  for (const path of (await trashFiles(adapter)).filter((file) => file.startsWith(`${TRASH_DIR}/${id}/`))) {
     await adapter.read(path); // a shared host only removes what was read
     await adapter.remove(path);
   }
 }
 
-/** Copies an item into the trash (before it is removed) and drops the oldest entries past the limit. */
-export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, entry: Omit<TrashEntry, 'extra' | 'title' | 'folder'>): Promise<void> {
+/**
+ * Copies an item into the trash (before it is removed). `live` holds what an open editor has and the files could not
+ * take (a full workspace).
+ */
+export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, entry: Omit<TrashEntry, 'extra' | 'title' | 'folder'>, live?: Record<string, string>): Promise<void> {
   const item = data.manifest[ITEM_LIST[entry.kind]].find((found) => found.slug === entry.slug);
   if (!item) throw new Error(`Item inexistente: ${entry.slug}`);
+  await adapter.write(`${TRASH_DIR}/.gitignore`, '*\n');
   for (const path of filesOf(entry.kind, entry.slug)) {
-    const text = await adapter.read(path);
-    if (text !== null) await adapter.write(`trash/${entry.id}/${path}`, text);
+    const text = live?.[path] ?? await adapter.read(path);
+    if (text !== null) await adapter.write(`${TRASH_DIR}/${entry.id}/${path}`, text);
   }
   const extra = entry.kind !== 'diagram' ? undefined : {
     evidence: data.evidence?.[entry.slug], concerns: data.concerns?.filter((concern) => concern.diagram === entry.slug),
     views: data.shared?.views[entry.slug], viewRelations: data.shared?.viewRelations?.[entry.slug],
   };
   const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}) };
-  await adapter.write(`trash/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
-  for (const old of (await listTrash(adapter)).slice(TRASH_KEEP)) await removeEntry(adapter, old.id);
+  await adapter.write(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
   await emptyTrash(adapter, 'expired');
 }
 
@@ -101,7 +107,7 @@ export async function restoreTrash(adapter: StorageAdapter, id: string): Promise
   const changes: { path: string; text: string | null; expected: string | null }[] = [];
   const paths = filesOf(entry.kind, entry.slug), renamed = filesOf(entry.kind, slug);
   for (const [index, path] of paths.entries()) {
-    const text = await adapter.read(`trash/${id}/${path}`);
+    const text = await adapter.read(`${TRASH_DIR}/${id}/${path}`);
     if (text !== null) changes.push({ path: renamed[index]!, text, expected: null });
   }
   // The workspace-wide files that change with the item: the list, the board and the sidecars.

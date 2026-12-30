@@ -23,7 +23,7 @@ export interface McpWorkspace {
   /** Account and workspace, when the host serves more than one: part of the key of what was read. */
   scope?: string;
   /** Holds a live item still before it is deleted; call the result with whether it was. */
-  sealItem?: (kind: 'doc' | 'diagram' | 'sketch', slug: string) => Promise<(deleted: boolean) => Promise<void>>;
+  sealItem?: (kind: 'doc' | 'diagram' | 'sketch', slug: string) => Promise<((deleted: boolean) => Promise<void>) & { live?: Record<string, string> }>;
   listRepositoryFiles?: (options?:Parameters<typeof import('@strukt/workspace/repository-source-access').listRepositoryFiles>[1])=>ReturnType<typeof import('@strukt/workspace/repository-source-access').listRepositoryFiles>;
   readRepositorySource?: (path:string,start?:number,count?:number,revision?:string)=>ReturnType<typeof import('@strukt/workspace/repository-source-access').readRepositorySource>;
   inspectRepository?: () => Promise<unknown>;

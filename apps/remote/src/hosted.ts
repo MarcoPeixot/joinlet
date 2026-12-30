@@ -1,6 +1,7 @@
 import { writeBatch } from '@strukt/workspace/repository-transaction';
 import type { Request, Response, NextFunction } from "express";
 import { BetaLimitError, StorageConflict, isTrashPath, snapshotFiles } from "@strukt/workspace";
+import type { SealedRoom } from "@strukt/workspace/collaboration";
 import { refreshGeneratedContext } from "@strukt/workspace/context-storage";
 import { serializeWorkspaceWrite } from "../../server/src/workspaceWrite";
 import type { RemoteAuth, RemoteAuthOptions } from "./auth";
@@ -294,8 +295,10 @@ export function createHostedBackend(
         const storage = access.owner ? stored : {
           ...stored,
           read: async (path: string) => isTrashPath(path) ? null : stored.read(path),
-          list: async () => (await stored.list()).filter((path) => !isTrashPath(path)),
+          trashFiles: async () => [],
         };
+        if (req.method === "GET" && req.query.trash)
+          return res.json({ files: await storage.trashFiles!() });
         if (req.method === "GET" && req.query.all)
           return res.json(await snapshotFiles(storage));
         if (req.method === "GET")
@@ -392,7 +395,7 @@ export function createHostedBackend(
         });
     }
   };
-  let seal: (workspace: string, item: string) => Promise<(deleted: boolean) => Promise<void>> = async () => async () => {};
+  let seal: (workspace: string, item: string) => Promise<SealedRoom> = async () => async () => {};
   return {
     middleware,
     store,

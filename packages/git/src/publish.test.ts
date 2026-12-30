@@ -481,3 +481,12 @@ describe('prComment', () => {
     });
   });
 });
+
+it('never publishes the trash, which ignores itself', async () => {
+  const repo = project();
+  edit(repo, 'x', 'y');
+  repo.write('.arch/.joinlet-trash/.gitignore', '*\n');
+  repo.write('.arch/.joinlet-trash/a/docs/segredo.md', 'senha\n');
+  const result = await opened(send(repo));
+  expect(repo.git('ls-tree', '-r', '--name-only', `origin/${result.branch}`)).not.toContain('joinlet-trash');
+});

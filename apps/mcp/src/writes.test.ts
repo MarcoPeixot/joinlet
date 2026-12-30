@@ -178,6 +178,14 @@ describe('diagrams, deleting and planning', () => {
     await close();
   });
 
+  it('keeps no trash where the history already keeps what is deleted', async () => {
+    const { ws, call, close } = await open();
+    ws.adapter = Object.assign(Object.create(ws.adapter), ws.adapter, { trash: false as const });
+    expect(textOf(await call('delete_item', { kind: 'doc', slug: 'notas' }))).toContain('histórico do Git');
+    expect(await listTrash(ws.adapter)).toEqual([]);
+    await close();
+  });
+
   it('deletes into a trash the person can restore from', async () => {
     const { ws, call, file, close } = await open();
     for (const [kind, slug] of [['doc', 'notas'], ['diagram', 'a']]) expect(isErrorOf(await call('delete_item', { kind, slug }))).toBe(false);

@@ -283,6 +283,7 @@ export async function openGithubWorkspace(options: {
       if (nextAgents !== agents) replace('AGENTS.md', nextAgents);
       return { changed, conflicts };
     },
+    trash: false,
     read: readArch,
     async write(path, text) {
       pathOf(path);

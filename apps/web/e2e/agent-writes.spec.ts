@@ -116,11 +116,18 @@ async function files(page: Page) {
   const url = (extra = '') => `${origin}/api/remote/workspace?repo=${encodeURIComponent(session.repo)}${extra}`;
   const list = async () => (await (await page.request.get(url())).json() as { files: string[] }).files;
   const read = async (path: string) => (await (await page.request.get(url(`&path=${encodeURIComponent(path)}`))).json() as { text: string | null }).text;
-  return { ...session, url, list, read };
+  const trash = async () => (await (await page.request.get(url('&trash=1'))).json() as { files: string[] }).files;
+  return { ...session, url, list, read, trash };
 }
 
 test('deleting a document someone is typing in loses nothing that was typed, 20 rounds', async ({ page }) => {
-  test.setTimeout(400_000);
+  test.setTimeout(600_000);
+  await page.routeWebSocket(/\/api\/collaboration/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => setTimeout(() => server.send(message), 200));
+    // "Deleted" (6) comes late, so the list drops the item first: the order in which the typed text used to vanish.
+    server.onMessage((message) => setTimeout(() => ws.send(message), typeof message !== 'string' && message[0] === 6 ? 10_000 : 200));
+  });
   await signUp(page);
   const call = await agent(page);
   const cloud = await files(page);
@@ -154,7 +161,7 @@ test('deleting a document someone is typing in loses nothing that was typed, 20 
     await typing;
     await page.waitForTimeout(500);
     const typed = (await page.evaluate(() => (window as unknown as { typed: string }).typed)).trimEnd();
-    const trashed = (await cloud.list()).filter((path) => path.startsWith('trash/') && path.endsWith(`docs/ata-${round}.md`));
+    const trashed = (await cloud.trash()).filter((path) => path.endsWith(`docs/ata-${round}.md`));
     const kept = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('joinlet:refused:')).map(([, value]) => value).join('\n'));
     const inTrash = await cloud.read(trashed[0]!) ?? '';
     expect(inTrash.includes(typed) || kept.includes(typed), `round ${round}: typed ${typed.slice(-60)} | trash ${inTrash.slice(-60)} | box ${kept.slice(-60)}`).toBe(true);
@@ -173,7 +180,7 @@ test('the trash is the owner\'s: it shows at once, no guest reads it, and it can
   expect((await call('delete_item', { kind: 'doc', slug: 'segredo' })).error).toBe(false);
   await expect(nav(page).getByRole('button', { name: 'Restaurar Segredo', exact: true })).toBeVisible({ timeout: 12_000 });
   const owner = await files(page);
-  const copy = (await owner.list()).find((path) => path.startsWith('trash/') && path.endsWith('segredo.md'))!;
+  const copy = (await owner.trash()).find((path) => path.endsWith('segredo.md'))!;
   for (const role of ['view', 'comment', 'edit']) {
     const made = await page.request.post(`${origin}/api/share/invites`, { headers: { 'x-strukt-csrf': owner.csrf, origin }, data: { repo: owner.repo, name: role, role, ttl: '1h' } });
     const { invites } = await made.json() as { invites: { role: string; url: string }[] };
@@ -181,20 +188,21 @@ test('the trash is the owner\'s: it shows at once, no guest reads it, and it can
     await guest.goto(invites.find((invite) => invite.role === role)!.url);
     await expect(nav(guest)).toBeVisible();
     const seen = await files(guest);
-    expect((await seen.list()).filter((path) => path.startsWith('trash'))).toEqual([]);
+    expect((await seen.list()).filter((path) => path.includes('trash'))).toEqual([]);
+    expect(await seen.trash()).toEqual([]);
     expect(await seen.read(copy)).toBeNull();
     const all = await (await guest.request.get(seen.url('&all=1'))).text();
     expect(all).not.toContain('SENTINELA123');
-    expect(all).not.toContain('trash/');
+    expect(all).not.toContain('.joinlet-trash');
     const write = await guest.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': seen.csrf, origin }, data: { repo: owner.repo, path: copy, remove: true, expected: 'senha=SENTINELA123\n' } });
     expect(write.status()).toBe(403);
     await context.close();
   }
-  await expect(page.getByText('Somem sozinhos depois de 30 dias.')).toBeVisible();
+  await expect(page.getByText(/Somem sozinhos depois de 30 dias\./)).toBeVisible();
   await nav(page).getByRole('button', { name: 'Esvaziar', exact: true }).click();
   await page.getByRole('button', { name: 'Apagar de vez' }).click();
   await expect(nav(page).getByRole('button', { name: /Restaurar/ })).toHaveCount(0);
-  await expect.poll(async () => (await owner.list()).filter((path) => path.startsWith('trash/'))).toEqual([]);
+  await expect.poll(async () => (await owner.trash()).filter((path) => !path.endsWith('.gitignore'))).toEqual([]);
 });
 
 test('restoring does not stop someone typing in another document', async ({ page }) => {
