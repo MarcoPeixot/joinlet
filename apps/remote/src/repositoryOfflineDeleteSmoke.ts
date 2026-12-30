@@ -3,9 +3,10 @@
 // `bun apps/remote/src/repositoryOfflineDeleteSmoke.ts`
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, readdir, cp, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import { createRemoteApp } from './app';
 
 const cli = new URL('../../cli/src/main.ts', import.meta.url).pathname;
@@ -19,7 +20,11 @@ async function scenario(withGit: boolean) {
   if (withGit) { git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'code'); }
   const remote = createRemoteApp({ publicUrl: 'http://127.0.0.1', databasePath: join(config, 'remote.sqlite'), encryptionKey: '3'.repeat(64) });
   const owner = remote.auth.accounts.register('off@example.test', 'synthetic')!, session = remote.auth.createWebSession(owner.id), workspace = remote.hosted.store.workspaceFor(owner.id);
-  const server = remote.app.listen(0, '127.0.0.1');
+  /** While `failing`, uploads get a 503, as with the network out or the server restarting. */
+  let failing = false, refused = 0;
+  const server = createServer((req, res) => {
+    if (failing && req.url === '/api/repository-connector/update') { refused++; req.resume(); res.statusCode = 503; res.end(); } else remote.app(req, res);
+  }).listen(0, '127.0.0.1');
   await new Promise<void>((done) => server.once('listening', done));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const request = (path: string, body?: unknown) => fetch(origin + path, { method: body === undefined ? 'GET' : 'POST', headers: { cookie: `joinlet_session=${session.token}`, 'x-strukt-csrf': session.csrf, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -29,7 +34,7 @@ async function scenario(withGit: boolean) {
   const state = async () => ((await (await request('/api/repositories')).json()) as { connections: State[] }).connections[0];
   let child: ReturnType<typeof spawn> | undefined, output = '';
   const start = (pair?: string) => {
-    child = spawn('bun', [cli, 'connect', '--dir', root, '--cloud-url', origin, ...(pair ? ['--pair', pair] : [])], { env: { ...process.env, NODE_ENV: 'test', LANG: 'pt_BR.UTF-8', LC_ALL: '', STRUKT_CONFIG_DIR: config }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn('bun', [cli, 'connect', '--dir', root, '--cloud-url', origin, ...(pair ? ['--pair', pair] : [])], { env: { ...process.env, GIT_TRACE: join(config, 'git.trace'), NODE_ENV: 'test', LANG: 'pt_BR.UTF-8', LC_ALL: '', STRUKT_CONFIG_DIR: config }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const stream of [child.stdout!, child.stderr!]) stream.on('data', (chunk) => { output += String(chunk); });
   };
   const stop = async () => { if (!child || child.exitCode !== null) return; const exited = new Promise((done) => child!.once('exit', done)); child.kill('SIGTERM'); await exited; };
@@ -71,6 +76,13 @@ async function scenario(withGit: boolean) {
     await wait('first synchronization', settled);
     await add('same', 'file-only', 'edited', 'pulled', 'kept', 'late');
 
+    // Idle, it runs no Git.
+    await new Promise((done) => setTimeout(done, 3000));
+    const traced = async () => (await readFile(join(config, 'git.trace'), 'utf8').catch(() => '')).length;
+    const before = await traced();
+    await new Promise((done) => setTimeout(done, 3000));
+    assert.equal(await traced(), before, 'git runs while idle');
+
     // Same commit, or a folder without Git: what is missing was deleted.
     await reconnect('deleted while off', () => erase('same'), () => is('same', false));
     await reconnect('file deleted, entry left', () => rm(join(root, '.arch', 'docs/file-only.md')), () => is('file-only', false));
@@ -99,6 +111,21 @@ async function scenario(withGit: boolean) {
       for (const name of await readdir(folder)) if (name.endsWith('.sent')) await rm(join(folder, name));
       await erase('late');
     }, () => is('late', true));
+
+    // `.arch` created again (cloned over, restored): what the new one lacks was not deleted.
+    await add('recopied');
+    await reconnect('.arch created again', async () => {
+      const arch = join(root, '.arch'), copy = join(root, '.arch-copy');
+      await cp(arch, copy, { recursive: true }); await rm(join(copy, 'docs/recopied.md'));
+      await rm(arch, { recursive: true }); await rename(copy, arch);
+    }, () => is('recopied', true));
+
+    // `.arch` removed, the first upload of the new one fails and the connector restarts: nothing is deleted.
+    await stop(); await rm(join(root, '.arch'), { recursive: true });
+    failing = true; start();
+    await wait('upload refused', async () => refused > 0 && (await disk('strukt.json')) !== null);
+    await stop(); failing = false;
+    await reconnect('.arch removed, upload failed', async () => {}, async () => (await is('recopied', true)) && (await is('kept', true)) && (await is('late', true)));
 
     // Entry removed first, file seconds later, connector running: it leaves the list and nothing stops.
     await delist('kept');
