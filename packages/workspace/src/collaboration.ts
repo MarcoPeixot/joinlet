@@ -273,6 +273,22 @@ export function checkCollaborativeDiagramBounds(doc: Y.Doc): void {
   }
 }
 
+/** A room's text holds `\n` only: an editor shows `\r\n` as one break, and every position after it would be off. */
+export const lfText = (text: string) => text.replace(/\r\n?/g, '\n');
+
+/** Takes the `\r` out of a text that already holds some (a room stored before, a tab still running the old app). */
+export function stripCarriageReturns(text: Y.Text, origin?: unknown): void {
+  const value = text.toString();
+  if (!value.includes('\r')) return;
+  text.doc!.transact(() => {
+    for (let at = value.length - 1; at >= 0; at--) {
+      if (value[at] !== '\r') continue;
+      if (value[at + 1] !== '\n') text.insert(at + 1, '\n');
+      text.delete(at, 1);
+    }
+  }, origin);
+}
+
 export function seedCollaborativeText(doc: Y.Doc, markdown: string): void {
   const meta = doc.getMap<boolean>('meta');
   if (meta.get('initialized')) return;

@@ -3,7 +3,12 @@ import type { TextChange } from './textChanges';
 
 export interface DeltaOp { retain?: number; delete?: number; insert?: unknown }
 
-const apply = (text: string, changes: TextChange[]) => changes.reduceRight((out, c) => out.slice(0, c.from) + c.insert + out.slice(c.to), text);
+/** `changes` in order and apart, so one pass builds the text. */
+function apply(text: string, changes: TextChange[]): string {
+  let out = '', at = 0;
+  for (const c of changes) { out += text.slice(at, c.from) + c.insert; at = c.to; }
+  return out + text.slice(at);
+}
 
 /**
  * What another writer changed, as separate editor changes, so that the cursor, the selection and undo keep their place.

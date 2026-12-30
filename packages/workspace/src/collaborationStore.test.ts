@@ -15,6 +15,46 @@ import type { PersistedCollaborationRoom } from './collaborationStore';
 afterEach(() => vi.useRealTimers());
 
 describe('collaboration file projection', () => {
+  it('holds a \\r\\n file with \\n only, leaves it alone until someone types and takes outside writes without a conflict', async () => {
+    vi.useFakeTimers();
+    const adapter = createMemoryAdapter({ 'docs/notes.md': 'um\r\nmeio\r\nfim\r\n' });
+    const room = collaborationRoomName('workspace', 'doc:notes');
+    // Stored by a server that kept the `\r`.
+    const old = new Y.Doc();
+    old.getMap('meta').set('initialized', true);
+    old.getText('content').insert(0, 'um\r\nmeio\r\nfim\r\n');
+    const record = { updates: [Y.encodeStateAsUpdate(old)], baseline: { 'docs/notes.md': 'um\r\nmeio\r\nfim\r\n' } as Record<string, string | null> };
+    const errors: string[] = [];
+    for (const saved of [null, record]) {
+      await adapter.write('docs/notes.md', 'um\r\nmeio\r\nfim\r\n');
+      const store = createCollaborationStore({
+        adapter: async () => adapter,
+        persistence: { load: async () => saved, append: async (_room, update) => { saved?.updates.push(update); }, replace: async () => {}, baseline: async (_room, baseline) => { if (saved) saved.baseline = baseline; } },
+        onError: (_room, error) => errors.push(String(error)), delayMs: 10,
+      });
+      const doc = await store.load(room);
+      const text = doc.getText('content');
+      expect(text.toString()).toBe('um\nmeio\nfim\n');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await adapter.read('docs/notes.md')).toBe('um\r\nmeio\r\nfim\r\n');
+      text.insert(7, ' digitado');
+      await adapter.write('docs/notes.md', 'um!\r\nmeio\r\nfim!\r\n');
+      store.project(room, doc);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await adapter.read('docs/notes.md')).toBe(text.toString());
+      expect(text.toString()).not.toContain('\r');
+      expect(text.toString()).toContain('digitado');
+      expect(text.toString().split('\n')).toHaveLength(4);
+      // A tab still running the old app sends a `\r`: it leaves the room and the file.
+      text.insert(3, '\r');
+      await store.append(room, Y.encodeStateAsUpdate(doc));
+      store.project(room, doc);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await adapter.read('docs/notes.md')).not.toContain('\r');
+    }
+    expect(errors).toEqual([]);
+  });
+
   it('refreshes agent knowledge after a guest edit without an owner browser', async () => {
     vi.useFakeTimers();
     let data = addItem(newWorkspace('Team'), 'doc', 'Notes').data;

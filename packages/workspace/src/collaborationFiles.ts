@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import { printDiagramJson } from '@strukt/json';
 import { mergeTexts, textSplices } from './collaborationMerge';
-import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
+import { applyCollaborativeDiagramDelta, inspectCollaborativeDiagram, lfText, seedCollaborativeDiagram, seedCollaborativeText } from './collaboration';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, CollaborationRefusal } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
 import { deserializeDiagram, printLayout } from './diagram';
@@ -45,7 +45,7 @@ export async function readCollaborationFiles(adapter: StorageAdapter, item: Coll
 
 export function seedCollaborationFiles(doc: Y.Doc, item: CollaborationItem, files: Record<string, string | null>): void {
   if (item.kind === 'doc') {
-    seedCollaborativeText(doc, files[docPath(item.slug)] ?? '');
+    seedCollaborativeText(doc, lfText(files[docPath(item.slug)] ?? ''));
     return;
   }
   // A file with errors seeds what could be read, as a single-user load does (`brokenDiagramText` gets it backed up).
@@ -98,11 +98,19 @@ export function writtenByRoom(updates: Uint8Array[], baseline: string, disk: str
   } finally { replay.destroy(); }
 }
 
+/** A file that differs only in line endings from what the room would write stays as it is on disk. */
+export function keepLineEndings(files: Record<string, string>, disk: Record<string, string | null>): Record<string, string> {
+  return Object.fromEntries(Object.entries(files).map(([path, text]) => {
+    const found = disk[path];
+    return [path, found?.includes('\r') && lfText(found) === text ? found : text];
+  }));
+}
+
 /** Import a file edit made by CLI/MCP; a text the doc also moved on from is merged with it (see `mergeTexts`). */
 export function importCollaborationFiles(doc: Y.Doc, item: CollaborationItem, before: Record<string, string | null>, after: Record<string, string | null>, behind = false): void {
   if (item.kind === 'doc') {
-    const old = before[docPath(item.slug)] ?? '';
-    const file = after[docPath(item.slug)] ?? '';
+    const old = lfText(before[docPath(item.slug)] ?? '');
+    const file = lfText(after[docPath(item.slug)] ?? '');
     if (old === file) return;
     const text = doc.getText('content');
     const current = text.toString();
