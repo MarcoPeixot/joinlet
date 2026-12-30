@@ -23,17 +23,12 @@ function fitted(base: string, mine: string, stored: string): string {
 }
 
 /**
- * `mergeFile` for what is on screen (`mine`) and what is stored. A sketch is one document, never merged by lines.
+ * `mergeFile` for what is on screen (`mine`) and what is stored.
  * When storage wins, a diagram loses only what really clashes, not every change made on screen.
  */
 export function join(path: string, base: string | null, mine: string, stored: string, prefer: MergeSide): MergedFile {
-  if (path.endsWith('.excalidraw')) {
-    if (mine === stored || stored === base) return { text: mine, conflict: false };
-    if (mine === base) return { text: stored, conflict: false };
-    return { text: prefer === 'cloud' ? mine : stored, conflict: true };
-  }
   const merged = mergeFile(path, base, mine, stored, prefer);
-  if (!merged.whole || prefer !== 'folder' || base === null) return merged;
+  if (!merged.whole || !path.endsWith('.strukt.json') || prefer !== 'folder' || base === null) return merged;
   const again = mergeFile(path, base, fitted(base, mine, stored), stored, prefer);
   return again.whole ? merged : { text: again.text, conflict: true };
 }

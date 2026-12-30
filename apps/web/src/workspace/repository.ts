@@ -3,6 +3,8 @@ import { uiText } from '../i18n';
 import { StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { isWatchedPath } from './external';
+import { readStash, STASH, writeStash } from './folder';
+import { keepText } from './unsent';
 
 type Change = { path: string; text: string | null; expected: string | null };
 
@@ -43,7 +45,32 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     await send(merged);
     void import('./repositoryEvents').then((m) => m.showMerged(touched));
   }
-  return identifyNavigation({
+  /** What a page left unwritten, as in the browser folder: written on the next open, or shown when it clashes. */
+  const pending = `${STASH}repository:${root}`;
+  const stashed = new Set<string>();
+  const forget = (path: string) => {
+    const entries = readStash(pending);
+    if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(pending, entries); }
+  };
+  let replayed = false;
+  async function replay() {
+    for (const [path, { base, text }] of Object.entries(readStash(pending))) {
+      try {
+        if (await read(path) !== text) {
+          baseline.set(path, base);
+          if (text === null) await adapter.remove(path);
+          else await adapter.write(path, text);
+        }
+        forget(path);
+      } catch (error) {
+        // Any other failure leaves it for the next open.
+        if (!(error instanceof StorageConflict)) continue;
+        if (text !== null) keepText(root, `file:${path}`, text);
+        forget(path);
+      }
+    }
+  }
+  const adapter: StorageAdapter = {
     kind: 'folder',
     label: `${root}/.arch`,
     async read(path) {
@@ -60,15 +87,33 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       }
       // What the editor holds, not what a merge left on disk: its next save merges again instead of undoing the other one.
       baseline.set(path, text);
+      forget(path);
     },
     async remove(path) {
       await update({ path, remove: true, ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}) });
       baseline.set(path, null);
+      forget(path);
     },
     async batch(changes) {
       const mutations = changes.filter(change => !change.path.startsWith('context/')).map(change => ({ ...change, expected: baseline.get(change.path) ?? change.expected }));
       try { await post(mutations); } catch (error) { await merge(mutations, error, post); }
-      for (const change of mutations) baseline.set(change.path, change.text);
+      for (const change of mutations) { baseline.set(change.path, change.text); forget(change.path); }
+    },
+    stash(files) {
+      const entries = readStash(pending);
+      // Only what this window left: another one of the same folder has its own.
+      for (const path of stashed) delete entries[path];
+      stashed.clear();
+      for (const [path, text] of files) if (!path.startsWith('context/')) {
+        entries[path] = { base: baseline.get(path) ?? null, text };
+        stashed.add(path);
+      }
+      writeStash(pending, entries);
+    },
+    async snapshot() {
+      // Once: a reload of the open workspace has the screen to compare with.
+      if (!replayed) { replayed = true; await replay(); }
+      return adapter.read;
     },
     checkpoint() {
       const kept = new Map(baseline);
@@ -79,5 +124,6 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     },
     async list() { return (await response(endpoint)).files as string[]; },
     async stamps() { return (await response(endpoint)).stamps as Record<string, number>; },
-  }, `repository:${root}`);
+  };
+  return identifyNavigation(adapter, `repository:${root}`);
 }

@@ -79,3 +79,31 @@ test('keeps what two windows of the same folder add, without either being reload
   expect(await saved()).toContain('Da janela um');
   await server.stop();
 });
+
+test('text that clashed with the disk is still there after F5', async ({ page }) => {
+  const dir = await project('clash', { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
+  const server = await open(dir);
+  await visit(page, server.url);
+  const sidebar = page.getByRole('navigation', { name: 'Workspace' });
+  await sidebar.getByRole('button', { name: /^(Visão geral|Overview) —/ }).click();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(8000);
+  const manifest = JSON.parse(await readFile(join(dir, '.arch/strukt.json'), 'utf8'));
+  manifest.docs = [...manifest.docs ?? [], { slug: 'choque', title: 'Choque' }];
+  await mkdir(join(dir, '.arch/docs'), { recursive: true });
+  const file = join(dir, '.arch/docs/choque.md');
+  await writeFile(file, 'linha');
+  await writeFile(join(dir, '.arch/strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await page.reload();
+  await sidebar.getByRole('button', { name: 'Choque', exact: true }).click({ timeout: 30_000 });
+  await page.getByLabel('Editor do documento').locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await writeFile(file, 'linha de outro');
+  await page.keyboard.type(' digitada na aba');
+  await page.waitForTimeout(4000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Texto não aceito' })).toHaveValue('linha digitada na aba', { timeout: 30_000 });
+  expect(await readFile(file, 'utf8')).toBe('linha de outro');
+  await server.stop();
+});

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorageConflict } from '@strukt/workspace';
 import { createRepositoryAdapter } from './repository';
+import { keptStore } from './unsent';
 
 vi.mock('./repositoryEvents', () => ({ showMerged: vi.fn() }));
 
@@ -41,6 +42,23 @@ describe('createRepositoryAdapter with two windows', () => {
     await second.batch!([{ path: 'docs/a.md', text: doc('um', '-', 'DOIS'), expected: null }, { path: 'docs/b.md', text: doc('B'), expected: null }]);
     expect(disk.get('docs/a.md')).toBe(doc('UM', '-', 'DOIS'));
     expect(disk.get('docs/b.md')).toBe(doc('B'));
+  });
+
+  it('after a reload writes what was left unwritten, and shows what clashes', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const disk = new Map([['docs/a.md', doc('um')], ['docs/b.md', doc('b')]]);
+    engine(disk);
+    const closing = createRepositoryAdapter('/p');
+    await closing.read('docs/a.md'); await closing.read('docs/b.md');
+    closing.stash!([['docs/a.md', doc('da aba')], ['docs/b.md', doc('B')]]);
+    disk.set('docs/a.md', doc('de outro'));
+    const reopened = createRepositoryAdapter('/p');
+    await reopened.snapshot!();
+    expect(disk.get('docs/a.md')).toBe(doc('de outro'));
+    expect(disk.get('docs/b.md')).toBe(doc('B'));
+    expect(keptStore.getState().kept).toMatchObject([{ repo: '/p', item: 'file:docs/a.md', text: doc('da aba') }]);
+    expect(stored.has('joinlet:pending:repository:/p')).toBe(false);
   });
 
   it('still refuses when both changed the same line', async () => {

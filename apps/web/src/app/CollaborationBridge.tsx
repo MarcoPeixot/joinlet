@@ -11,6 +11,7 @@ import { collaborationSession } from '../workspace/boot';
 import { closeCollaborationClient, collaborationClient, watchUnsentEdits } from '../workspace/collaboration';
 import { createDeltaOutbox } from '../workspace/collabOutbox';
 import { KeptTextNotice } from './KeptTextNotice';
+export { KeptTextNotice };
 import { setCollaborationHistory, showCollaborationClient, useCollaborationEpoch } from '../workspace/collaborationView';
 
 const LOCAL_DIAGRAM = Symbol('local diagram');

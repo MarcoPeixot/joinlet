@@ -209,11 +209,34 @@ describe('a folder that also changes on disk', () => {
   it('does not recreate a document deleted while being edited: the text is kept where the notice says', async () => {
     const { root, adapter } = await opened(lines('um'));
     await createFolderAdapter(root).remove('docs/a.md');
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [] }));
     const copies = keptCopies();
     await adapter.write('docs/a.md', lines('digitado'));
-    expect(await adapter.list()).toEqual([]);
+    expect(await adapter.list()).toEqual(['strukt.json']);
     await vi.waitFor(() => expect(copies).toHaveLength(1));
     expect(await adapter.read(copies[0]!)).toBe(lines('digitado'));
+  });
+
+  it('recreates a deleted document the list still has', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [{ slug: 'a' }] }));
+    await createFolderAdapter(root).remove('docs/a.md');
+    const copies = keptCopies();
+    await adapter.write('docs/a.md', lines('digitado'));
+    expect(await adapter.read('docs/a.md')).toBe(lines('digitado'));
+    expect(copies).toEqual([]);
+  });
+
+  it('tells whether the list on disk still has the item of a kept copy', async () => {
+    const { root, adapter } = await opened(lines('um'));
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [{ slug: 'a' }] }));
+    let listed: (() => Promise<boolean>) | undefined;
+    folderNotices.merged = (merge) => { listed = merge.listed; };
+    await adapter.keepAside!('docs/a.md', 'outra');
+    await vi.waitFor(() => expect(listed).toBeDefined());
+    expect(await listed!()).toBe(true);
+    await elsewhere(root, 'strukt.json', JSON.stringify({ docs: [] }));
+    expect(await listed!()).toBe(false);
   });
 
   it('brings the notice of a kept copy back after a reload, until it is dismissed', async () => {
