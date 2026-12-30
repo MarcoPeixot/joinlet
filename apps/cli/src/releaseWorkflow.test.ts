@@ -76,6 +76,35 @@ describe('release workflow: a v* tag on main is the only way into production', (
     expect(image.steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@') && s.with?.['push-to-registry'] === true)).toBe(true);
   });
 
+  it('never lets the connector packages hold the site back, and recovers an interrupted upload', () => {
+    const script = (name: string) => wf.jobs[name]!.steps.map((s) => s.run ?? '').join('\n');
+    expect(text(wf.jobs.production)).not.toContain('connector');
+    expect(wf.jobs.notes!.if).not.toContain('connector');
+    expect(wf.jobs.connector!.if).toBeUndefined();
+    expect(script('connector')).toContain('scripts/build-connector.ts --all');
+    // Only a draft this workflow left behind is deleted, never one a person wrote.
+    expect(script('notes')).toContain('--json isDraft,author');
+    expect(script('notes').match(/if \[\[ "\$state" == "true github-actions\[bot\]" \]\]; then[^]*?else/)?.[0]).toContain('gh release delete "$VERSION"');
+    expect(script('notes').match(/gh release delete/g)).toHaveLength(1);
+    expect(script('notes')).toContain('gh release upload "$VERSION" "${packages[@]}"');
+    expect(script('notes')).toContain('gh release create "$VERSION" "$RUNNER_TEMP/release.json" "${packages[@]}"');
+    expect(Object.keys(wf.jobs)).not.toContain('installer');
+  });
+
+  it('builds the same packages on pull requests, without Windows, and checks the installer after the release', () => {
+    const file = (path: string) => readFileSync(resolve(__dirname, '../../..', path), 'utf8');
+    expect(file('.github/workflows/ci.yml')).toContain('bun scripts/build-connector.ts --all');
+    expect(file('scripts/build-connector.ts')).not.toContain('bun-windows');
+    const installer = parse(file('.github/workflows/installer.yml')) as Workflow;
+    expect(installer.on).toEqual({ workflow_run: { workflows: ['Release'], types: ['completed'] } });
+    expect(installer.permissions).toEqual({});
+    // A fork's workflow that happens to be called "Release" never starts it.
+    const guard = installer.jobs.installer!.if!;
+    expect(guard).toContain('github.event.workflow_run.head_repository.full_name == github.repository');
+    expect(guard).toContain("github.event.workflow_run.event != 'pull_request'");
+    expect(file('.github/workflows/installer.yml')).toContain('curl -fsSL https://app.joinlet.co/install.sh | sh');
+  });
+
   it('promotes the attested digest only after the gate and the image, then publishes notes', () => {
     const production = wf.jobs.production!;
     expect(production.needs).toEqual(['gate', 'image']);

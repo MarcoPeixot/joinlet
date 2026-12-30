@@ -4,9 +4,7 @@ import { AnimatePresence, m } from 'motion/react';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { PanelSkeleton } from '../ui/PanelSkeleton';
-import { Suspense, useCallback, useMemo } from 'react';
-import { buildCommands } from '../actions/commands';
-import { CommandPalette } from '../panels/CommandPalette';
+import { Suspense, useCallback, useEffect } from 'react';
 import { useInspectorOpen } from '../panels/useInspectorOpen';
 import { BranchComparePanel } from '../panels/BranchComparePanel';
 import { SaveVersionDialog } from '../panels/SaveVersionDialog';
@@ -15,7 +13,6 @@ import { useDiagram } from '../state/appStore';
 import type { RightPanel } from '../ui/uiStore';
 import { uiStore, useUi } from '../ui/uiStore';
 import { useBranchCompare } from '../github/compare';
-import { useWorkspace } from '../workspace/appWorkspace';
 import { FirstRunChip } from '../onboarding/FirstRunChip';
 import { startCardShown } from '../onboarding/useFirstRun';
 import { TourPopover } from '../onboarding/TourPopover';
@@ -55,6 +52,9 @@ function rightPanelView(panel: RightPanel | null) {
   }
 }
 
+/** The N key's "where a new node is born", for the palette, which lives outside the canvas's provider. */
+export const activeCanvas = { center: () => ({ x: 0, y: 0 }) };
+
 /** Floating UI over the canvas; lives inside ReactFlowProvider to map screen → flow coordinates. */
 export function CanvasChrome() {
   const flow = useReactFlow();
@@ -65,13 +65,8 @@ export function CanvasChrome() {
     return flow.screenToFlowPosition({ x, y });
   }, [flow]);
   useShortcuts(center);
+  useEffect(() => { activeCanvas.center = center; }, [center]);
   useDockViewport();
-  const flowAnimation = useUi((s) => s.flowAnimation);
-  const manifest = useWorkspace((s) => s.data?.manifest);
-  const commands = useMemo(
-    () => buildCommands({ center, flowAnimation, items: manifest && { diagram: manifest.diagrams, doc: manifest.docs, sketch: manifest.sketches }}),
-    [center, flowAnimation, manifest],
-  );
   const rightPanel = useUi((s) => s.rightPanel);
   const perspectiveApplied = useUi((s) => s.activePerspective !== null);
   const branchPreview = useBranchCompare((s) => s.preview);
@@ -92,7 +87,6 @@ export function CanvasChrome() {
       )}
       <RemotePresence />
       <PresentMode />
-      <CommandPalette commands={commands} />
       <SaveVersionDialog />
     </>
   );
