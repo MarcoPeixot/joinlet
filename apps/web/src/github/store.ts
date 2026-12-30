@@ -137,8 +137,10 @@ export function createGithubStore(deps: GithubDeps) {
       if (epoch !== generation) return;
       if (reply.kind === 'ok') {
         // The server remembers the PR, so the link survives a reload, even one in the middle of publishing.
+        // While publishing, the PR in this reply is the one from before: showing it would look like success.
+        const pr = get().publishing ? undefined : reply.pr;
         set({ status: 'ready', repo: reply.repo, changes: reply.changes, error: null,
-          publishedUrl: reply.pr?.url ?? get().publishedUrl, prConflict: reply.pr?.conflict ?? get().prConflict });
+          publishedUrl: pr?.url ?? get().publishedUrl, prConflict: pr?.conflict ?? get().prConflict });
         if (reply.publishing && !get().publishing) {
           (deps.later ?? setTimeout)(() => { if (epoch === generation) void get().refresh({ quiet: true }); }, 2_000);
         }

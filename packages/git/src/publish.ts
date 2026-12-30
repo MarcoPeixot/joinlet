@@ -195,8 +195,12 @@ async function publishLocked(options: PublishOptions, gitDir: string, index: str
     const env = { GIT_INDEX_FILE: file };
     const read = await git(['read-tree', from], env);
     if (read.code !== 0) return { error: read.stderr };
-    const added = await git(['add', '-A', '--', ...paths], env);
-    if (added.code !== 0) return { error: added.stderr };
+    // git refuses a path that matches nothing, e.g. `.arch` in a project that has none yet.
+    const known = await Promise.all(paths.map(async (path) =>
+      (await access(join(cwd, path)).then(() => true, () => false)) || (await git(['ls-tree', '--name-only', from, '--', path])).out !== ''));
+    const present = paths.filter((_, i) => known[i]);
+    const added = present.length ? await git(['add', '-A', '--', ...present], env) : null;
+    if (added && added.code !== 0) return { error: added.stderr };
     return { env, tree: (await git(['write-tree'], env)).out };
   };
   const built = await snapshot(parent, index);

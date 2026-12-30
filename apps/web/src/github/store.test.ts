@@ -112,6 +112,20 @@ describe('github store', () => {
     expect(later).toHaveLength(0);
   });
 
+  it('does not show the previous PR as the result while a publication is still running', async () => {
+    const { store, client } = setup({ path: '/repo' });
+    await store.getState().refresh();
+    let done!: (reply: never) => void;
+    client.publish.mockReturnValueOnce(new Promise<never>((resolve) => { done = resolve; }));
+    const publishing = store.getState().publish();
+    client.status.mockResolvedValueOnce({ kind: 'ok', repo, changes: [change], pr: { url: 'https://github.com/x/y/pull/1', conflict: false } } as never);
+    await store.getState().refresh();
+    expect(store.getState()).toMatchObject({ publishing: true, publishedUrl: null });
+    done({ kind: 'ok', url: 'https://github.com/x/y/pull/1' } as never);
+    await publishing;
+    expect(store.getState().publishedUrl).toBe('https://github.com/x/y/pull/1');
+  });
+
   it('a quiet refresh never toasts and keeps the last good state on failure', async () => {
     const { store, client, notify } = setup({ path: '/repo' });
     await store.getState().refresh();
