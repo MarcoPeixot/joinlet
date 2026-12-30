@@ -128,6 +128,8 @@ export function createFsAdapter(archDir: string): StorageAdapter & { recover():P
 /** Walks up from `start` (or the `.arch/` itself) until it finds `.arch/strukt.json`. */
 export async function findArchDir(start: string): Promise<{ root: string; archDir: string } | null> {
   let dir = resolve(start);
+  // A mistyped path, or a file, must not resolve to a project above it.
+  if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) return null;
   for (;;) {
     const inArch = basename(dir) === '.arch';
     const archDir = inArch ? dir : join(dir, '.arch');

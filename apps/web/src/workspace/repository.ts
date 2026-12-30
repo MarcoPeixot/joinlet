@@ -2,6 +2,9 @@ import { identifyNavigation } from './navigation';
 import { uiText } from '../i18n';
 import { StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
+import { isWatchedPath } from './external';
+
+type Change = { path: string; text: string | null; expected: string | null };
 
 export function createRepositoryAdapter(root: string): StorageAdapter {
   const endpoint = `/api/workspace?dir=${encodeURIComponent(root)}`;
@@ -18,16 +21,44 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
   const update = (body: Record<string, unknown>) => response('/api/workspace', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, ...body }),
   });
+  const read = async (path: string) => (await response(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
+  const post = (changes: Change[]) => response('/api/workspace/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, changes }) });
+  /**
+   * Another window or program wrote these files since they were read: keep both changes and write again, or keep
+   * refusing when they clash. Comments and versions have their own rules and are never merged here.
+   */
+  async function merge(changes: Change[], refused: unknown, send: (merged: Change[]) => Promise<unknown>): Promise<void> {
+    if (!(refused instanceof StorageConflict) || !changes.every((change) => isWatchedPath(change.path))) throw refused;
+    const { mergeFile } = await import('@strukt/workspace/repository-merge');
+    const touched: string[] = [];
+    const merged = await Promise.all(changes.map(async (change) => {
+      const disk = await read(change.path);
+      if (disk === change.expected) return change;
+      const file = mergeFile(change.path, change.expected, change.text, disk, 'cloud');
+      if (file.conflict) throw refused;
+      touched.push(change.path);
+      return { path: change.path, text: file.text, expected: disk };
+    }));
+    if (!touched.length) throw refused;
+    await send(merged);
+    void import('./repositoryEvents').then((m) => m.showMerged(touched));
+  }
   return identifyNavigation({
     kind: 'folder',
     label: `${root}/.arch`,
     async read(path) {
-      const text = (await response(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
+      const text = await read(path);
       baseline.set(path, text);
       return text;
     },
     async write(path, text) {
-      await update({ path, text, ...(!path.startsWith('context/') ? { expected: baseline.get(path) ?? null } : {}) });
+      const expected = baseline.get(path) ?? null;
+      try {
+        await update({ path, text, ...(!path.startsWith('context/') ? { expected } : {}) });
+      } catch (error) {
+        await merge([{ path, text, expected }], error, ([file]) => update({ path, text: file!.text, expected: file!.expected }));
+      }
+      // What the editor holds, not what a merge left on disk: its next save merges again instead of undoing the other one.
       baseline.set(path, text);
     },
     async remove(path) {
@@ -36,7 +67,7 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
     },
     async batch(changes) {
       const mutations = changes.filter(change => !change.path.startsWith('context/')).map(change => ({ ...change, expected: baseline.get(change.path) ?? change.expected }));
-      await response('/api/workspace/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: root, changes: mutations }) });
+      try { await post(mutations); } catch (error) { await merge(mutations, error, post); }
       for (const change of mutations) baseline.set(change.path, change.text);
     },
     async list() { return (await response(endpoint)).files as string[]; },

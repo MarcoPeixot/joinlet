@@ -6,7 +6,8 @@
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
 
 export type MergeSide = 'cloud' | 'folder';
-export interface MergedFile { text: string | null; conflict: boolean }
+/** `whole`: the two versions cannot be joined at all, so a choice keeps one of them entirely. */
+export interface MergedFile { text: string | null; conflict: boolean; whole?: boolean }
 
 type Json = unknown;
 const same = (a: Json, b: Json): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
@@ -49,6 +50,9 @@ function mergeValue(base: Json, cloud: Json, folder: Json, prefer: MergeSide, st
     if (b && c && f) return [...new Set([...c.keys(), ...f.keys()])]
       .map((key) => mergeValue(b.get(key), c.get(key), f.get(key), prefer, state))
       .filter((value) => value !== undefined);
+    // Entries without an identity (evidence references, folder names): when both only added, keep both additions.
+    const [was, ours, theirs] = [Array.isArray(base) ? base : [], cloud, folder].map((list) => list.map((v) => JSON.stringify(sorted(v))));
+    if (was!.every((item) => ours!.includes(item) && theirs!.includes(item))) return [...cloud, ...folder.filter((_, n) => !ours!.includes(theirs![n]!))];
   }
   state.conflict = true;
   return prefer === 'cloud' ? cloud : folder;
@@ -95,6 +99,13 @@ function mergeLines(base: string, cloud: string, folder: string, prefer: MergeSi
   return { text: out.join('\n'), conflict };
 }
 
+/** How many nodes, at any depth, and connections a diagram file holds. */
+function entries(diagram: Json): number {
+  if (!isObject(diagram)) return 0;
+  const nested = (list: Json): number => !Array.isArray(list) ? 0 : list.reduce<number>((n, item) => n + 1 + (isObject(item) ? nested(item.nodes) : 0), 0);
+  return nested(diagram.nodes) + nested(diagram.connections);
+}
+
 /** `base` is `null` when the file did not exist at the last synchronization; a `null` side removed it. */
 export function mergeFile(path: string, base: string | null, cloud: string | null, folder: string | null, prefer: MergeSide): MergedFile {
   const chosen = prefer === 'cloud' ? cloud : folder;
@@ -110,8 +121,10 @@ export function mergeFile(path: string, base: string | null, cloud: string | nul
       if (path.endsWith('.strukt.json')) {
         const parsed = parseDiagramJson(text);
         // Both sides are fine alone but not together (an edge to a node the other side removed).
-        if (parsed.diagnostics.some((d) => d.severity === 'error')) return { text: chosen, conflict: true };
+        if (parsed.diagnostics.some((d) => d.severity === 'error')) return { text: chosen, conflict: true, whole: true };
         text = printDiagramJson(parsed.model);
+        // A connection the parser had to drop (its node was removed by the other side) is a loss, not a merge.
+        if (entries(value) > entries(JSON.parse(text))) return { text: chosen, conflict: true, whole: true };
       }
       return { text, conflict: state.conflict && !layout };
     } catch {

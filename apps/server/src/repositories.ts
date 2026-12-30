@@ -1,5 +1,5 @@
 import { applyRepositoryProposal, discardRepositoryProposal } from './repositoryReview';
-import { watch } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import { basename, join } from 'node:path';
 import { mkdir, lstat } from 'node:fs/promises';
 import { RepositoryEngine, inspectRepository,readRepositoryConfig } from '@strukt/workspace/repository';
@@ -20,10 +20,11 @@ export async function chooseRepositoryFolder(): Promise<string | null> {
   if (result.code) throw Error('Native folder picker is unavailable. Enter the folder path or run joinlet open <folder>.');
   return result.stdout.trim() || null;
 }
-interface Connection { root: string; locale?: RepositoryLocale; engine: RepositoryEngine; job: RepositoryJob; timer?: ReturnType<typeof setTimeout>; stop?: () => void; listeners: Set<(job: RepositoryJob) => void>; running: boolean; again: boolean; abort?: AbortController; gitAt?: number; architecture?:Record<string,string> }
+interface Connection { root: string; locale?: RepositoryLocale; engine: RepositoryEngine; job: RepositoryJob; timer?: ReturnType<typeof setTimeout>; stop?: () => void; listeners: Set<(job: RepositoryJob) => void>; running: boolean; again: boolean; abort?: AbortController; gitAt?: number; architecture?:Record<string,string>; retry?: ReturnType<typeof setTimeout>; conflicted?: number }
 export function createRepositoryService(analyzer: () => RepositoryAnalyzer | undefined = () => undefined) {
   const connections = new Map<string, Connection>();
-  const notify = (c: Connection, status: Partial<RepositoryStatus>) => { c.job = { ...c.job, ...status, updated: Date.now() }; for (const listener of c.listeners) listener(c.job); };
+  const notify = (c: Connection, status: Partial<RepositoryStatus>) => { c.job = { ...c.job, ...status, initialized: c.job.initialized || status.initialized, updated: Date.now() }; for (const listener of c.listeners) listener(c.job); };
+  const current = (c: Connection): RepositoryJob => existsSync(c.root) ? c.job : { ...c.job, phase: 'error', problem: 'folder_missing' };
   const start = (c: Connection) => {
     if (c.running) { c.again = true; return; }
     c.running = true; c.abort=new AbortController(); notify(c, { phase: 'git', error: undefined });
@@ -35,8 +36,13 @@ export function createRepositoryService(analyzer: () => RepositoryAnalyzer | und
       const result=await c.engine.run({ signal:c.abort!.signal, name: basename(c.root), locale: c.locale, progress: s => notify(c, { ...s, id: c.job.id, root: c.root }) });
       if(instructions.conflicts.length){result.status.pending.push('Agent instructions need review: '+instructions.conflicts.join(', '));result.status.phase='review';}
       return result;
-    }).then(r => {c.architecture=r.files;notify(c, { ...r.status, id: c.job.id, root: c.root });})
-      .catch(error => notify(c, { phase: /changed|conflict/i.test(String(error)) ? 'conflict' : 'error', error: error instanceof Error ? error.message : String(error) }))
+    }).then(r => {c.architecture=r.files;c.conflicted=0;notify(c, { ...r.status, id: c.job.id, root: c.root });})
+      .catch(error => {
+        const conflict=/changed|conflict/i.test(String(error));
+        notify(c, { phase: conflict ? 'conflict' : 'error', error: error instanceof Error ? error.message : String(error) });
+        // A file written while it was being analyzed: try again, less often each time.
+        if(conflict){clearTimeout(c.retry);c.retry=setTimeout(()=>{if(connections.get(c.job.id)===c)start(c);},Math.min(60_000,2000*2**(c.conflicted??0)));c.conflicted=(c.conflicted??0)+1;c.retry.unref?.();}
+      })
       .finally(() => { c.running = false; if (c.again && connections.get(c.job.id) === c) { c.again = false; start(c); } });
   };
   return {
@@ -68,14 +74,14 @@ export function createRepositoryService(analyzer: () => RepositoryAnalyzer | und
     async sourceList(id:string,options:Parameters<typeof listRepositoryFiles>[1]){const c=connections.get(id);if(!c)throw Error('Connection not found.');return listRepositoryFiles(scopedRepositoryReader(c.engine.reader,readRepositoryConfig(await c.engine.adapter.read('repository.json'))),options);},
     async sourcePage(id:string,path:string,start?:number,count?:number,revision?:string){const c=connections.get(id);if(!c)throw Error('Connection not found.');return readRepositorySource(scopedRepositoryReader(c.engine.reader,readRepositoryConfig(await c.engine.adapter.read('repository.json'))),path,start,count,revision);},
     async inspect(id: string) { const c=connections.get(id);if(!c)throw Error('Connection not found.');return inspectRepository(c.engine.reader,c.engine.adapter); },
-    list: () => [...connections.values()].map(c => c.job),
-    get: (id: string) => connections.get(id)?.job ?? null,
+    list: () => [...connections.values()].map(current),
+    get: (id: string) => { const c = connections.get(id); return c ? current(c) : null; },
     root: (id: string) => connections.get(id)?.root ?? null,
     sync(id: string) { const c = connections.get(id); if (!c) throw Error('Repository connection not found.'); start(c); return c.job; },
     subscribe(id: string, listener: (job: RepositoryJob) => void) { const c = connections.get(id); if (!c) throw Error('Repository connection not found.'); c.listeners.add(listener); return () => { c.listeners.delete(listener); }; },
     async diagnose(directory: string) { const reader = await localReader(directory); return { root: reader.root, git: await inspectGit(reader.root, true) }; },
     async review(id: string, proposalId: string, action: string) { const c=connections.get(id); if(!c)throw Error('Connection not found.'); const proposal=c.job.proposals.find(p=>p.id===proposalId);if(!proposal)throw Error('Proposal not found.');if(action==='apply')await applyRepositoryProposal(c.engine.adapter,c.engine.reader,proposal);else if(action==='dismiss')await discardRepositoryProposal(c.engine.adapter,proposalId);else throw Error('Invalid review action.');notify(c,{proposals:c.job.proposals.filter(p=>p.id!==proposalId)});return c.job; },
-    disconnect(id: string) { const c = connections.get(id); if (c) { c.abort?.abort(); c.stop?.(); clearTimeout(c.timer); notify(c, { phase: 'disconnected' }); connections.delete(id); } },
-    close() { for (const c of connections.values()) { c.abort?.abort(); c.stop?.(); clearTimeout(c.timer); } connections.clear(); },
+    disconnect(id: string) { const c = connections.get(id); if (c) { c.abort?.abort(); c.stop?.(); clearTimeout(c.timer); clearTimeout(c.retry); notify(c, { phase: 'disconnected' }); connections.delete(id); } },
+    close() { for (const c of connections.values()) { c.abort?.abort(); c.stop?.(); clearTimeout(c.timer); clearTimeout(c.retry); } connections.clear(); },
   };
 }

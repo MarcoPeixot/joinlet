@@ -111,11 +111,15 @@ export async function initializeRepoWorkspace(root: string, raw: unknown): Promi
   }
 }
 
+const missingWorkspace = async (dir: string) => await stat(dir).then(() => true, () => false)
+  ? 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).'
+  : 'A pasta do repositório não existe neste computador.';
+
 /** Resolves the repository root of a workspace directory (the browser cannot know it by itself). */
 async function resolveRoot(dir: string): Promise<{ root: string; archDir: string } | { error: string }> {
   if (typeof dir !== 'string' || !dir.trim() || !isAbsolute(dir)) return { error: 'Informe o caminho absoluto da pasta do repositório.' };
   const opened = await openWorkspaceAt(dir);
-  if (!opened) return { error: 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).' };
+  if (!opened) return { error: await missingWorkspace(dir) };
   return { root: opened.root, archDir: opened.archDir };
 }
 
@@ -145,7 +149,7 @@ async function resolveLightRoot(dir: string): Promise<{ root: string; archDir: s
     rootCache.delete(dir);
   }
   const found = await findArchDir(dir);
-  if (!found) return { error: 'A pasta não tem um workspace do Joinlet (.arch/strukt.json).' };
+  if (!found) return { error: await missingWorkspace(dir) };
   rootCache.set(dir, found);
   return found;
 }
