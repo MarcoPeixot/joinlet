@@ -139,13 +139,22 @@ test('a document link opens its item in a new tab too', async ({ page, context }
   await doc(page, 'Origem', '[ir](doc:destino)');
   await page.getByRole('button', { name: 'Visual', exact: true }).filter({ visible: true }).click();
   const link = page.getByRole('link', { name: 'ir' }).filter({ visible: true });
-  for (const options of [{ button: 'middle' as const }, { modifiers: [process.platform === 'darwin' ? 'Meta' as const : 'Control' as const] }]) {
-    const opened = context.waitForEvent('page');
+  // The browser is the one that opens the tab, so what is checked is that the app leaves the click to it, and that the
+  // address opens the item. Waiting for that tab itself fails about once in 25 runs: Chromium makes it and Playwright
+  // never receives it.
+  await page.evaluate(() => {
+    for (const type of ['click', 'auxclick']) window.addEventListener(type, (event) => { document.body.dataset.linkClick = `${event.type} prevented=${event.defaultPrevented}`; });
+  });
+  for (const [options, event] of [[{ button: 'middle' as const }, 'auxclick'], [{ modifiers: [process.platform === 'darwin' ? 'Meta' as const : 'Control' as const] }, 'click']] as const) {
     await link.click(options);
-    const tab = await opened;
-    await expect(editor(tab)).toContainText('cheguei');
-    await tab.close();
+    await expect(page.locator('body')).toHaveAttribute('data-link-click', `${event} prevented=false`);
   }
+  await expect(link).toBeVisible(); // this page stayed where it was
+  const tab = await context.newPage();
+  await tab.goto(new URL((await link.getAttribute('href'))!, page.url()).href);
+  await expect(editor(tab)).toContainText('cheguei');
+  await tab.close();
+  await page.bringToFront();
   await link.focus();
   await page.keyboard.press('Enter');
   await expect(editor(page)).toContainText('cheguei');
