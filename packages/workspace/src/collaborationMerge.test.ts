@@ -52,6 +52,15 @@ describe('mergeTexts', () => {
   it.each([false, true])('keeps a whole line the file inserted before the line typed into, behind: %s', (behind) => {
     expect(mergeTexts('l1.\nl2.\n', 'l1.\nhoje l2.\n', 'l1.\n## Título\nl2.\n', behind)).toBe('l1.\n## Título\nhoje l2.\n');
   });
+  it.each([
+    ['custo 10.50 reais', 'custo 20.50 reais', 'custo 10.99 reais'],
+    ['dia 2026-12-30.', 'dia 2026-11-30.', 'dia 2026-12-31.'],
+  ])('keeps both lines rather than making up a value: %s', (base, ours, theirs) => {
+    expect(mergeTexts(base, ours, theirs)).toBe(`${ours}\n${theirs}`);
+  });
+  it('still joins a sentence with commas and periods', () => {
+    expect(mergeTexts('Hoje, o gato dorme. Depois come.', 'Ontem, o gato dorme. Depois come.', 'Hoje, o gato dorme. Depois bebe.')).toBe('Ontem, o gato dorme. Depois bebe.');
+  });
   it('does not split a line, an emoji or a flag', () => {
     expect(mergeTexts('a\nfim\n', 'a\nQP1 fim\n', 'a\nQA1 fim\n')).toBe('a\nQA1 QP1 fim\n');
     expect(mergeTexts('👨‍👩‍👦\n', '👨‍👩‍👧‍👦\n', '👨‍👨‍👦\n')).toBe('👨‍👩‍👧‍👦\n👨‍👨‍👦\n');
