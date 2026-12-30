@@ -141,3 +141,28 @@ test('a node moved while the server is down survives the tab being closed', asyn
   await expect.poll(() => api(again), { timeout: 30_000 }).not.toEqual(before);
   await context.close();
 });
+
+test('a connection that dies without closing is noticed, and the text typed into it is kept', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext(), page = await signedIn(context);
+  // A half-open socket: nothing is delivered either way and nothing is closed.
+  let stalled = false;
+  await page.routeWebSocket(/\/api\/collaboration/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => { if (!stalled) server.send(message); });
+    server.onMessage((message) => { if (!stalled) socket.send(message); });
+  });
+  await openDoc(page);
+  stalled = true;
+  await page.keyboard.type('sem rede');
+  await expect(page.getByRole('status').filter({ hasText: 'Não enviado' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('status').filter({ hasText: 'Sem conexão' })).toBeVisible();
+  let asked = false;
+  page.once('dialog', (dialog) => { asked = dialog.type() === 'beforeunload'; void dialog.accept(); });
+  stalled = false;
+  await page.reload();
+  expect(asked).toBe(true);
+  await expect(editor(page)).toContainText('sem rede', { timeout: 20_000 });
+  await expect.poll(() => saved(page, 'docs/plano.md'), { timeout: 20_000 }).toContain('sem rede');
+  await context.close();
+});

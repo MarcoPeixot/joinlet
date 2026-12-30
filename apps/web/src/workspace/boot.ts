@@ -696,7 +696,7 @@ export async function importZip(file: File): Promise<void> {
 /** Confirmed durable saves leave quietly; pending, failed, unapplied or volatile changes still need protection. */
 export function shouldWarnOnUnload(): boolean {
   const state = workspace.store.getState();
-  return state.source?.kind === 'memory' || state.save === 'error' || unsentStore.getState().volatile || workspace.hasUnsaved() || hasPendingCodeEdits() || hasUnappliedCodeEdits();
+  return state.source?.kind === 'memory' || state.save === 'error' || unsentStore.getState().volatile || unsentStore.getState().sync === 'offline' || workspace.hasUnsaved() || hasPendingCodeEdits() || hasUnappliedCodeEdits();
 }
 
 export function guardUnsavedChanges(): void {

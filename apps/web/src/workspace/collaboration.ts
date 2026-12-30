@@ -16,6 +16,10 @@ export const MAX_DISCARDS = 3;
 export const DISCARD_WINDOW_MS = 60_000;
 const MAX_BACKOFF_MS = 30_000;
 const STABLE_MS = 10_000;
+/** A network that dies silently never closes the socket: no answer for this long means it is gone. */
+export const ACK_TIMEOUT_MS = 5_000;
+/** The room state can be large and slow to load. */
+const JOIN_TIMEOUT_MS = 15_000;
 const ITEM_GONE = uiText("Este item foi excluído.");
 /** Cursors and pointers move far faster than anyone needs to see them: at most one update per this long. */
 const PRESENCE_GAP_MS = 80;
@@ -49,6 +53,7 @@ export class CollaborationClient {
   private synced = false;
   private serverVector: Uint8Array | null = null;
   private socket: WebSocket | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private attempt = 0;
@@ -165,7 +170,21 @@ export class CollaborationClient {
       return;
     }
     this.socket?.send(collaborationPacket(COLLAB_UPDATE, update));
-    this.pending++;
+    // Only what was typed here is waited for: a peer that may not write gets no ACK and must not reconnect over it.
+    if (this.pending++ === 0 && this.dirty) this.expect(ACK_TIMEOUT_MS + update.length / 10);
+  }
+
+  /** Drops the connection unless something arrives to cancel or renew this within `ms` (0 cancels). */
+  private expect(ms: number): void {
+    if (this.deadline) clearTimeout(this.deadline);
+    this.deadline = ms ? setTimeout(() => {
+      const socket = this.socket!;
+      const closed = socket.onclose;
+      // Closing a dead socket can take minutes to report back: stop listening and reconnect now.
+      socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+      socket.close();
+      closed?.call(socket, { code: 1006 } as CloseEvent);
+    }, ms) : null;
   }
 
   /** Never keep a forked doc: drop the unacknowledged local state; the owner rebuilds the client from the host. */
@@ -179,6 +198,7 @@ export class CollaborationClient {
   /** Stops the socket and timers but leaves the doc readable for consumers that are about to remount. */
   retire(): void {
     this.stopped = true;
+    this.expect(0);
     if (this.timer) clearTimeout(this.timer);
     if (this.stateTimer) clearTimeout(this.stateTimer);
     this.socket?.close();
@@ -212,6 +232,7 @@ export class CollaborationClient {
       this.synced = false;
       this.serverVector = null;
       this.error = null;
+      this.expect(JOIN_TIMEOUT_MS);
       socket.send(collaborationPacket(COLLAB_SYNC, Y.encodeStateVector(this.doc)));
       this.sendPresence();
       this.status = 'connected';
@@ -227,6 +248,7 @@ export class CollaborationClient {
         try { Y.applyUpdate(this.doc, data, this); this.ready = true; } catch { return this.discard(uiText("Não foi possível ler a atualização recebida. A sessão foi recarregada.")); }
         if (!this.synced && this.serverVector) {
           this.synced = true;
+          this.expect(0);
           const diff = Y.encodeStateAsUpdate(this.doc, this.serverVector);
           if (diff.length > 2) this.send(diff);
           else this.confirmed();
@@ -235,6 +257,7 @@ export class CollaborationClient {
         this.attempt = 0; // the host accepted something: only now is the connection healthy
         this.pending = Math.max(0, this.pending - 1);
         if (this.pending === 0 && this.synced) this.confirmed();
+        this.expect(this.pending && this.dirty ? ACK_TIMEOUT_MS + this.unsent!.length / 10 : 0);
       } else if (packet[0] === COLLAB_PRESENCE) {
         this.peers = parsePeers(data);
       } else if (packet[0] === COLLAB_ERROR) {
@@ -257,6 +280,7 @@ export class CollaborationClient {
     };
     socket.onclose = (event: CloseEvent) => {
       this.synced = false;
+      this.expect(0);
       if (this.stopped) return;
       if (this.openedAt && Date.now() - this.openedAt >= STABLE_MS) this.attempt = 0;
       this.openedAt = 0;
@@ -286,6 +310,7 @@ export class CollaborationClient {
 
   destroy() {
     this.stopped = true;
+    this.expect(0);
     if (this.timer) clearTimeout(this.timer);
     if (this.stateTimer) clearTimeout(this.stateTimer);
     this.socket?.close();
