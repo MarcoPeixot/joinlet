@@ -291,7 +291,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @codemirror/autocomplete — `apps/web/src/docs/commands.ts:2`
 - @codemirror/commands — `apps/web/src/docs/commands.ts:4`
 - @codemirror/lang-json — `apps/web/src/panels/CodePanel.tsx:5`
-- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:12`
+- @codemirror/lang-markdown — `apps/web/src/docs/DocView.tsx:13`
 - @codemirror/language — `apps/web/src/docs/commands.ts:5`
 - @codemirror/lint — `apps/web/src/panels/CodePanel.tsx:6`
 - @codemirror/search — `apps/web/src/panels/CodePanel.tsx:7`
@@ -390,7 +390,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
 - ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
 - ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
-- ./documents.css — `apps/web/src/docs/DocView.tsx:10`
+- ./documents.css — `apps/web/src/docs/DocView.tsx:11`
 - ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:20`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:4`
@@ -414,7 +414,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
 - apps/web/src/workspace/workspace.ts: Invalid syntax at line 97.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 185.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 194.
 
 ### @strukt/core
 

@@ -13,6 +13,9 @@ export interface Saver {
   flush(): Promise<void>;
   /** Contents known to be on disk: writing the same text again is skipped. */
   seed(files: Readonly<Record<string, string>>): void;
+  /** Keeps what is scheduled from being written by itself (an explicit `flush` still writes it) until `release`. */
+  hold(): void;
+  release(): void;
   /** Forgets what is known to be on disk (all of it, or one path changed behind the saver's back): it is written again. */
   forget(path?: string): void;
   /** After "não salvo": try again from the first attempt. */
@@ -64,6 +67,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
   let status: SaveStatus = 'saved';
   let error: string | null = null;
   let disposed = false;
+  let held = false;
 
   const settled = (value: 'saved' | 'error') => {
     try { options.onSettled?.(value); } catch { /* Observers cannot break persistence or future flushes. */ }
@@ -78,7 +82,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
 
   const arm = (ms: number) => {
     clearTimeout(timer);
-    timer = setTimeout(() => void flush(), ms);
+    timer = setTimeout(() => { if (!held) void flush(); }, ms);
   };
 
   const run = async () => {
@@ -187,6 +191,13 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
       if (status !== 'error' || failures === 0) arm(delay);
     },
     flush,
+    hold() {
+      held = true;
+    },
+    release() {
+      held = false;
+      if (queue.size) arm(delay);
+    },
     seed(files) {
       for (const [path, text] of Object.entries(files)) known.set(path, text);
     },

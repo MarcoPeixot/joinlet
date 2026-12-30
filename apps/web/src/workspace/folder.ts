@@ -46,6 +46,7 @@ async function parentOf(root: DirHandleLike, path: string, create: boolean): Pro
 
 async function walk(dir: DirHandleLike, prefix: string, visit: (path: string, handle: FileHandleLike) => void, skipDir?: (path: string) => boolean): Promise<void> {
   for await (const entry of dir.values()) {
+    if (entry.name.startsWith('.joinlet-')) continue;
     if (entry.kind === 'directory') {
       if (!skipDir?.(`${prefix}${entry.name}`)) await walk(entry, `${prefix}${entry.name}/`, visit, skipDir);
     }
@@ -53,8 +54,26 @@ async function walk(dir: DirHandleLike, prefix: string, visit: (path: string, ha
   }
 }
 
-/** What the app is told when a write met a change made on disk. `copy` holds the disk's version when both touched the same place. */
-export const folderNotices: { merged?: (path: string, copy: string | null) => void } = {};
+/** A save that met a change made on disk. */
+export interface DiskMerge {
+  adapter: StorageAdapter;
+  path: string;
+  /** What the app asked to write: what the screen held. */
+  sent: string;
+  /** What the file holds now: both changes, or the screen's where they touched. */
+  disk: string;
+  /** The disk's version, kept aside when both changed the same place. */
+  copy: string | null;
+  /** Call once the screen shows `disk`: from then on that is what a write is compared against. */
+  adopted(): void;
+}
+export const folderNotices: { merged?: (merge: DiskMerge) => void; stashFailed?: () => void } = {};
+/**
+ * Where the disk's versions go. The leading `.joinlet-` keeps it out of what the local engine lists and uploads,
+ * and its own `.gitignore` out of commits and pull requests.
+ */
+const COPIES = '.joinlet-disco';
+const KEPT_PER_FILE = 3;
 const STASH = 'joinlet:pending:';
 type Stash = Record<string, { base: string | null; text: string | null }>;
 const readStash = (key: string): Stash => {
@@ -64,8 +83,14 @@ const writeStash = (key: string, entries: Stash) => {
   try {
     if (Object.keys(entries).length) localStorage.setItem(key, JSON.stringify(entries));
     else localStorage.removeItem(key);
-  } catch { /* storage blocked: the unload warning is all there is */ }
+  } catch {
+    // Storage full or blocked: the person has to know the text exists only on screen.
+    if (Object.keys(entries).length) folderNotices.stashFailed?.();
+  }
 };
+/** Whether a project still has text waiting for its folder. */
+export const hasStash = (navigationId: string): boolean => Object.keys(readStash(STASH + navigationId)).length > 0;
+export const dropStash = (navigationId: string): void => writeStash(STASH + navigationId, {});
 
 /**
  * Workspace in `<folder>/.arch/`. `createWritable()` writes to a swap file that replaces the
@@ -126,9 +151,16 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     const disk = await stored(path);
     return disk === seen.get(path) ? null : disk;
   };
+  /** Keeps a version of `path` aside, dropping the oldest beyond the last few. */
   const keepCopy = async (path: string, text: string) => {
-    const copy = `${path}.disco-${Date.now()}.bak`;
+    const copy = `${COPIES}/${path}.${Date.now()}.bak`;
+    await put(`${COPIES}/.gitignore`, '*\n');
     await put(copy, text);
+    const { dir, name } = (await parentOf(root, copy, true))!;
+    const file = path.slice(path.lastIndexOf('/') + 1) + '.';
+    const same: string[] = [];
+    for await (const entry of dir.values()) if (entry.name.startsWith(file) && /^\d+\.bak$/.test(entry.name.slice(file.length))) same.push(entry.name);
+    for (const old of same.sort().slice(0, -KEPT_PER_FILE)) if (old !== name) await dir.removeEntry(old);
     return copy;
   };
   const forget = (path: string) => {
@@ -136,6 +168,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     const entries = readStash(key);
     if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(key, entries); }
   };
+
+  /** After the write has resolved, so that whoever asked for it has recorded it first. */
+  const tell = (path: string, sent: string, disk: string, copy: string | null) =>
+    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
 
   const adapter: StorageAdapter = {
     kind: 'folder',
@@ -158,7 +194,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       await put(path, next);
       seen.set(path, text);
       forget(path);
-      if (next !== text || copy) folderNotices.merged?.(path, copy);
+      if (next !== text || copy) tell(path, text, next, copy);
     },
     async remove(path) {
       const disk = await changedOutside(path);
@@ -173,7 +209,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       }
       seen.set(path, null);
       forget(path);
-      if (copy) folderNotices.merged?.(path, copy);
+      if (copy) tell(path, '', '', copy);
+    },
+    async keepAside(path, text) {
+      tell(path, '', text, await keepCopy(path, text));
     },
     stash(files) {
       if (!key || !files.length) return;

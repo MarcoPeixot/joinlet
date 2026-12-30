@@ -1,6 +1,7 @@
 import { assertBetaGrowth, isWorkspaceLogo } from '@strukt/workspace';
 import { uiText } from '../i18n';
 import { openDb } from './idb';
+import { dropStash, hasStash } from './folder';
 import { catalogStore, LEGACY_WORKSPACE, workspaceCount } from './catalog';
 import type { WorkspaceCatalog, WorkspaceEntry, WorkspaceLocation } from './catalog';
 
@@ -75,14 +76,18 @@ export async function loadCatalog(): Promise<WorkspaceCatalog | null> {
 }
 
 export async function updateCatalog(change: (current: WorkspaceCatalog | null) => WorkspaceCatalog): Promise<WorkspaceCatalog> {
+  let left: string[] = [];
   const catalog = await updateMetadata('catalog', (value) => {
     const before = parseCatalog(value);
     const next = change(before);
     assertBetaGrowth('workspaces', workspaceCount(before?.entries ?? []), workspaceCount(next.entries));
     parseCatalog(next);
+    left = (before?.entries ?? []).map((entry) => entry.id).filter((id) => !next.entries.some((entry) => entry.id === id));
     return next;
   });
   catalogStore.setState({ catalog, available: true });
+  // A project that left the list takes its kept text along; text still waiting to be written stays.
+  left.filter((id) => !hasStash(id)).forEach(dropStash);
   return catalog;
 }
 

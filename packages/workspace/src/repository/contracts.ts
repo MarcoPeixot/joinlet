@@ -6,6 +6,8 @@ export interface RepositoryReader {
   revision(): Promise<string>;
   list(): Promise<RepositoryEntry[]>;
   read(path: string): Promise<string | null>;
+  /** Paths the last `list` could not open: the run then adds and updates, and removes nothing. */
+  unreadable?: readonly string[];
 }
 export interface SourceRef { path: string; line: number; contains: string }
 export interface RepositoryTechnology { id: string; refs: SourceRef[] }

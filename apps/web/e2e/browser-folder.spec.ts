@@ -1,6 +1,6 @@
 // A real folder on a real disk, with Chrome's own write permission: with and without an account.
 import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -253,4 +253,135 @@ test('losing the internet during the analysis says so and carries on when it is 
   await expect(page.getByText(/Sem conexão com a internet/).first()).toBeVisible({ timeout: 40_000 });
   await context.setOffline(false);
   await expect(overview(page)).toBeVisible({ timeout: 40_000 });
+});
+
+const editor = (page: Page) => page.getByLabel('Editor do documento').locator('.cm-content');
+/** A folder workspace with `count` documents, the first one open in the editor. */
+async function withDocs(name: string, count: number) {
+  const b = await inFolder(name);
+  await b.page.waitForTimeout(8000); // the first saves finish: what is written below is a separate change
+  const manifest = JSON.parse(disk(b.dir, 'strukt.json')!);
+  mkdirSync(join(b.dir, '.arch/docs'), { recursive: true });
+  manifest.docs = Array.from({ length: count }, (_, i) => ({ slug: `doc-${i}`, title: `Documento ${i}` }));
+  for (let i = 0; i < count; i++) writeFileSync(join(b.dir, `.arch/docs/doc-${i}.md`), `# Documento ${i}\n\nlinha do disco 0\n\nmeio\n\nfim\n`);
+  writeFileSync(join(b.dir, '.arch/strukt.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await sidebar(b.page).getByRole('button', { name: 'Documento 0', exact: true }).click({ timeout: 30_000 });
+  await editor(b.page).click();
+  await b.page.keyboard.press('ControlOrMeta+End');
+  return b;
+}
+const changeOnDisk = (dir: string, path: string, from: string | RegExp, to: string) =>
+  writeFileSync(join(dir, '.arch', path), disk(dir, path)!.replace(from, to));
+
+for (const count of [30, 600]) test(`typing without a pause while the disk changes, with ${count} documents`, async () => {
+  test.setTimeout(180_000);
+  const b = await withDocs(`typing-${count}`, count);
+  const typed: string[] = [];
+  for (let round = 1; round <= 6; round++) {
+    // Something to save on some rounds (merge on write), nothing on others (the watcher reloads).
+    if (round % 2 === 0) await b.page.waitForTimeout(1500);
+    changeOnDisk(b.dir, 'docs/doc-0.md', /linha do disco \d+/, `linha do disco ${round}`);
+    await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    for (let i = 0; i < 6; i++) {
+      typed.push(`t${round}-${i};`);
+      await b.page.keyboard.type(typed.at(-1)!, { delay: 40 });
+    }
+  }
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md'), { timeout: 20_000 }).toContain(typed.join(''));
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md')).toContain('linha do disco 6');
+  await expect(editor(b.page)).toContainText(typed.join(''));
+  await expect(editor(b.page)).toContainText('linha do disco 6', { timeout: 40_000 });
+  await expect(editor(b.page)).toBeFocused();
+});
+
+test('deleting a node the disk just connected keeps both versions, and the other one can be brought back', async () => {
+  test.setTimeout(90_000);
+  const b = await inFolder('kafka');
+  await b.page.waitForTimeout(8000);
+  const path = 'diagrams/exemplo.strukt.json';
+  const model = JSON.parse(disk(b.dir, path)!);
+  (model.connections ??= []).push({ from: 'API Gateway', to: 'Kafka', label: 'do agente' });
+  writeFileSync(join(b.dir, '.arch', path), JSON.stringify(model, null, 2) + '\n');
+  await node(b.page, 'Kafka').click();
+  await b.page.keyboard.press('Delete');
+  await expect(b.page.getByText(/a outra está guardada em \.arch\/\.joinlet-disco/)).toBeVisible({ timeout: 20_000 });
+  expect(disk(b.dir, path)).not.toContain('do agente');
+  await b.page.getByRole('button', { name: 'Voltar para a outra versão' }).click();
+  await expect.poll(() => disk(b.dir, path)).toContain('do agente');
+  await expect(node(b.page, 'Kafka')).toBeVisible();
+});
+
+const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args]).toString();
+
+test('git checkout with the tab open shows the other branch and keeps saving, and copies stay out of Git', async () => {
+  test.setTimeout(90_000);
+  const b = await withDocs('checkout', 2);
+  git(b.dir, 'init', '-q', '-b', 'main');
+  git(b.dir, 'add', '-A'); git(b.dir, 'commit', '-qm', 'base');
+  git(b.dir, 'checkout', '-qb', 'outra');
+  changeOnDisk(b.dir, 'docs/doc-0.md', 'linha do disco 0', 'linha da outra branch');
+  git(b.dir, 'commit', '-qam', 'outra');
+  git(b.dir, 'checkout', '-q', 'main');
+  await b.page.waitForTimeout(8000);
+  git(b.dir, 'checkout', '-q', 'outra');
+  await b.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(editor(b.page)).toContainText('linha da outra branch', { timeout: 20_000 });
+  await editor(b.page).click();
+  await b.page.keyboard.press('ControlOrMeta+End');
+  await b.page.keyboard.type('depois do checkout.');
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md')).toContain('depois do checkout.');
+  expect(disk(b.dir, 'docs/doc-0.md')).toContain('linha da outra branch');
+  mkdirSync(join(b.dir, '.arch/.joinlet-disco'), { recursive: true });
+  writeFileSync(join(b.dir, '.arch/.joinlet-disco/.gitignore'), '*\n');
+  writeFileSync(join(b.dir, '.arch/.joinlet-disco/x.bak'), 'x');
+  git(b.dir, 'add', '-A', '.arch');
+  expect(git(b.dir, 'status', '--porcelain')).not.toContain('joinlet-disco');
+});
+
+test('permission denied after F5 is explained, and allowing it later loses nothing', async () => {
+  test.setTimeout(90_000);
+  const b = await withDocs('denied', 1);
+  await b.page.keyboard.type('antes do F5.');
+  await b.page.reload();
+  const again = b.page.getByRole('button', { name: 'Reabrir pasta' });
+  await expect(again.or(sidebar(b.page)).first()).toBeVisible({ timeout: 20_000 });
+  await b.context.close();
+  const blocked = await profile('denied', 2);
+  await blocked.page.goto(`${origin}/app/?lang=pt-BR`);
+  await expect(blocked.page.getByRole('button', { name: 'Reabrir pasta' })).toBeVisible({ timeout: 20_000 });
+  await choose(blocked.page, b.dir);
+  await blocked.page.getByRole('button', { name: 'Reabrir pasta' }).click();
+  await expect(blocked.page.getByText(/Sem permissão para a pasta/).first()).toBeVisible();
+  await blocked.context.close();
+  const allowed = await profile('denied');
+  await allowed.page.goto(`${origin}/app/?lang=pt-BR`);
+  await reopen(allowed.page, b.dir);
+  await expect.poll(() => disk(b.dir, 'docs/doc-0.md')).toContain('antes do F5.');
+});
+
+test('the local engine running on the same folder and the tab do not undo each other', async () => {
+  test.setTimeout(90_000);
+  const dir = shop('motor');
+  git(dir, 'init', '-q');
+  const b = await profile('motor');
+  await openApp(b.page);
+  await expect(node(b.page, 'Kafka')).toBeVisible();
+  await choose(b.page, dir);
+  await menu(b.page, /Abrir pasta/);
+  await expect.poll(() => disk(dir, 'strukt.json') ?? '').toContain('repository');
+  const home = join(root, 'motor-home');
+  const motor = spawn('bun', [new URL('../../cli/src/main.ts', import.meta.url).pathname, 'open', '--dir', dir], { env: { PATH: process.env.PATH!, HOME: home, STRUKT_CONFIG_DIR: join(home, 'config'), JOINLET_BROWSER: 'none' }, stdio: 'ignore' });
+  try {
+    await expect.poll(() => disk(dir, 'repository-state.json'), { timeout: 30_000 }).not.toBeNull();
+    await addNode(b.page, 'Feito na aba');
+    writeFileSync(join(dir, 'src/cache.ts'), "import { createClient } from 'redis';\nexport const cache = createClient();\n");
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'loja-api', dependencies: { express: '^5', pg: '^8', redis: '^4' } }));
+    await expect.poll(() => disk(dir, 'diagrams/repository.strukt.json'), { timeout: 30_000 }).toMatch(/redis/i);
+    await expect.poll(() => disk(dir, 'diagrams/repository.strukt.json'), { timeout: 30_000 }).toContain('Feito na aba');
+    await b.page.waitForTimeout(10_000);
+    expect(disk(dir, 'diagrams/repository.strukt.json')).toContain('Feito na aba');
+    expect(disk(dir, 'diagrams/repository.strukt.json')).toMatch(/redis/i);
+    await expect(node(b.page, 'Feito na aba')).toBeVisible();
+  } finally { motor.kill('SIGKILL'); }
 });
