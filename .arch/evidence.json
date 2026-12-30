@@ -71,7 +71,7 @@
     "GitHub": [
       {
         "contains": "export async function openGithubWorkspace",
-        "line": 175,
+        "line": 130,
         "path": "apps/remote/src/githubWorkspace.ts",
         "snippet": "93ac10ab"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 35,
+        "line": 38,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -2293,7 +2293,7 @@
     "Editor": [
       {
         "contains": "export function RepositoryConnection",
-        "line": 25,
+        "line": 24,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "14d82142"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 122,
+        "line": 115,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2383,13 +2383,13 @@
       },
       {
         "contains": "const job=connections.find(c=>c.id===pendingOpen.current",
-        "line": 38,
+        "line": 37,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "2d1d8175"
       },
       {
         "contains": "if((error as {status?:number}).status===409)return;",
-        "line": 47,
+        "line": 46,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "7e4d388b"
       },
@@ -2467,7 +2467,7 @@
     "Hub": [
       {
         "contains": "export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {",
-        "line": 61,
+        "line": 39,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "6cb2f676"
       },
@@ -2479,7 +2479,7 @@
       },
       {
         "contains": "session.workspace;res.json({connections:",
-        "line": 230,
+        "line": 173,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "b4293efd"
       },
@@ -2653,7 +2653,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 413,
+        "line": 354,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2661,7 +2661,7 @@
     "edge:CLI→Architecture": [
       {
         "contains": "await writeBatch(ws.adapter",
-        "line": 71,
+        "line": 73,
         "path": "apps/mcp/src/workspace.ts",
         "snippet": "1445915e"
       }
@@ -2705,7 +2705,7 @@
     "edge:Editor→Hub": [
       {
         "contains": "request('/api/repositories/github',{repo,branch,locale:getLocale()})",
-        "line": 96,
+        "line": 93,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "057c4717"
       }
@@ -2713,7 +2713,7 @@
     "edge:Editor→Local": [
       {
         "contains": "request('/api/repositories',{dir,locale:getLocale()})",
-        "line": 36,
+        "line": 35,
         "path": "apps/web/src/panels/RepositoryConnection.tsx",
         "snippet": "4709a4f2"
       }
@@ -2765,9 +2765,9 @@
     "edge:Hub→Runtime": [
       {
         "contains": "queue.command(c.id,{type:'apply'",
-        "line": 536,
+        "line": 401,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "aaa3fa2a"
+        "snippet": "8cd4709a"
       }
     ],
     "edge:Knowledge→Architecture": [
@@ -2789,29 +2789,29 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 470,
+        "line": 373,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "29b74202"
+        "snippet": "a34f0271"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 474,
+        "line": 374,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "a1f0739f"
+        "snippet": "e5714f98"
       }
     ],
     "edge:Worker→GitHub": [
       {
-        "contains": "pullRequest=await target.flush()",
-        "line": 501,
+        "contains": "const pullRequest=await target.flush()",
+        "line": 380,
         "path": "apps/remote/src/repositoryHub.ts",
-        "snippet": "35eacf26"
+        "snippet": "39d40dc0"
       }
     ],
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 415,
+        "line": 356,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }
