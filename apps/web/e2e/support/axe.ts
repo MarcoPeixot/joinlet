@@ -19,5 +19,9 @@ export async function axeFindings(page: Page, options: { exclude?: string[] } = 
     const context = exclude.length ? { include: [document], exclude: exclude.map((selector) => [selector]) } : document;
     return axe.run(context, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } });
   }, options.exclude ?? []);
-  return results.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => `${n.target.join(' ')} :: ${(n.failureSummary ?? '').split('\n').slice(1, 2).join('').trim()}`) }));
+  return results.violations.flatMap((v) => {
+    // A tooltip left open under the pointer floats outside the landmarks by design; every other rule still reads it.
+    const nodes = v.id === 'region' ? v.nodes.filter((n) => !String(n.target[0]).includes('sk-tooltip')) : v.nodes;
+    return nodes.length ? [{ id: v.id, impact: v.impact, help: v.help, nodes: nodes.map((n) => `${n.target.join(' ')} :: ${(n.failureSummary ?? '').split('\n').slice(1, 2).join('').trim()}`) }] : [];
+  });
 }
