@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { authText as uiText } from './messages';
 import { Button } from '../ui/Button';
 import { appUrl } from '../ui/urls';
+import { writePlace } from '../workspace/place';
 import { authFieldClass, authRequest } from './client';
 
 export function AccountPassword({ csrf }: { csrf: string }) {
@@ -24,6 +25,7 @@ export function AccountPassword({ csrf }: { csrf: string }) {
       await (await import('../workspace/appWorkspace')).workspace.flush();
       await authRequest('change-password', { currentPassword, password }, csrf);
       setCurrent(''); setPassword(''); setConfirmation('');
+      writePlace('session', null); // signed out on purpose: the next load may open the guest workspace
       location.assign(appUrl());
     } catch (error) { setError((error as Error).message); setBusy(false); }
   };

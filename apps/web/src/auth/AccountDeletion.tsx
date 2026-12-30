@@ -6,6 +6,7 @@ import { authText as uiText } from './messages';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { appUrl } from '../ui/urls';
+import { writePlace } from '../workspace/place';
 import { authFieldClass, authRequest } from './client';
 
 const ERASED = [
@@ -30,6 +31,7 @@ export function AccountDeletion() {
     event.preventDefault(); setError(''); setBusy(true);
     try {
       await authRequest('delete-account', account.password ? { password } : {}, account.csrf);
+      writePlace('session', null); // signed out on purpose: the next load may open the guest workspace
       location.assign(appUrl());
     } catch (cause) { setError((cause as Error).message); setBusy(false); }
   };
