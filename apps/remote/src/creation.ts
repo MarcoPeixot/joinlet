@@ -1,4 +1,4 @@
-import { ITEM_LIST, listTrash, MANIFEST_PATH, parseManifest, printManifest, StorageConflict, type StorageAdapter } from '@strukt/workspace';
+import { MANIFEST_PATH, parseManifest, printManifest, StorageConflict, trashedName, type StorageAdapter } from '@strukt/workspace';
 import { coordinateWrite, writeBatch } from '@strukt/workspace/repository-transaction';
 
 type Changes = Parameters<typeof writeBatch>[1];
@@ -10,13 +10,12 @@ const applied = new Set<string>();
  * A new item sent in one request, so that arriving once is enough and sending it again changes nothing: its entry is
  * added to the list as it is now (the tab's list may be old), and a request already applied is not applied again.
  */
-export function createItem(storage: StorageAdapter, changes: Changes, path: string, id: string): Promise<void> {
+export function createItem(storage: StorageAdapter, changes: Changes, path: string, id: string, trash: StorageAdapter = storage): Promise<void> {
   const key = JSON.stringify([storage.label, id]);
   return coordinateWrite(`create:${storage.label}`, async () => {
     if (applied.has(key)) return;
-    // A name in the trash is taken too: the old item's versions and comments stay under it until it is restored.
-    const [, list, slug] = /^(docs|diagrams|sketches)\/([^/.]+)\./.exec(path) ?? [];
-    if ((await listTrash(storage)).some((entry) => ITEM_LIST[entry.kind] === list && entry.slug === slug)) throw new StorageConflict(`${path} is taken.`);
+    // A name in the trash is taken too, so bringing that item back finds its history. A guest's `storage` hides it.
+    if (await trashedName(trash, path)) throw new StorageConflict(`${path} is taken.`);
     await writeBatch(storage, await onCurrentList(storage, changes, path));
     applied.add(key);
     if (applied.size > 2000) applied.delete(applied.values().next().value!);
