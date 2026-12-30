@@ -834,7 +834,7 @@
           "contains": "\"tailwindcss\": \"^4.3.3\",",
           "line": 62,
           "path": "apps/web/package.json",
-          "snippet": "6cd7782a"
+          "snippet": "d4cd8e86"
         },
         {
           "contains": "\"\"\"Import official cloud SVG packs from an extracted directory (see docs/third-party/cloud-icons.md).\"\"\"",
@@ -1051,10 +1051,10 @@
           "snippet": "85452e00"
         },
         {
-          "contains": "\"hono\": \"^4.13.23\"",
+          "contains": "\"hono\": \"^4.13.26\"",
           "line": 25,
           "path": "apps/server/package.json",
-          "snippet": "56682238"
+          "snippet": "5f02ed3f"
         },
         {
           "contains": "import { loadWorkspace } from '@strukt/workspace';",
