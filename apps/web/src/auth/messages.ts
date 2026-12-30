@@ -2,6 +2,19 @@ import { getLocale, uiText } from '../i18n';
 
 // Loaded with the account screens, keeping their copy out of the initial editor bundle.
 const english: Readonly<Record<string, string>> = {
+  'Entre para autorizar o agente': 'Sign in to authorize the agent',
+  'Depois de entrar, você volta para a autorização do agente.': 'After signing in, you go back to the agent authorization.',
+  'Agentes conectados': 'Connected agents',
+  'Nenhum agente tem acesso à sua conta.': 'No agent has access to your account.',
+  'Somente leitura': 'Read only',
+  'Ler e escrever': 'Read and write',
+  'Autorizado em {0}': 'Authorized on {0}',
+  'Autorizado antes de registrarmos a data': 'Authorized before we recorded the date',
+  'Último uso em {0}': 'Last used on {0}',
+  'Sem uso registrado': 'No use recorded',
+  'Desconectar': 'Disconnect',
+  'Não foi possível ver os agentes conectados. Recarregue a página e tente de novo.': 'Connected agents could not be shown. Reload the page and try again.',
+  'Não foi possível desconectar o agente. Recarregue a página e tente de novo.': 'The agent could not be disconnected. Reload the page and try again.',
   'Seu perfil': 'Your profile',
   'Editar perfil': 'Edit profile',
   'Fechar edição do perfil': 'Close profile editor',
