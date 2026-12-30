@@ -24,6 +24,14 @@
         document.documentElement.lang = q === 'en' || q === 'pt-BR' ? q : localStorage.getItem('joinlet:locale') === 'pt-BR' ? 'pt-BR' : 'en';
       } catch (e) {}
     </script>
+    <script>
+      // Another invite was held back (see boot.ts) and nothing unsent is kept here: go on without loading the app.
+      try {
+        var j = new URLSearchParams(location.hash.slice(1)).get('join');
+        if (j && /^\/join(\/|\?token=)[\w-]+$/.test(j) && !Object.keys(localStorage).some(function (k) { return /^joinlet:(unsent|refused):/.test(k); }))
+          location.replace(j + (j.indexOf('?') < 0 ? '?' : '&') + 'go=1');
+      } catch (e) {}
+    </script>
     <!-- On screen while the app downloads; React replaces it with BootScreen, which looks the same. -->
     <style>
       #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: #fbfcfe; color: #4d5b6d; font: 500 14px system-ui, sans-serif; --dark: #111827; --joint: #fbfcfe; }

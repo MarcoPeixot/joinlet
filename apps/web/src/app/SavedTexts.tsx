@@ -9,21 +9,22 @@ import { authorOf, hasSavedText, textsOf } from '../workspace/unsent';
  */
 export function SavedTexts({ apiBase = '/api', onShown }: { apiBase?: string; onShown?: (texts: number) => void }) {
   const [copied, setCopied] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ author?: string } | null>(null);
+  const [asked, setAsked] = useState<{ author?: string; unanswered?: boolean } | null>(null);
   const waiting = hasSavedText();
   useEffect(() => {
     if (!waiting) return;
     let on = true;
     void fetch(`${apiBase}/remote/session`)
-      .then((response) => response.json())
-      .then((body: { member?: string; account?: string }) => authorOf(body), () => undefined)
-      .then((author) => { if (on) setAsked({ author }); });
+      .then((response) => response.status < 500 ? response.json() : Promise.reject(new Error()))
+      .then((body: { member?: string; account?: string }) => ({ author: authorOf(body) }), () => ({ unanswered: true }))
+      .then((answer) => { if (on) setAsked(answer); });
     return () => { on = false; };
   }, [apiBase, waiting]);
   // After the answer: whoever acts on it may drop the cookie that told the server who is asking.
   const shown = !waiting ? 0 : asked?.author ? textsOf(asked.author).length : null;
   useEffect(() => { if (shown !== null) onShown?.(shown); }, [shown, onShown]);
   if (!asked) return null;
+  if ('unanswered' in asked) return <p>{uiText("Há texto não enviado guardado neste navegador. Não deu para saber agora quem o digitou: recarregue a página para tentar de novo.")}</p>;
   if (!asked.author) return <p>{uiText("Há texto não enviado guardado neste navegador. Entre com a mesma conta que o digitou para recuperá-lo.")}</p>;
   const texts = textsOf(asked.author);
   // A guest's copy shows only under the invite that typed it: opening another link hides it.
