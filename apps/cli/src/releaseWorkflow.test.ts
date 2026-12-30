@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -74,6 +76,67 @@ describe('release workflow: a v* tag on main is the only way into production', (
     expect(script).toContain('JOINLET_REVISION=$REVISION');
     expect(script).toContain('scripts/smoke-container.ts');
     expect(image.steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@') && s.with?.['push-to-registry'] === true)).toBe(true);
+  });
+
+  it('never lets the connector packages hold the site back, and recovers an interrupted upload', () => {
+    const script = (name: string) => wf.jobs[name]!.steps.map((s) => s.run ?? '').join('\n');
+    expect(text(wf.jobs.production)).not.toContain('connector');
+    expect(wf.jobs.notes!.if).not.toContain('connector');
+    expect(wf.jobs.connector!.if).toBeUndefined();
+    expect(script('connector')).toContain('scripts/build-connector.ts --all');
+    // Only a draft this workflow left behind is deleted, never one a person wrote.
+    expect(script('notes')).toContain('--json isDraft,author');
+    expect(script('notes').match(/if \[\[ "\$state" == "true github-actions\[bot\]" \]\]; then[^]*?else/)?.[0]).toContain('gh release delete "$VERSION"');
+    expect(script('notes').match(/gh release delete/g)).toHaveLength(1);
+    expect(script('notes')).toContain('gh release upload "$VERSION" "${packages[@]}"');
+    expect(script('notes')).toContain('gh release create "$VERSION" "$RUNNER_TEMP/release.json" "${packages[@]}"');
+    expect(Object.keys(wf.jobs)).not.toContain('installer');
+  });
+
+  /** The notes step as written, with a `gh` that answers from the given release and records what it was asked. */
+  const notes = (release: { state?: string; assets?: string[] }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'joinlet-notes-'));
+    mkdirSync(join(dir, 'connectors'));
+    writeFileSync(join(dir, 'connectors/joinlet-linux-x64.tar.gz'), '');
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+echo "$*" >>"${dir}/calls"
+case "$*" in
+  *isDraft,author*) [ -n "$STATE" ] && echo "$STATE" ;;
+  *"--json assets"*) printf '%s\\n' $ASSETS ;;
+esac
+`, { mode: 0o755 });
+    const step = wf.jobs.notes!.steps.find((s) => s.run?.includes('gh release create'))!.run!;
+    const result = spawnSync('bash', ['-c', step], { encoding: 'utf8', env: {
+      PATH: `${dir}:/usr/local/bin:/usr/bin:/bin`, RUNNER_TEMP: dir, VERSION: 'v1.0.0', PRERELEASE: 'false', GITHUB_REPOSITORY: 'o/r',
+      MANIFEST: '{"revision":"r","digest":"d","ci":{"run":"u"}}', STATE: release.state ?? '', ASSETS: (release.assets ?? []).join(' '),
+    } });
+    const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter((c) => c && !c.startsWith('release view')).map((c) => c.split(' ').slice(0, 2).join(' ') + (c.includes('release.json') ? ' +json' : '') + (c.includes('joinlet-linux') ? ' +packages' : ''));
+    rmSync(dir, { recursive: true, force: true });
+    return { code: result.status, out: result.stdout + result.stderr, calls };
+  };
+
+  it.skipIf(process.platform === 'win32')('never ends green without a published release', () => {
+    expect(notes({})).toMatchObject({ code: 0, calls: ['release create +json +packages'] });
+    expect(notes({ state: 'true github-actions[bot]' })).toMatchObject({ code: 0, calls: ['release delete', 'release create +json +packages'] });
+    const person = notes({ state: 'true someone' });
+    expect(person).toMatchObject({ code: 1, calls: [] });
+    expect(person.out).toContain('Re-run failed jobs');
+    expect(notes({ state: 'false someone' })).toMatchObject({ code: 0, calls: ['release upload +json', 'release upload +packages'] });
+    expect(notes({ state: 'false github-actions[bot]', assets: ['release.json', 'joinlet-linux-x64.tar.gz'] })).toMatchObject({ code: 0, calls: [] });
+  });
+
+  it('builds the same packages on pull requests, without Windows, and checks the installer after the release', () => {
+    const file = (path: string) => readFileSync(resolve(__dirname, '../../..', path), 'utf8');
+    expect(file('.github/workflows/ci.yml')).toContain('bun scripts/build-connector.ts --all');
+    expect(file('scripts/build-connector.ts')).not.toContain('bun-windows');
+    const installer = parse(file('.github/workflows/installer.yml')) as Workflow;
+    expect(installer.on).toEqual({ workflow_run: { workflows: ['Release'], types: ['completed'] } });
+    expect(installer.permissions).toEqual({});
+    // A fork's workflow that happens to be called "Release" never starts it.
+    const guard = installer.jobs.installer!.if!;
+    expect(guard).toContain('github.event.workflow_run.head_repository.full_name == github.repository');
+    expect(guard).toContain("github.event.workflow_run.event != 'pull_request'");
+    expect(file('.github/workflows/installer.yml')).toContain('curl -fsSL https://app.joinlet.co/install.sh | sh');
   });
 
   it('promotes the attested digest only after the gate and the image, then publishes notes', () => {

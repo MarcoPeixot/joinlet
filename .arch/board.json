@@ -314,6 +314,15 @@
       "w": 280,
       "x": 840,
       "y": 2600
+    },
+    {
+      "h": 200,
+      "id": "doc:instructions",
+      "kind": "doc",
+      "slug": "instructions",
+      "w": 280,
+      "x": 1240,
+      "y": 2600
     }
   ],
   "connections": [
