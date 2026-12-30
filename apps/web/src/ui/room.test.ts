@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CANVAS_MIN, DOCK_WIDTH, PANEL_WIDTH, canvasWidth, sidebarShouldYield } from './room';
 
+describe('dock width', () => {
+  it('leaves the canvas its minimum beside the closed sidebar rail', async () => {
+    const { dockMaxWidth } = await import('./room');
+    expect(900 - dockMaxWidth(900) - 48).toBe(CANVAS_MIN);
+    expect(dockMaxWidth(1680)).toBe(640);
+  });
+});
+
 describe('canvas room', () => {
   it('gives every right-slot panel one width with room for floating gutters', () => {
     expect(PANEL_WIDTH).toBe(360);
