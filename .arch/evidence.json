@@ -3,7 +3,7 @@
     "AI": [
       {
         "contains": "export function createHostedAi",
-        "line": 150,
+        "line": 151,
         "path": "apps/remote/src/hostedAi.ts",
         "snippet": "06748771"
       }
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 27,
+        "line": 28,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -119,7 +119,7 @@
       },
       {
         "contains": "export function createPasswordAuth",
-        "line": 8,
+        "line": 9,
         "path": "apps/remote/src/passwordAuth.ts",
         "snippet": "bd5d8252"
       },
@@ -161,7 +161,7 @@
       },
       {
         "contains": "if (req.path === '/api/auth/register') validatePassword",
-        "line": 95,
+        "line": 96,
         "path": "apps/remote/src/passwordAuth.ts",
         "snippet": "6ed45653"
       },
@@ -1665,7 +1665,7 @@
         "contains": "'bun:sqlite'",
         "line": 7,
         "path": "apps/remote/src/collaboration.ts",
-        "snippet": "881940b6"
+        "snippet": "1b5ae207"
       },
       {
         "contains": "'bun:sqlite'",
@@ -2455,7 +2455,7 @@
     "Hub": [
       {
         "contains": "export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth, hosted: HostedBackend) {",
-        "line": 55,
+        "line": 56,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "6cb2f676"
       },
@@ -2467,7 +2467,7 @@
       },
       {
         "contains": "session.workspace;res.json({connections:",
-        "line": 160,
+        "line": 162,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "b4293efd"
       },
@@ -2613,7 +2613,7 @@
       },
       {
         "contains": "configureRuntimeDatabase(db)",
-        "line": 31,
+        "line": 32,
         "path": "apps/remote/src/collaboration.ts",
         "snippet": "e6cd1d54"
       },
@@ -2641,7 +2641,7 @@
     "Worker": [
       {
         "contains": "async function runNext() {",
-        "line": 321,
+        "line": 323,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3bb67179"
       }
@@ -2753,7 +2753,7 @@
     "edge:Hub→Runtime": [
       {
         "contains": "queue.command(c.id,{type:'apply'",
-        "line": 411,
+        "line": 413,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "6f728463"
       }
@@ -2777,13 +2777,13 @@
     "edge:Worker→Engine": [
       {
         "contains": "new RepositoryEngine(source,adapter,analyzer)",
-        "line": 370,
+        "line": 372,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "3e9ebac6"
       },
       {
         "contains": "const instructions=target.syncAgentInstructions()",
-        "line": 374,
+        "line": 376,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "a1f0739f"
       }
@@ -2791,7 +2791,7 @@
     "edge:Worker→GitHub": [
       {
         "contains": "const pullRequest=await target.flush()",
-        "line": 383,
+        "line": 385,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "bf2ece14"
       }
@@ -2799,7 +2799,7 @@
     "edge:Worker→Runtime": [
       {
         "contains": "const job=queue.claim()",
-        "line": 323,
+        "line": 325,
         "path": "apps/remote/src/repositoryHub.ts",
         "snippet": "dc66051a"
       }
