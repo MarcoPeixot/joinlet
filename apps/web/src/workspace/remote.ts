@@ -106,7 +106,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     for (const change of changes) {
       if (!unanswered.has(change.path) || change.expected === undefined) continue;
       const stored = (await request(`${endpoint}&path=${encodeURIComponent(change.path)}`)).text as string | null;
-      if (stored === unanswered.get(change.path)) change.expected = stored;
+      // The baseline too: if this write also fails, the next one must still expect what is stored.
+      if (stored === unanswered.get(change.path)) { change.expected = stored; baseline.set(change.path, stored); }
       unanswered.delete(change.path);
     }
     let data: Record<string, unknown>;
@@ -189,6 +190,8 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
       }
     }
   };
+  /** GitHub mode's grouped writes that got no answer, every text tried. */
+  const lostWrites = new Map<string, Set<string | null>>();
   return identifyNavigation({
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
@@ -310,17 +313,40 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
             else if (!knownFiles.includes(path)) knownFiles.push(path);
           }
         };
+        /** Sent first and checked only if refused: a save made as the page closes cannot wait for a read. */
+        const send = async (items: typeof active): Promise<void> => {
+          try {
+            await post('/api/remote/workspace', { writes: items.map(toWrite) });
+          } catch (error) {
+            if (!(error instanceof StorageConflict)) {
+              for (const { path, text } of items) lostWrites.set(path, (lostWrites.get(path) ?? new Set()).add(text));
+              throw error;
+            }
+            let ours = false;
+            for (const { path } of items) {
+              const texts = lostWrites.get(path);
+              if (!texts) continue;
+              const stored = (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
+              // Any of them may be the one that was saved: a later one can have failed outright.
+              if (texts.has(stored)) { baseline.set(path, stored); ours = true; }
+              lostWrites.delete(path);
+            }
+            if (!ours) throw error;
+            return send(items);
+          }
+          for (const { path } of items) lostWrites.delete(path);
+        };
         const manifestEntry = active.find(({ path, text }) => path === MANIFEST_PATH && text !== null);
         if (manifestEntry) manifestWrites++;
         try {
-          await post('/api/remote/workspace', { writes: active.map(toWrite) });
+          await send(active);
           record(active);
           if (manifestEntry) manifestWrites++;
         } catch (error) {
           if (manifestEntry) manifestWrites++;
           if (!(error instanceof StorageConflict) || !manifestEntry) throw error;
           const others = active.filter(({ path }) => path !== MANIFEST_PATH);
-          if (others.length) { await post('/api/remote/workspace', { writes: others.map(toWrite) }); record(others); }
+          if (others.length) { await send(others); record(others); }
           await writeManifest(manifestEntry.text!);
         }
       },
