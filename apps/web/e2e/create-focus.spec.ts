@@ -102,21 +102,6 @@ test('slow typing across the whole wait keeps its order', async ({ page }) => {
   await expect.poll(() => lines(page, 'Devagar'), { timeout: 15_000 }).toEqual(['Devagar', '', text]);
 });
 
-test('a new diagram ignores what was typed while it was opening', async ({ page }) => {
-  await nodes(page).first().click();
-  const before = await nodes(page).count();
-  await side(page).getByRole('button', { name: 'Novo diagrama', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Nome do diagrama', exact: true }).fill('Vazio');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type('nip');
-  await page.keyboard.press('Delete');
-  await page.keyboard.press('Backspace');
-  await expect(page.locator('.react-flow').first()).toBeFocused();
-  await expect(nodes(page)).toHaveCount(0);
-  await page.getByRole('tab', { name: /Exemplo/ }).click();
-  await expect(nodes(page)).toHaveCount(before);
-});
-
 test('a document that does not open hands back what was typed', async ({ page }) => {
   test.setTimeout(60_000);
   await page.route(/DocumentEditor|DocView/, (route) => route.abort());
@@ -149,20 +134,25 @@ test.describe('in the cloud', () => {
     if (server && server.exitCode === null && !server.killed) { server.kill('SIGTERM'); await new Promise((done) => server.once('exit', done)); }
   });
 
-  test('a host 3 seconds away loses nothing and writes nothing into the previous document', async ({ page }) => {
-    test.setTimeout(120_000);
+  async function signUp(page: Page, address: string) {
     const password = randomUUID();
-    await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': '10.9.9.9' });
+    await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address });
     await page.goto(`${origin}/app/?lang=pt-BR`);
     await page.getByRole('button', { name: 'Criar uma conta' }).click();
     await page.getByLabel('E-mail', { exact: true }).fill(`${randomUUID()}@example.test`);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByLabel('Confirmar senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+  }
+  const slowHost = (page: Page) => page.route('**/api/remote/**', async (route) => { await new Promise((done) => setTimeout(done, 3000)); await route.continue(); });
+
+  test('a host 3 seconds away loses nothing and writes nothing into the previous document', async ({ page }) => {
+    test.setTimeout(120_000);
+    await signUp(page, '10.9.9.9');
     await name(page, 'documento', 'Antigo');
     await page.keyboard.type('fica aqui');
     await expect.poll(() => lines(page, 'Antigo'), { timeout: 20_000 }).toEqual(['Antigo', '', 'fica aqui']);
-    await page.route('**/api/remote/**', async (route) => { await new Promise((done) => setTimeout(done, 3000)); await route.continue(); });
+    await slowHost(page);
     await name(page, 'documento', 'Novo');
     await page.keyboard.type('primeira linha');
     await page.keyboard.press('Enter');
@@ -171,6 +161,29 @@ test.describe('in the cloud', () => {
     await expect(editor(page, 'Novo')).toBeFocused();
     await side(page).getByRole('button', { name: 'Antigo', exact: true }).click();
     await expect.poll(() => lines(page, 'Antigo'), { timeout: 20_000 }).toEqual(['Antigo', '', 'fica aqui']);
+  });
+
+  test('a new diagram ignores what was typed while the host was creating it', async ({ page }) => {
+    test.setTimeout(120_000);
+    await signUp(page, '10.9.9.8');
+    await name(page, 'diagrama', 'Antes');
+    await expect(page.locator('.react-flow').first()).toBeFocused({ timeout: 20_000 });
+    // The shared room of a just-created diagram takes a moment to accept edits.
+    await page.waitForTimeout(3000);
+    await page.keyboard.press('n');
+    await page.keyboard.press('Enter');
+    await expect(nodes(page)).toHaveCount(1);
+    await nodes(page).first().click();
+    await slowHost(page);
+    await name(page, 'diagrama', 'Vazio');
+    await page.keyboard.type('nip');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Backspace');
+    await expect(page.getByRole('tab', { name: /Vazio/ })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.react-flow').first()).toBeFocused();
+    await expect(nodes(page)).toHaveCount(0);
+    await side(page).getByRole('button', { name: 'Antes', exact: true }).click();
+    await expect(nodes(page)).toHaveCount(1, { timeout: 20_000 });
   });
 });
 
