@@ -4,8 +4,11 @@ const MAX_EDITS = 3_000;
 /** The range `[start, end)` of the base replaced by `add`. */
 interface Change { start: number; end: number; add: string[] }
 
-/** A flag or a joined emoji is one word, as is a letter with the accent written after it: never half of one. */
-const words = (text: string): string[] => text.match(/\p{RI}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[\p{L}\p{M}\p{N}_]+|\n|[^\S\n]+|./gu) ?? [];
+/**
+ * A flag or a joined emoji is one word, as is a letter with the accent written after it, and what punctuation holds
+ * together with no space (10.50, a date, an address): never half of one, or both sides' halves make a third value.
+ */
+const words = (text: string): string[] => text.match(/\p{RI}{2}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[\p{L}\p{M}\p{N}_]+(?:[.,:/@+?=&#%~'’-]+[\p{L}\p{M}\p{N}_]+)*|\n|[^\S\n]+|./gu) ?? [];
 const lines = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
 /**
@@ -163,7 +166,8 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
     for (const change of list) {
       for (; at < change.start; at++) out.push(from[at]!);
       for (const word of change.add) out.push(word);
-      at = change.end;
+      // Never back: what one side inserts where the other removes may come after the removal.
+      at = Math.max(at, change.end);
     }
     for (; at < end; at++) out.push(from[at]!);
     return out.join('');
@@ -202,8 +206,12 @@ export function mergeTexts(base: string, ours: string, theirs: string, behind = 
       // a line, live, theirs goes first: right after ours is where the person's cursor is, and it would split a word.
       const ownLine = (!start || from[start - 1] === '\n') && (start === from.length || from[start] === '\n');
       if (ownLine) merged = join(a, b, behind, a.endsWith('\n') ? '' : '\n');
-      else merged = behind || a.endsWith('\n') ? join(a, b, behind, '') : join(b, a, false, '');
-    } else merged = apply(group, start, end);
+      else merged = a.endsWith('\n') || (behind && !b.endsWith('\n')) ? join(a, b, behind, '') : join(b, a, behind, '');
+    } else {
+      // At one place, what is only inserted goes before what replaces or removes, whole lines first, whichever side it is.
+      const rank = (change: Change) => change.end > change.start ? 2 : change.add[change.add.length - 1] === '\n' ? 0 : 1;
+      merged = apply([...group].sort((x, y) => x.start - y.start || rank(x) - rank(y) || x.side - y.side), start, end);
+    }
     out += from.slice(done, start).join('') + merged;
     done = end;
   }
