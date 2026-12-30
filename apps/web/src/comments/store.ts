@@ -1,5 +1,5 @@
 import { uiText } from '../i18n';
-import { CommentError, applyCommentOp, commitComments, emptyComments, findMentions, liveMessages, liveThreads, listCommentFiles, mentionsFor, newThread, parseComments, parseCommentsPath } from '@strukt/workspace';
+import { CommentError, StorageRefused, applyCommentOp, commitComments, emptyComments, findMentions, liveMessages, liveThreads, listCommentFiles, mentionsFor, newThread, parseComments, parseCommentsPath } from '@strukt/workspace';
 import type { CommentAnchor, CommentKind, CommentMessage, CommentOp, CommentThread, CommentsFile, StorageAdapter } from '@strukt/workspace';
 import { createStore } from 'zustand/vanilla';
 import type { Who } from './identity';
@@ -35,9 +35,11 @@ export interface CommentsState {
 }
 
 export interface Outbox {
-  list(target: CommentTarget): CommentOp[];
-  add(target: CommentTarget, ops: readonly CommentOp[]): void;
-  remove(target: CommentTarget, ops: readonly CommentOp[]): void;
+  /** Where this person's unsent changes to `target` are kept; null when there is nowhere to keep them. */
+  slot(target: CommentTarget): string | null;
+  list(slot: string): CommentOp[];
+  add(slot: string, ops: readonly CommentOp[]): void;
+  remove(slot: string, ops: readonly CommentOp[]): void;
 }
 
 export interface CommentsDeps {
@@ -53,7 +55,7 @@ export interface CommentsDeps {
   seen: { get(key: string): number; set(key: string, at: number): void };
   /**
    * Changes not yet in the file, kept where a reload finds them. Replaying one that did get in changes nothing
-   * (`commitComments`), so an entry is only dropped once the write is confirmed, or refused in front of the person.
+   * (`commitComments`), so an entry is only dropped once the write is confirmed, or refused for good.
    */
   outbox?: Outbox;
   /** The names to look for in a comment's text, to record its mentions. */
@@ -69,6 +71,26 @@ const SCAN_FILES = 40;
 const initial = (): CommentsState => ({ target: null, file: emptyComments(), loaded: false, broken: null, warnings: [], error: null, active: null, draft: null, filter: 'open', tool: false, summary: {}, seenAt: 0 });
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** The operations that write something new, each from a box of its own. */
+type Posting = Extract<CommentOp, { op: 'thread' | 'reply' }>;
+const isPosting = (op: CommentOp): op is Posting => op.op === 'thread' || op.op === 'reply';
+const written = (op: Posting): CommentMessage => (op.op === 'thread' ? op.thread.messages[0]! : op.message);
+const boxOf = (op: Posting): string => (op.op === 'thread' ? `thread:${JSON.stringify(op.thread.anchor)}` : `reply:${op.thread}`);
+/** `before`, saying what `now` says: the same ids and dates, so it is the same comment. */
+const reworded = (before: Posting, now: Posting): Posting => {
+  const { mentions: _old, ...rest } = written(before);
+  const { text, mentions } = written(now);
+  const message = { ...rest, text, ...(mentions ? { mentions } : {}) };
+  return before.op === 'thread' ? { op: 'thread', thread: { ...before.thread, messages: [message] } } : { ...before, message };
+};
+/** `op` found nothing to change only because what it changes is still waiting to be sent. */
+const waits = (op: CommentOp, file: CommentsFile, kept: readonly CommentOp[]): boolean => {
+  if (op.op === 'thread') return false;
+  const thread = file.threads.find((entry) => entry.id === op.thread);
+  if (!thread) return kept.some((other) => other.op === 'thread' && other.thread.id === op.thread);
+  if (op.op !== 'edit' && op.op !== 'remove') return false;
+  return !thread.messages.some((entry) => entry.id === op.message) && kept.some((other) => other.op === 'reply' && other.message.id === op.message);
+};
 const tryApply = (file: CommentsFile, op: CommentOp): CommentsFile => { try { return applyCommentOp(file, op); } catch { return file; } };
 
 /**
@@ -87,7 +109,9 @@ export function createCommentsStore(deps: CommentsDeps) {
   let pending: CommentOp[] = [];
   let epoch = 0;
   let stops: Array<() => void> = [];
-  let jobs: Array<{ ops: CommentOp[]; done(ok: boolean): void; epoch: number }> = [];
+  let jobs: Array<{ ops: CommentOp[]; slot: string | null; done(ok: boolean): void; epoch: number }> = [];
+  /** What each open box sent and did not get saved: sent again from it, it is still that comment. */
+  const unsaved = new Map<string, Posting>();
   /** The open item's kept changes are still to be sent again (once its file has been read). */
   let resend = false;
   let draining = false;
@@ -109,9 +133,9 @@ export function createCommentsStore(deps: CommentsDeps) {
     const { target } = get();
     if (!resend || !target || parsed.broken || !deps.who().canWrite) return;
     resend = false;
-    const kept = deps.outbox?.list(target) ?? [];
+    const slot = deps.outbox?.slot(target);
     // One at a time: a change that no longer fits (its conversation is gone) does not hold the others back.
-    for (const op of kept) void submit([op]).then((ok) => { if (!ok) deps.outbox?.remove(target, [op]); });
+    for (const op of slot ? deps.outbox!.list(slot) : []) void submit([op]);
   };
 
   async function poll(): Promise<void> {
@@ -160,7 +184,10 @@ export function createCommentsStore(deps: CommentsDeps) {
         let ok = false;
         try {
           const result = await commitComments(adapter, target.kind, target.slug, job.ops, { wait: (attempt) => new Promise((resolve) => setTimeout(resolve, 40 * attempt + Math.random() * 60)) });
-          deps.outbox?.remove(target, job.ops);
+          if (job.slot && !result.refused.length) {
+            const kept = deps.outbox!.list(job.slot);
+            deps.outbox!.remove(job.slot, job.ops.filter((op) => !waits(op, result.file, kept)));
+          }
           if (job.epoch === epoch) {
             lastText = result.text;
             base = result.file;
@@ -169,13 +196,16 @@ export function createCommentsStore(deps: CommentsDeps) {
             if (!ok) deps.notify(result.refused[0]!.message);
           }
         } catch (error) {
-          if (job.epoch === epoch) {
-            // Said out loud, with the text still in the box: sending it again later would duplicate it.
-            deps.outbox?.remove(target, job.ops);
-            const message = error instanceof CommentError ? error.message : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
-            set({ error: message });
-            deps.notify(message);
-          }
+          // Only a refusal for good drops the copy: no network, a restart or a request cancelled by F5 keep it.
+          const refused = error instanceof StorageRefused;
+          if (refused && job.slot) deps.outbox!.remove(job.slot, job.ops);
+          // The browser's own words for "no answer" say nothing to the person.
+          const said = error instanceof TypeError || error instanceof SyntaxError ? uiText("Não foi possível salvar o comentário.") : uiText("Não foi possível salvar o comentário: {0}", [reason(error)]);
+          const message = error instanceof CommentError ? error.message
+            : refused || !job.slot ? said
+            : `${said} ${uiText("Ele fica guardado neste navegador e é enviado quando este item for aberto de novo.")}`;
+          if (job.epoch === epoch) set({ error: message });
+          deps.notify(message);
         }
         pending = pending.filter((op) => !job.ops.includes(op));
         if (job.epoch === epoch) show();
@@ -185,7 +215,7 @@ export function createCommentsStore(deps: CommentsDeps) {
   }
 
   /** Applies the changes on screen now and writes them; resolves true when they are in the file. */
-  function submit(ops: CommentOp[]): Promise<boolean> {
+  function submit(ops: CommentOp[], replaces: readonly CommentOp[] = []): Promise<boolean> {
     const { target, broken } = get();
     const who = deps.who();
     if (!target || !deps.adapter()) return Promise.resolve(false);
@@ -205,12 +235,46 @@ export function createCommentsStore(deps: CommentsDeps) {
       return Promise.resolve(false);
     }
     pending = [...pending, ...ops];
-    deps.outbox?.add(target, ops);
+    const slot = deps.outbox?.slot(target) ?? null;
+    if (slot) {
+      deps.outbox!.remove(slot, replaces);
+      deps.outbox!.add(slot, ops);
+    }
     show();
     return new Promise((done) => {
-      jobs.push({ ops, done, epoch });
+      jobs.push({ ops, slot, done, epoch });
       void drain().then(() => poll());
     });
+  }
+
+  /**
+   * Sends a new conversation or reply. When the same box (or a kept copy with the same words) already sent it without
+   * getting it saved, it goes under the same ids: it may have reached the file after all, and is never written twice.
+   */
+  async function post(made: Posting): Promise<{ ok: boolean; op: Posting }> {
+    const { target } = get();
+    const slot = target ? deps.outbox?.slot(target) : null;
+    const kept = slot ? deps.outbox!.list(slot) : [];
+    const box = boxOf(made);
+    const before = kept.filter(isPosting).find((op) => boxOf(op) === box && written(op).text === written(made).text) ?? unsaved.get(box);
+    let op = made;
+    let ops: CommentOp[] = [made];
+    let replaces: CommentOp[] = [];
+    if (before) {
+      const { id } = written(before);
+      const edits = kept.filter((other) => other.op === 'edit' && other.message === id);
+      const changed = written(before).text !== written(made).text;
+      op = changed ? reworded(before, made) : before;
+      ops = [op];
+      replaces = [before, ...edits];
+      // The first words may be in the file already: an edit puts the new ones over them.
+      if (changed || edits.length) ops.push({ op: 'edit', thread: op.op === 'thread' ? op.thread.id : op.thread, message: id, text: written(made).text, mentions: written(made).mentions ?? [], at: deps.now() });
+    }
+    const sent = epoch;
+    const ok = await submit(ops, replaces);
+    if (ok) unsaved.delete(box);
+    else if (sent === epoch) unsaved.set(box, op);
+    return { ok, op };
   }
 
   const textOps = (text: string): { text: string; mentions: string[] } => ({ text, mentions: findMentions(text, deps.names?.() ?? []) });
@@ -233,6 +297,7 @@ export function createCommentsStore(deps: CommentsDeps) {
       lastText = null;
       pending = [];
       jobs = [];
+      unsaved.clear();
       polling = false;
       resend = true;
       set({ ...initial(), summary: get().summary, filter: get().filter, target, seenAt: target ? deps.seen.get(targetKey(target)) : 0 });
@@ -250,10 +315,13 @@ export function createCommentsStore(deps: CommentsDeps) {
     detach: () => attach(null),
 
     setFilter: (filter: CommentsState['filter']) => set({ filter }),
-    open: (id: string | null) => set({ active: id, draft: id ? null : get().draft }),
-    startDraft: (anchor: CommentAnchor) => set({ draft: { anchor }, active: null, tool: false }),
+    open: (id: string | null) => {
+      if (id !== get().active) unsaved.clear();
+      set({ active: id, draft: id ? null : get().draft });
+    },
+    startDraft: (anchor: CommentAnchor) => { unsaved.clear(); set({ draft: { anchor }, active: null, tool: false }); },
     setTool: (tool: boolean) => set({ tool, draft: tool ? null : get().draft }),
-    cancelDraft: () => set({ draft: null }),
+    cancelDraft: () => { unsaved.clear(); set({ draft: null }); },
     /** The person looked at the comments: what mentions them is no longer new. */
     markSeen(): void {
       const { target } = get();
@@ -265,20 +333,21 @@ export function createCommentsStore(deps: CommentsDeps) {
 
     async createThread(anchor: CommentAnchor, text: string): Promise<boolean> {
       const id = deps.newId();
-      const ok = await submit([{ op: 'thread', thread: newThread({ id, anchor, message: message(text) }) }]);
-      if (ok) set({ draft: null, active: id });
+      const { ok, op } = await post({ op: 'thread', thread: newThread({ id, anchor, message: message(text) }) });
+      if (ok && op.op === 'thread') set({ draft: null, active: op.thread.id });
       return ok;
     },
     reply(threadId: string, text: string): Promise<boolean> {
       const thread = threadOf(threadId);
       if (!thread || thread.deleted !== undefined) return refuse(uiText("Esta conversa não existe mais."));
-      return submit([{ op: 'reply', thread: threadId, message: message(text) }]);
+      return post({ op: 'reply', thread: threadId, message: message(text) }).then((sent) => sent.ok);
     },
     edit(threadId: string, messageId: string, text: string): Promise<boolean> {
       const thread = threadOf(threadId);
-      if (!thread || !mayChange(messageOf(thread, messageId))) return refuse(uiText("Só dá para editar os próprios comentários."));
+      const entry = thread && messageOf(thread, messageId);
+      if (!thread || !mayChange(entry)) return refuse(uiText("Só dá para editar os próprios comentários."));
       const { text: clean, mentions } = textOps(text);
-      return submit([{ op: 'edit', thread: threadId, message: messageId, text: clean, mentions, at: deps.now() }]);
+      return submit([{ op: 'edit', thread: threadId, message: messageId, text: clean, mentions, at: Math.max(deps.now(), (entry!.edited ?? 0) + 1) }]);
     },
     remove(threadId: string, messageId: string): Promise<boolean> {
       const thread = threadOf(threadId);

@@ -76,7 +76,8 @@ export const comments = createCommentsStore({
     },
   },
   names: () => currentCandidates().map((person) => person.name),
-  outbox: createOutbox(() => workspace.storage(), local),
+  // The person as the session names them: a guest or a Cloud account by `member`, a GitHub repository by `account`.
+  outbox: createOutbox(() => workspace.storage(), local, () => { const session = collaborationSession(); return session?.member ?? session?.account; }),
 });
 
 export function useComments<T>(selector: (state: CommentsState) => T): T {
