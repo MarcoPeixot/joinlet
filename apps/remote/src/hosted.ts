@@ -52,7 +52,7 @@ export function createHostedBackend(
         "Too many sign-in attempts. Try again in a minute.",
       );
   };
-  const context = (cookies: string | undefined, requestedWorkspace?: string): HostedAccess | null => {
+  const context = (cookies: string | undefined, requestedWorkspace?: string, locale?: string): HostedAccess | null => {
     const guest = heldCookie(cookies, "joinlet_guest");
     if (guest) {
       const access = store.guest(guest);
@@ -69,7 +69,7 @@ export function createHostedBackend(
       session = token ? auth.webSession(token) : null;
     if (!session) return null;
     if (session.repo) return null;
-    const access = store.access(session, requestedWorkspace);
+    const access = store.access(session, requestedWorkspace, locale);
     access.valid = () => {
       const current = auth.webSession(token!);
       return !!current && !current.repo;
@@ -183,7 +183,8 @@ export function createHostedBackend(
           if (row.at + 60_000 < Date.now()) writeRates.delete(id);
       }
       const requestedWorkspace=req.header('x-joinlet-workspace') ?? (typeof req.query.workspace==='string'?req.query.workspace:typeof req.query.repo==='string'&&req.query.repo.startsWith('cloud:')?req.query.repo:typeof req.body?.repo==='string'&&req.body.repo.startsWith('cloud:')?req.body.repo:undefined);
-      const access = context(req.headers.cookie, requestedWorkspace);
+      // The app says which language it shows; an older tab only has the browser's.
+      const access = context(req.headers.cookie, requestedWorkspace, req.header('x-joinlet-locale') ?? req.header('accept-language'));
       const personal =
         req.path.startsWith("/api/settings") || req.path.startsWith("/api/ai/");
       if (personal) {
@@ -227,6 +228,10 @@ export function createHostedBackend(
           );
       }
       if (!access.valid()) throw new HostedError(401, "Sign in again.");
+      if(req.path==='/api/remote/import' && req.method==='POST') {
+        if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');
+        return res.status(201).json({id:store.importWorkspace(access.userId,req.body?.draft,req.body?.files)});
+      }
       if(req.path==='/api/remote/workspaces') {
         if(!access.owner||!access.userId)throw new HostedError(403,'Sign in to manage your workspaces.');
         if(req.method==='GET')return res.json({workspaces:store.listWorkspaces(access.userId),activeId:access.workspace});

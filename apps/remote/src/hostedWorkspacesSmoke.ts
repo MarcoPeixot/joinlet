@@ -87,6 +87,22 @@ try {
    const polled=await fetch(base+'/api/repository-connector/poll',{method:'POST',headers:{authorization:`Bearer ${connectors.get(scope)!.token}`,'content-type':'application/json'},body:'{}'});
    const data=await polled.json() as {commands:{type:string}[]};assert.deepEqual(data.commands.map(c=>c.type),scope===first?['pick']:[]);
  }
+ // A browser draft: one new workspace with exactly its files, however many times it is sent; nothing else changes.
+ const draft={draft:'a'.repeat(64),files:{'strukt.json':(await remote.hosted.store.adapter(second).read('strukt.json'))!,'docs/draft.md':'# Local draft\n'}};
+ const importer=remote.auth.accounts.register('import@example.test','synthetic')!,importing=remote.auth.createWebSession(importer.id);
+ const bring=(body:unknown,csrf=importing.csrf)=>fetch(base+'/api/remote/import',{method:'POST',headers:{cookie:`joinlet_session=${importing.token}`,'content-type':'application/json','x-strukt-csrf':csrf},body:JSON.stringify(body)});
+ const home=remote.hosted.store.workspaceFor(importer.id,'pt-BR,pt;q=0.9'),untouched=await remote.hosted.store.adapter(home).list();
+ assert.match((await remote.hosted.store.adapter(home).read('strukt.json'))!,/Meu workspace/);
+ assert.equal((await bring(draft,'wrong')).status,403);
+ assert.equal((await bring({...draft,files:{...draft.files,'../escape':'x'}})).status,400);
+ assert.equal((await bring({...draft,files:{'docs/draft.md':'no manifest'}})).status,400);
+ assert.equal(remote.hosted.store.listWorkspaces(importer.id,false).length,1);
+ const brought=await (await bring(draft)).json() as {id:string};
+ const again=await (await bring(draft)).json() as {id:string};
+ assert.equal(again.id,brought.id);
+ assert.equal(remote.hosted.store.listWorkspaces(importer.id,false).length,2);
+ assert.deepEqual((await remote.hosted.store.adapter(brought.id).list()).sort(),['docs/draft.md','strukt.json']);
+ assert.deepEqual(await remote.hosted.store.adapter(home).list(),untouched);
  console.log('Joinlet multiple workspaces smoke passed: legacy migration, existing identity and invitations, scoped connections, isolated writes, CSRF and guest restrictions.');
 } finally {
  remote.drain();server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));remote.auth.close();await rm(dir,{recursive:true,force:true});

@@ -28,6 +28,7 @@ export function createAccountDeletion(auth: RemoteAuth, encryptionKey: string, a
     for (const table of ['hosted_invites', 'hosted_files', 'hosted_audit', 'repository_archives']) db.query(`DELETE FROM ${table} WHERE workspace IN ${IN}`).run(scopes);
     for (const table of ['collaboration_updates', 'collaboration_rooms']) if (exists(table)) db.query(`DELETE FROM ${table} WHERE ${ROOM}`).run(scopes);
     db.query('DELETE FROM hosted_workspaces WHERE owner=?').run(id);
+    db.query('DELETE FROM hosted_imports WHERE owner=?').run(id);
     db.query('DELETE FROM hosted_settings WHERE user=?').run(id);
     db.query('DELETE FROM beta_workspaces WHERE owner=?').run(String(id));
 

@@ -114,6 +114,7 @@ async function populate(id: number, tag: 'a' | 'b') {
   db.query('INSERT INTO repository_oauth(state,owner,session,expires,workspace) VALUES (?,?,?,?,?)').run(`oauth-${tag}`, id, tokenHash(session.token), time + 600_000, first);
   db.query('INSERT INTO repository_pairing(code,owner,workspace,expires,version) VALUES (?,?,?,?,?)').run(`pairing-${tag}`, id, first, time + 600_000, 0);
   db.query('INSERT INTO repository_archives(workspace,files) VALUES (?,?)').run(second, '{}');
+  db.query('INSERT INTO hosted_imports(owner,draft,workspace) VALUES (?,?,?)').run(id, `draft-${tag}`, second);
   db.query('INSERT INTO repository_analysis_cache(key,value,created) VALUES (?,?,?)').run(`cache-${tag}`, values.seal('{"files":[]}', `repository-analysis:${id}`), time);
   needles.push(`reply-${tag}`, `oauth-${tag}`, `pairing-${tag}`, `cache-${tag}`);
   // Live editing: a room per socket, plus a stored room with a pending update.

@@ -159,7 +159,8 @@ export const uiStore = createStore<UiState>()(() => ({
   diagramTrail: [],
   sidebarWidth: Math.max(220, Math.min(360, Number(readPref('strukt:sidebar-width')) || 260)),
   dockWidth: Math.max(320, Math.min(640, Number(readPref('strukt:dock-width')) || 384)),
-  sidebarOpen: readPref(SIDEBAR_KEY) === 'open' || (readPref(SIDEBAR_KEY) === null && !isMobileViewport()),
+  // On a phone the sidebar is a drawer over the work: it always starts closed, so a reload shows the diagram.
+  sidebarOpen: !isMobileViewport() && readPref(SIDEBAR_KEY) !== 'closed',
   codeWidth: Number(readPref(CODE_WIDTH_KEY) ?? CODE_WIDTH.initial) || CODE_WIDTH.initial,
   // Off by default on phones: 175 px of minimap is ~45% of the screen width.
   minimap: readPref(MINIMAP_KEY) === null ? !isMobileViewport() : readPref(MINIMAP_KEY) !== 'off',
@@ -335,7 +336,7 @@ export function toggleSection(kind: SidebarSection): void {
 export function toggleSidebar(): void {
   const open = !uiStore.getState().sidebarOpen;
   uiStore.setState({ sidebarOpen: open });
-  writePref(SIDEBAR_KEY, open ? 'open' : 'closed');
+  if (!isMobileViewport()) writePref(SIDEBAR_KEY, open ? 'open' : 'closed');
 }
 
 /** Picking an item on a phone dismisses the overlay sidebar; not saved, so it does not change the desktop preference. */
