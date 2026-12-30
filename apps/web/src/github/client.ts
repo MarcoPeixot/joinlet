@@ -60,15 +60,15 @@ const post = (path: string, body: unknown, fetchFn: Fetch, signal?: AbortSignal)
 
 /** The open PR published from the current branch, as the server sees it. */
 export interface PublishedPr { url: string; conflict: boolean }
-export type GitStatusData = { repo: GitRepo; changes: GitChange[]; pr?: PublishedPr | null; publishing?: boolean };
+export type GitStatusData = { repo: GitRepo; changes: GitChange[]; pr?: PublishedPr | null; publishing?: boolean; stranded?: string | null };
 
 export async function requestGitStatus(dir: string, fetchFn: Fetch = defaultFetch, signal?: AbortSignal): Promise<GithubReply<GitStatusData>> {
   const res = await call(`/api/git/status?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, fetchFn, signal);
   if (res.kind === 'offline') return res;
   if (res.status >= 400) return failure(res.status, res.data);
-  const { repo, changes, pr, publishing } = res.data as Partial<GitStatusData>;
+  const { repo, changes, pr, publishing, stranded } = res.data as Partial<GitStatusData>;
   if (!repo || !Array.isArray(changes)) return { kind: 'error', message: uiText("Resposta inválida do servidor.") };
-  return { kind: 'ok', repo, changes, pr, publishing };
+  return { kind: 'ok', repo, changes, pr, publishing, stranded };
 }
 
 /** The badge poll: pending changes only (no gh calls, no repo info). */

@@ -109,6 +109,7 @@ function GithubPanelBody() {
   const publishedUrl = useGithub((s) => s.publishedUrl);
   const publishError = useGithub((s) => s.publishError);
   const prConflict = useGithub((s) => s.prConflict);
+  const stranded = useGithub((s) => s.stranded);
   const prText = useGithub((s) => s.prText);
   const prStatus = useGithub((s) => s.prStatus);
   const [path, setPath] = useState(repoPath);
@@ -253,6 +254,10 @@ function GithubPanelBody() {
             </p>
             {prConflict && <p role="alert" className="text-caption text-danger">{uiText("Este PR tem conflito com a branch de destino. Abra o PR no GitHub e use \"Resolve conflicts\"; depois atualize este painel.")}</p>}
           </section>
+        )}
+
+        {repo && stranded && (
+          <p role="alert" className="text-caption text-danger">{uiText("Há uma publicação não enviada na branch {0}. Troque para ela em \"Gerenciar branches locais\" e publique.", [stranded])}</p>
         )}
 
         {repo && changes.length > 0 && (

@@ -109,7 +109,7 @@ const statusRunner = () =>
       { when: (cmd, args) => cmd === 'git' && args[0] === 'branch', result: ok('feat/arch\n') },
       { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
       { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('x/y\nmain\n') },
-      { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n?? .arch/docs/novo.md\n') },
+      { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0?? .arch/docs/novo.md\0') },
     ],
   });
 
@@ -143,7 +143,7 @@ describe('gitChanges (light badge poll)', () => {
   const changesRunner = (calls: FakeCall[]) =>
     fakeRunner({
       calls,
-      responses: [{ when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') }],
+      responses: [{ when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0') }],
     });
 
   it('only reads the local repository: git, never gh', async () => {
@@ -235,7 +235,7 @@ describe('gitDiff', () => {
         { when: (cmd, args) => cmd === 'git' && args[0] === 'branch', result: ok('main\n') },
         { when: (cmd, args) => cmd === 'gh' && args[0] === 'auth', result: ok('ok') },
         { when: (cmd, args) => cmd === 'gh' && args[0] === 'repo', result: ok('x/y\nmain\n') },
-        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\n') },
+        { when: (cmd, args) => cmd === 'git' && args[0] === 'status', result: ok(' M .arch/diagrams/a.strukt.json\0') },
       ],
     });
     const result = await gitDiff(runner, dir);
@@ -297,6 +297,36 @@ describe('gitPublish and gitPrStatus', { timeout: 30_000 }, () => {
     expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
     expect(repo.git('status', '--porcelain')).toBe('');
     expect(repo.git('log', '-1', '--format=%s')).toBe('docs(arch): Nota');
+  });
+
+  const merged = async () => {
+    const repo = publishRepo({ '.arch/strukt.json': '{"version":1,"name":"Loja","diagrams":[],"docs":[],"sketches":[]}\n', '.arch/docs/apagar.md': '# A\n', '.arch/docs/antigo.md': '# B\n' });
+    dirs.push(repo.home);
+    const publishAndMerge = async () => {
+      const done = await gitPublish(repo.runner, { dir: repo.dir, title: 'Nota' });
+      repo.sh(repo.origin, 'update-ref', 'refs/heads/main', done.ok ? done.branch : 'missing');
+    };
+    return { repo, publishAndMerge };
+  };
+
+  it('pulls after a merged deletion and rename', async () => {
+    const { repo, publishAndMerge } = await merged();
+    await rm(join(repo.dir, '.arch/docs/apagar.md'));
+    repo.git('mv', '.arch/docs/antigo.md', '.arch/docs/novo.md');
+    await publishAndMerge();
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toEqual({ ok: true });
+    expect(repo.git('status', '--porcelain')).toBe('');
+    expect(repo.git('ls-files', '.arch/docs')).toBe('.arch/docs/novo.md');
+  });
+
+  it('never drops something staged that differs from what is coming', async () => {
+    const { repo, publishAndMerge } = await merged();
+    repo.write('.arch/docs/apagar.md', 'preparado\n');
+    repo.git('add', '.arch/docs/apagar.md');
+    repo.write('.arch/docs/apagar.md', 'publicado\n');
+    await publishAndMerge();
+    expect(await updateGitWorktree(repo.runner, repo.dir, 'pull', 'main')).toMatchObject({ ok: false, error: expect.stringContaining('mudanças locais') });
+    expect(repo.git('show', ':.arch/docs/apagar.md')).toBe('preparado');
   });
 
   it('reports the PR status', async () => {
