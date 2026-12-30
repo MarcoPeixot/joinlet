@@ -1,6 +1,6 @@
 import { CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, DIRECTIONS, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, edgeId, emptyModel, isAncestor, own, suggest } from '@strukt/core';
 import type { Connector, DiagramElement, DiagramModel, DiagramStyle, Diagnostic, EdgeEl, ID, Span } from '@strukt/core';
-import { Scanner, locate, spanOf } from './scanner';
+import { Scanner, locator, spanOf } from './scanner';
 
 export interface DslDiagnostic extends Diagnostic {
   span: Span;
@@ -59,9 +59,12 @@ class Parser {
   private readonly model = emptyModel();
   private readonly diagnostics: DslDiagnostic[] = [];
   private readonly edgeIds = new Set<ID>();
+  private readonly nextEdgeNumber = new Map<string, number>();
+  private readonly positionAt: ReturnType<typeof locator>;
 
   constructor(text: string) {
     this.s = new Scanner(text);
+    this.positionAt = locator(text);
   }
 
   run(): ParseResult {
@@ -71,7 +74,7 @@ class Parser {
   }
 
   private report(severity: Diagnostic['severity'], span: Span, message: string): void {
-    this.diagnostics.push({ severity, message, span, ...locate(this.s.text, span.from) });
+    this.diagnostics.push({ severity, message, span, ...this.positionAt(span.from) });
   }
 
   private fail(span: Span, message: string): ParseError {
@@ -383,7 +386,7 @@ class Parser {
       this.report('error', span, 'Uma conexão precisa ligar dois elementos diferentes.');
       return;
     }
-    const id = edgeId(from, to, this.edgeIds);
+    const id = edgeId(from, to, this.edgeIds, this.nextEdgeNumber);
     this.edgeIds.add(id);
     const edge: EdgeEl = { id, from, to, connector, span };
     if (label) edge.label = label;

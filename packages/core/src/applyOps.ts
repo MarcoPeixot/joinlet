@@ -37,10 +37,10 @@ export function applyOps(model: DiagramModel, ops: readonly DiagramOp[]): ApplyR
   const draft = structuredClone(model);
   const origin = new Map(draft.edges.map((edge) => [edge, edge.id]));
   // Edge ids taken so far, kept across consecutive `connect`s (rebuilding it per op is O(E²) on big batches).
-  const batch: { taken?: Set<ID> } = {};
+  const batch: Batch = {};
   for (const [index, op] of ops.entries()) {
     try {
-      if (op.op !== 'connect') batch.taken = undefined;
+      if (op.op !== 'connect') delete batch.connect;
       applyOne(draft, op, batch);
     } catch (err) {
       if (err instanceof OpError) return { ok: false, error: { opIndex: index, message: err.message } };
@@ -62,9 +62,10 @@ export function applyOps(model: DiagramModel, ops: readonly DiagramOp[]): ApplyR
  */
 export function normalizeEdgeIds(model: DiagramModel): DiagramModel {
   const taken = new Set<ID>();
+  const next = new Map<string, number>();
   let changed = false;
   const edges = model.edges.map((edge) => {
-    const id = edgeId(edge.from, edge.to, taken);
+    const id = edgeId(edge.from, edge.to, taken, next);
     taken.add(id);
     if (id === edge.id) return edge;
     changed = true;
@@ -116,7 +117,12 @@ function edgeIds(d: DiagramModel, except?: ID): Set<ID> {
   return ids;
 }
 
-function applyOne(d: DiagramModel, op: DiagramOp, batch: { taken?: Set<ID> }): void {
+/** What consecutive `connect`s share: the ids in use and where the numbering of each pair stopped. */
+interface Batch {
+  connect?: { taken: Set<ID>; next: Map<string, number> };
+}
+
+function applyOne(d: DiagramModel, op: DiagramOp, batch: Batch): void {
   switch (op.op) {
     case 'add_node': {
       assertDescription(op.description);
@@ -153,8 +159,8 @@ function applyOne(d: DiagramModel, op: DiagramOp, batch: { taken?: Set<ID> }): v
       if (op.toPort) oneOf(op.toPort, PORTS, 'toPort');
       if (op.fromCardinality) oneOf(op.fromCardinality, CARDINALITIES, 'fromCardinality');
       if (op.toCardinality) oneOf(op.toCardinality, CARDINALITIES, 'toCardinality');
-      const taken = (batch.taken ??= edgeIds(d));
-      const id = edgeId(op.from, op.to, taken);
+      const { taken, next } = (batch.connect ??= { taken: edgeIds(d), next: new Map() });
+      const id = edgeId(op.from, op.to, taken, next);
       taken.add(id);
       d.edges.push(compact<EdgeEl>({
         id, from: op.from, to: op.to, connector, label: op.label, color: op.color, fromPort: op.fromPort, toPort: op.toPort,
@@ -238,10 +244,11 @@ function applyOne(d: DiagramModel, op: DiagramOp, batch: { taken?: Set<ID> }): v
       // Only the renamed element's edges change id mid-batch; the rest keep theirs until commit.
       const touches = (e: EdgeEl) => e.from === op.id || e.to === op.id;
       const taken = new Set(d.edges.filter((e) => !touches(e)).map((e) => e.id));
+      const next = new Map<string, number>();
       for (const edge of d.edges.filter(touches)) {
         if (edge.from === op.id) edge.from = op.to;
         if (edge.to === op.id) edge.to = op.to;
-        edge.id = edgeId(edge.from, edge.to, taken);
+        edge.id = edgeId(edge.from, edge.to, taken, next);
         taken.add(edge.id);
       }
       return;

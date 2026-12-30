@@ -1603,12 +1603,12 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_e27f3faa9152db`: `packages/core/src/geometry.ts#L1` — trecho esperado: `import { own } from './ids';`
 - `repo_e27f3faa9152db`: `packages/core/src/ids.ts#L1` — trecho esperado: `import type { ID } from './model';`
 - `repo_e27f3faa9152db`: `packages/core/src/index.ts#L1` — trecho esperado: `export const STRUKT_FORMAT_VERSION = 1;`
+- `repo_e27f3faa9152db`: `packages/core/src/lines.ts#L1` — trecho esperado: `/** Line (1-based) and start of the line holding each index. The text is scanned once, on the first call. */`
 - `repo_e27f3faa9152db`: `packages/core/src/model.ts#L1` — trecho esperado: `export type ID = string;`
-- `repo_e27f3faa9152db`: `packages/core/src/placement.ts#L1` — trecho esperado: `import type { Rect, Size } from './geometry';`
 - `repo_e86a0d465b5caa`: `packages/json/package.json#L2` — trecho esperado: `"name": "@strukt/json",`
 - `repo_e86a0d465b5caa`: `packages/json/src/index.ts#L1` — trecho esperado: `export { printDiagramJson, DIAGRAM_JSON_VERSION, SCHEMA_REF } from './print';`
 - `repo_e86a0d465b5caa`: `packages/json/src/parse.ts#L1` — trecho esperado: `import {`
-- `repo_e86a0d465b5caa`: `packages/json/src/parseJson.ts#L1` — trecho esperado: `import type { Span } from '@strukt/core';`
+- `repo_e86a0d465b5caa`: `packages/json/src/parseJson.ts#L1` — trecho esperado: `import { lineLocator } from '@strukt/core';`
 - `repo_e86a0d465b5caa`: `packages/json/src/print.ts#L1` — trecho esperado: `import { DEFAULT_STYLE, own, validParents } from '@strukt/core';`
 - `repo_e86a0d465b5caa`: `packages/json/src/schema.ts#L1` — trecho esperado: `import { CARDINALITIES, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DIRECTIONS, SHAPES, STYLE_MODES, TYPEFACES } from '@strukt/core';`
 - `repo_e86a0d465b5caa`: `packages/json/src/validate.ts#L1` — trecho esperado: `import type { Span } from '@strukt/core';`

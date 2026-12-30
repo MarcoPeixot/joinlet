@@ -21,11 +21,17 @@ export function uniqueName(base: string, taken: (name: string) => boolean): stri
   }
 }
 
-export function edgeId(from: ID, to: ID, taken: ReadonlySet<string>): ID {
+/**
+ * `next` remembers, per pair, where the last search stopped. Pass the same map only while `taken` just grows: every
+ * number below it is then still taken, so the answer is the one a search from 2 would give.
+ */
+export function edgeId(from: ID, to: ID, taken: ReadonlySet<string>, next?: Map<string, number>): ID {
   const base = `${from}→${to}`;
   if (!taken.has(base)) return base;
-  for (let i = 2; ; i++) {
+  for (let i = next?.get(base) ?? 2; ; i++) {
     const candidate = `${base}#${i}`;
-    if (!taken.has(candidate)) return candidate;
+    if (taken.has(candidate)) continue;
+    next?.set(base, i);
+    return candidate;
   }
 }

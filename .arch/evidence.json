@@ -2158,16 +2158,16 @@
         "snippet": "d795539b"
       },
       {
+        "contains": "/** Line (1-based) and start of the line holding each index. The text is scanned once, on the first call. */",
+        "line": 1,
+        "path": "packages/core/src/lines.ts",
+        "snippet": "9310df97"
+      },
+      {
         "contains": "export type ID = string;",
         "line": 1,
         "path": "packages/core/src/model.ts",
         "snippet": "6f3c2423"
-      },
-      {
-        "contains": "import type { Rect, Size } from './geometry';",
-        "line": 1,
-        "path": "packages/core/src/placement.ts",
-        "snippet": "4429e336"
       }
     ],
     "repo_e86a0d465b5caa": [
@@ -2190,10 +2190,10 @@
         "snippet": "a73d9b3e"
       },
       {
-        "contains": "import type { Span } from '@strukt/core';",
+        "contains": "import { lineLocator } from '@strukt/core';",
         "line": 1,
         "path": "packages/json/src/parseJson.ts",
-        "snippet": "a628cfe4"
+        "snippet": "d015758f"
       },
       {
         "contains": "import { DEFAULT_STYLE, own, validParents } from '@strukt/core';",

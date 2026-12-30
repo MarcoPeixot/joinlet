@@ -34,3 +34,4 @@ export * from './aiProviders';
 
 export { catalogMatches } from './catalogSearch';
 export * from './textMerge';
+export * from './lines';
