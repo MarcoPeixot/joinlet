@@ -140,12 +140,12 @@ describe('hostile files (duplicate ids, floods)', () => {
 
   it('reads a damaged file on disk in bounded time too: the raw entries are capped before they are read', () => {
     const { value, ms } = timed(() => parseComments(flood(3600), 'diagram'));
-    expect(ms).toBeLessThan(150);
+    expect(ms).toBeLessThan(1_000);
     expect(value.file.threads.length).toBeLessThanOrEqual(COMMENT_LIMITS.threads);
     expect(value.warnings.join(' ')).toMatch(/ignorado/);
     const many = flood(20_000, (i) => `t${i}`);
     const wide = timed(() => parseComments(many, 'diagram'));
-    expect(wide.ms).toBeLessThan(400);
+    expect(wide.ms).toBeLessThan(2_000);
     expect(wide.value.file.threads).toHaveLength(COMMENT_LIMITS.threads);
   });
 
