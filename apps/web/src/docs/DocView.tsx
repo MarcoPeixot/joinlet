@@ -186,6 +186,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
     sharedRef.current = shared;
     setReady(false);
     setSaved(false);
+    /** Where this person last was, as announced to the others. */
+    let cursor: Parameters<CollaborationClient['setPresence']>[0] = null;
     let preview: EditorView | null = null;
     const place = `doc:${session?.repo ?? source?.label}:${slug}`;
     let previewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -267,7 +269,8 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
               // Where this person's cursor is, for the others (only after the text itself reached the shared doc).
               if (shared && !applying && (update.docChanged || update.selectionSet) && update.view.hasFocus) {
                 const { anchor, head } = update.state.selection.main;
-                shared.setPresence({ doc: selectionPresence(ytext!, anchor, head) });
+                cursor = { doc: selectionPresence(ytext!, anchor, head) };
+                shared.setPresence(cursor);
               }
             }),
           ],
@@ -311,6 +314,9 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       });
     };
     ytext?.observe(refreshCursors);
+    // A doc in a hidden editor tab stays mounted: its cursor leaves with it and comes back with it.
+    const shown = shared ? new IntersectionObserver(([entry]) => shared.setPresence(entry!.isIntersecting ? cursor : null)) : null;
+    shown?.observe(host.current!);
     const stopCursors = shared ? shared.subscribe(refreshCursors) : () => {};
     const stopReady = shared ? shared.subscribe(() => {
       setStatus(shared.status);
@@ -352,6 +358,7 @@ export function DocView({ slug, active = true, heading, actions, activate, onEdi
       clearTimeout(previewTimer);
       preview?.destroy();
       stopCursors();
+      shown?.disconnect();
       ytext?.unobserve(refreshCursors);
       shared?.setPresence(null);
       stopWorkspace();
