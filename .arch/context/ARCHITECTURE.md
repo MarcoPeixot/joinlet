@@ -1570,11 +1570,11 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaboration.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationEntry.ts#L1` — trecho esperado: `export * from './collaboration';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationFiles.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
+- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationMerge.ts#L1` — trecho esperado: ``/** Past this many differences the changed region is not aligned (see `changes`). */``
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationPresence.ts#L1` — trecho esperado: `/**`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationRoom.ts#L1` — trecho esperado: `import * as Y from 'yjs';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSanitize.ts#L1` — trecho esperado: `import { CARDINALITIES, validTableFields, LAYOUT_ROLES, PRESENTATIONS, PORTS, COLOR_MODES, CONNECTORS, DEFAULT_STYLE, DIRECTIONS, RESERVED_NAME, SHAPES, STYLE_MODES, TYPEFACES, own, validParents } from '@strukt/core';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationSqlite.ts#L1` — trecho esperado: `import type { Database } from 'bun:sqlite';`
-- `repo_d4ff4b28356bed`: `packages/workspace/src/collaborationStore.ts#L1` — trecho esperado: `import { writeBatch } from './repository/transaction';`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L3` — trecho esperado: `'node:fs/promises'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/fs.ts#L4` — trecho esperado: `'node:path'`
 - `repo_d4ff4b28356bed`: `packages/workspace/src/health.ts#L1` — trecho esperado: `import { open, readFile, realpath, stat } from 'node:fs/promises';`

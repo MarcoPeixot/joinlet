@@ -1845,6 +1845,12 @@
           "snippet": "cfad178e"
         },
         {
+          "contains": "/** Past this many differences the changed region is not aligned (see `changes`). */",
+          "line": 1,
+          "path": "packages/workspace/src/collaborationMerge.ts",
+          "snippet": "80b4cdde"
+        },
+        {
           "contains": "/**",
           "line": 1,
           "path": "packages/workspace/src/collaborationPresence.ts",
@@ -1867,12 +1873,6 @@
           "line": 1,
           "path": "packages/workspace/src/collaborationSqlite.ts",
           "snippet": "1b6d2440"
-        },
-        {
-          "contains": "import { writeBatch } from './repository/transaction';",
-          "line": 1,
-          "path": "packages/workspace/src/collaborationStore.ts",
-          "snippet": "2942bd32"
         },
         {
           "contains": "'node:fs/promises'",
