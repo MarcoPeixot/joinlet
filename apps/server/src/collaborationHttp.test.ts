@@ -132,6 +132,11 @@ describe('the read-only link', () => {
     const accepted = (await call(`/join?token=${VIEW}&go=1`, { headers: browser }))!;
     expect(accepted.headers.get('location')).toBe('/app/');
     expect(accepted.headers.get('set-cookie')).toContain(`strukt_collab=${VIEW}`);
+    // Another site cannot skip it, by a link or by a form.
+    const outside = (await call(`/join?token=${VIEW}&go=1`, { headers: { ...browser, 'sec-fetch-site': 'cross-site' } }))!;
+    expect(outside.headers.get('location')).toContain('#join=');
+    const posted = (await call(`/join?token=${VIEW}`, { method: 'POST', headers: { cookie: '' } }))!;
+    expect([posted.status, posted.headers.get('set-cookie')]).toEqual([405, null]);
     // The same invite again, and anything that is not a browser, enter as before.
     expect((await call(`/join?token=${TOKEN}`, { headers: browser }))!.headers.get('location')).toBe('/app/');
     expect((await call(`/join?token=${VIEW}`))!.headers.get('location')).toBe('/app/');

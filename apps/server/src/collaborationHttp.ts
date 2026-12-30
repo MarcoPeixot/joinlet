@@ -394,6 +394,8 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
     const url = new URL(request.url);
     const ip = addressOf(request, info);
     if (url.pathname === '/join') {
+      // Entering is a navigation: another site's form would arrive without the cookie that says who this browser is.
+      if (request.method !== 'GET') return response({ error: 'Método não permitido.' }, 405);
       const entered = authenticate(request, url.searchParams.get('token'), ip);
       if (entered instanceof Response) return entered;
       const { invite } = entered;
@@ -402,7 +404,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       const before = cookie(request.headers.get('cookie'));
       const old = before && before !== invite.token ? options.invites.resolve(before) : null;
       const wantsPage = (request.headers.get('accept') ?? '').includes('text/html');
-      if (old && old.status !== 'unknown' && wantsPage && !url.searchParams.has('go')) {
+      if (old && old.status !== 'unknown' && wantsPage && (!url.searchParams.has('go') || request.headers.get('sec-fetch-site') === 'cross-site')) {
         return new Response(null, { status: 302, headers: {
           location: `/app/#join=${encodeURIComponent(`/join?token=${encodeURIComponent(invite.token)}`)}`,
           // Lets the app load while the old invite, which still says who typed, is over.
