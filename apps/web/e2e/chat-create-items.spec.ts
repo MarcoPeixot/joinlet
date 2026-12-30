@@ -19,6 +19,7 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Meus projetos', exact: true }).click();
   await page.getByRole('button', { name: 'Novo workspace', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Novo workspace', exact: true });
+  await dialog.getByRole('tab', { name: 'Neste navegador' }).click();
   await dialog.getByRole('textbox', { name: 'Nome do workspace' }).fill('Transcrição');
   await dialog.getByRole('button', { name: 'Criar workspace' }).click();
   await expect(dialog).toHaveCount(0);
@@ -49,6 +50,9 @@ test('chat creates complete content and folders from an empty workspace, opens d
   await send(page);
   await expect.poll(async () => JSON.parse((await readFile(page, 'strukt.json'))!).diagrams).toHaveLength(1);
   await page.reload();
+  // The reload comes back to the Overview, where the chat left it; the diagram opens from the sidebar.
+  await expect(page.locator('.react-flow__node[data-id="diagram:arquitetura"]')).toBeVisible();
+  await page.getByRole('group', { name: 'Pasta Arquitetura' }).first().getByRole('button', { name: 'Arquitetura', exact: true }).click();
   await expect(page.locator('.react-flow__node[data-id="Áudio"]')).toBeVisible();
   const manifest = JSON.parse((await readFile(page, 'strukt.json'))!);
   expect(manifest.docs[0]?.folder).toBe('Planejamento'); expect(manifest.sketches[0]?.folder).toBe('Arquitetura');

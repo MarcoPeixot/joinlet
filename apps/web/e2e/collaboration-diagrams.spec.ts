@@ -2,7 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { startCollabHost } from './support/collabHost';
+import { portugueseContext, startCollabHost } from './support/collabHost';
 import type { CollabHost } from './support/collabHost';
 import { itemAction } from './sidebarMenu';
 
@@ -38,13 +38,13 @@ async function expectDisk(expected: Record<string, string[]>) {
 
 test('switching, creating and deleting diagrams never writes one diagram into another (two real guests)', async ({ browser }) => {
   test.setTimeout(120_000);
-  const [first, second] = [await browser.newContext(), await browser.newContext()];
+  const [first, second] = [await portugueseContext(browser), await portugueseContext(browser)];
   const [a, b] = [await first.newPage(), await second.newPage()];
   await Promise.all([a.goto(host.invite), b.goto(host.invite)]);
   await Promise.all([a, b].map((page) => expect(sidebar(page)).toBeVisible()));
 
   // Both open Mapa and wait until it is live; then A leaves for Outro (the P0: this used to copy Outro over Mapa).
-  await Promise.all([a, b].map((page) => sidebar(page).getByRole('button', { name: 'Mapa' }).click()));
+  await Promise.all([a, b].map((page) => sidebar(page).getByRole('button', { name: 'Mapa', exact: true }).click()));
   await expect(nodes(a)).toHaveCount(3);
   await expect(nodes(b)).toHaveCount(3);
   await editable(a);
@@ -55,7 +55,7 @@ test('switching, creating and deleting diagrams never writes one diagram into an
   await expectDisk({ mapa: ['Web', 'API', 'Banco'], outro: ['A', 'B'] });
 
   // Back to Mapa: Outro must not inherit Mapa's nodes.
-  await sidebar(a).getByRole('button', { name: 'Mapa' }).click();
+  await sidebar(a).getByRole('button', { name: 'Mapa', exact: true }).click();
   await expect(nodes(a)).toHaveCount(3);
   await expectDisk({ mapa: ['Web', 'API', 'Banco'], outro: ['A', 'B'] });
 
@@ -73,7 +73,7 @@ test('switching, creating and deleting diagrams never writes one diagram into an
   expect(await onDisk('mapa')).toEqual(['API', 'Banco', 'Web']);
 
   // Creating a diagram while in Mapa must not empty Mapa.
-  await sidebar(a).getByRole('button', { name: 'Mapa' }).click();
+  await sidebar(a).getByRole('button', { name: 'Mapa', exact: true }).click();
   await expect(nodes(a)).toHaveCount(3);
   await editable(a);
   await a.waitForTimeout(1500);
@@ -85,7 +85,7 @@ test('switching, creating and deleting diagrams never writes one diagram into an
   expect(await onDisk('mapa')).toEqual(['API', 'Banco', 'Web']);
 
   // Back to Mapa and Outro: the files are still what the guests drew.
-  await sidebar(a).getByRole('button', { name: 'Mapa' }).click();
+  await sidebar(a).getByRole('button', { name: 'Mapa', exact: true }).click();
   await expect(nodes(a)).toHaveCount(3);
   await expect(nodes(b)).toHaveCount(3);
   expect(await onDisk('mapa')).toEqual(['API', 'Banco', 'Web']);
@@ -98,7 +98,7 @@ const manifestSlugs = async () => (JSON.parse(await readFile(arch('strukt.json')
 
 test('two guests creating items back to back both keep them, and each sidebar shows the other\'s items (P1 manifest)', async ({ browser }) => {
   test.setTimeout(90_000);
-  const [first, second] = [await browser.newContext(), await browser.newContext()];
+  const [first, second] = [await portugueseContext(browser), await portugueseContext(browser)];
   const [ana, cris] = [await first.newPage(), await second.newPage()];
   await Promise.all([ana.goto(host.invite), cris.goto(host.invite)]);
   await Promise.all([ana, cris].map((page) => expect(sidebar(page)).toBeVisible()));
@@ -126,7 +126,7 @@ test('two guests creating items back to back both keep them, and each sidebar sh
 
 test('a guest whose open diagram another guest deletes ends on the Overview with the item gone from the sidebar (P2)', async ({ browser }) => {
   test.setTimeout(90_000);
-  const [first, second] = [await browser.newContext(), await browser.newContext()];
+  const [first, second] = [await portugueseContext(browser), await portugueseContext(browser)];
   const [ana, cris] = [await first.newPage(), await second.newPage()];
   await Promise.all([ana.goto(host.invite), cris.goto(host.invite)]);
   await Promise.all([ana, cris].map((page) => expect(sidebar(page)).toBeVisible()));
@@ -136,8 +136,11 @@ test('a guest whose open diagram another guest deletes ends on the Overview with
   await itemAction(ana, 'Outro', 'Excluir');
   await expect(sidebar(cris).getByRole('button', { name: 'Outro', exact: true })).toHaveCount(0, { timeout: 15_000 });
   await expect(cris.getByText(/foi excluído por outra pessoa|Este item foi excluído/).first()).toBeVisible();
-  // Not left on another diagram's content with the old title and a "Connecting" assistant.
-  await expect(nodes(cris)).toHaveCount(0);
+  // Not left on another diagram's content with the old title and a "Connecting" assistant:
+  // the Overview, whose only card is the diagram that is left.
+  await expect(cris.getByRole('heading', { level: 1 })).toContainText('Overview');
+  await expect(nodes(cris)).toHaveCount(1);
+  await expect(nodes(cris)).toHaveAttribute('data-id', 'diagram:mapa');
   await expect(cris.getByText('Conectando à colaboração…')).toHaveCount(0);
   // The guest is free to open what is left.
   await sidebar(cris).getByRole('button', { name: 'Mapa', exact: true }).click();
