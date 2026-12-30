@@ -337,7 +337,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         const loaded = await loadWorkspace(adapter);
         if (!loaded) return res.status(409).json({ error: 'O workspace do Joinlet Cloud está inválido.' });
         const disk = Object.fromEntries(await Promise.all(Object.keys(workspaceFiles(loaded.data)).map(async (path) => [path, await adapter.read(path)] as const)));
-        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false, readOnly });
+        const server = createStruktServer({ root: auth.publicUrl, archDir: 'Joinlet Cloud', adapter, data: loaded.data, warnings: loaded.warnings, disk }, { githubTools: false, readOnly, hosted: true });
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);
         res.on('close', () => { void transport.close(); void server.close(); });
@@ -366,7 +366,7 @@ export function createRemoteApp(options: RemoteAuthOptions) {
         data, warnings: loaded?.warnings ?? [], disk,
         ...(!loaded && readOnly ? { missing: NO_ARCHITECTURE } : {}),
       };
-      const server = createStruktServer(ws, { githubTools: false, readOnly });
+      const server = createStruktServer(ws, { githubTools: false, readOnly, hosted: true });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);
       res.on('close', () => { void transport.close(); void server.close(); });

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { emptyLayout, emptyModel, own } from '@strukt/core';
-import { arrangeMissing, unplaced } from '@strukt/layout';
+import { arrangeSimple } from '@strukt/layout';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, COLLAB_MAX_FIELD, CollaborationRefusal, sanitizeCollaborativeDiagram } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
 import type { DiagramSnapshot } from './diagram';
@@ -83,27 +83,42 @@ export function seedCollaborativeDiagram(doc: Y.Doc, snapshot: DiagramSnapshot):
   meta.set('initialized', true);
 }
 
+const ARRANGE_SLICE = 500;
+
+/** Taken at load, so tests with fake timers are not held. */
+const realTimeout = setTimeout;
+/** Lets other rooms and requests run. */
+const nextTurn = () => new Promise<void>((done) => { realTimeout(done); });
+
 /**
  * The host's arrangement of what has no position, in the room for every peer: nobody's edit (not in any undo), only
  * where the room has no position, and remembered in `arranged` so it reaches no file by itself. Returns the update.
  */
 export async function arrangeCollaborativeDiagram(doc: Y.Doc, origin?: unknown): Promise<Uint8Array | null> {
   const read = readCollaborativeDiagram(doc);
-  if (!read || !unplaced(read.model, read.layout).length) return null;
-  const boxes = await arrangeMissing(read.model, read.layout);
+  // Only the simple arrangement here: a server never runs a layout whose cost depends on the shape of a diagram.
+  if (!read) return null;
+  // Reading a large room already took a while: the arrangement is a turn of its own.
+  if (read.model.order.length > ARRANGE_SLICE) await nextTurn();
+  const boxes = Object.entries(arrangeSimple(read.model, read.layout));
+  if (!boxes.length) return null;
   const vector = Y.encodeStateVector(doc);
   const positions = fields(doc, 'positions');
-  const missing = Object.entries(boxes).filter(([id]) => !positions.has(id));
-  if (!missing.length) return null;
-  doc.transact(() => {
-    for (const [id, box] of missing) {
-      const record = new Y.Map<unknown>();
-      positions.set(id, record);
-      changeFields(record, {}, box);
-      doc.getMap<string>('arranged').set(id, `${box.x},${box.y}`);
-    }
-  }, origin);
-  return Y.encodeStateAsUpdate(doc, vector);
+  let added = 0;
+  for (let start = 0; start < boxes.length; start += ARRANGE_SLICE) {
+    if (start) await nextTurn();
+    doc.transact(() => {
+      for (const [id, box] of boxes.slice(start, start + ARRANGE_SLICE)) {
+        if (positions.has(id)) continue;
+        const record = new Y.Map<unknown>();
+        positions.set(id, record);
+        changeFields(record, {}, box);
+        doc.getMap<string>('arranged').set(id, `${box.x},${box.y}`);
+        added++;
+      }
+    }, origin);
+  }
+  return added ? Y.encodeStateAsUpdate(doc, vector) : null;
 }
 
 /** Publish only fields changed by this edit. A stale snapshot cannot delete an unrelated peer edit. */

@@ -5,7 +5,7 @@ import { BASIC_SHAPES, applyOps, computeRects, defaultSize, emptyModel, labelBox
 import { CLOUD_COMPONENT_PRESETS } from '@strukt/core/cloud';
 import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
-import { arrangeMissing, autoLayout, compositionOps, suggestComposition, sequenceMessages } from '@strukt/layout';
+import { arrangeMissing, arrangeSimple, autoLayout, compositionOps, fitsFullLayout, suggestComposition, sequenceMessages } from '@strukt/layout';
 import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
 import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
@@ -46,6 +46,8 @@ function closestId(ids: readonly string[], wanted: string): string | undefined {
 
 /** A failed global layout must not be presented as a finished diagram. */
 async function layoutOf(model: Parameters<typeof autoLayout>[0]) {
+  // The full layout of a large or dense diagram takes minutes and gigabytes.
+  if (!fitsFullLayout(model)) return arrangeSimple(model, { nodes: {}, edges: {} });
   try {
     return await autoLayout(model);
   } catch (error) {
@@ -61,12 +63,12 @@ function readabilityNotes(model: Parameters<typeof autoLayout>[0]): string {
 }
 
 /** Applies AI ops to a diagram in the workspace and saves; returns the touched paths. */
-async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[]): Promise<{ ok: true; touched: string[] } | { ok: false; error: string }> {
+async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[], hosted: boolean): Promise<{ ok: true; touched: string[] } | { ok: false; error: string }> {
   const snapshot = own(ws.data.diagrams, slug);
   if (!snapshot) return { ok: false, error: notFound(ws, slug) };
   // What has no position is shown arranged: keep it exactly there, so adding something moves nothing on screen.
-  const current = { ...snapshot.layout, nodes: { ...await arrangeMissing(snapshot.model, snapshot.layout), ...snapshot.layout.nodes } };
-  const plan = planSnapshot(snapshot.model, current, ops);
+  const current = { ...snapshot.layout, nodes: { ...hosted ? arrangeSimple(snapshot.model, snapshot.layout) : await arrangeMissing(snapshot.model, snapshot.layout), ...snapshot.layout.nodes } };
+  const plan = planSnapshot(snapshot.model, current, ops, hosted);
   if (!plan.ok) return { ok: false, error: plan.error };
   let layout = plan.planned.layout;
   if (plan.planned.autoLayout) layout = syncLayout(current, plan.planned.model, ops, await layoutOf(plan.planned.model));
@@ -143,7 +145,7 @@ async function applyOpsToDiagram(ws: McpWorkspace, slug: string, ops: DiagramOp[
   return { ok: true, touched: await save(ws, before) };
 }
 
-export function registerTools(server: McpServer, ws: McpWorkspace): void {
+export function registerTools(server: McpServer, ws: McpWorkspace, hosted = false): void {
   server.registerTool('compose_diagram', {
     title: 'Compor cena de arquitetura',
     description: 'Compõe arquitetura com grupos compactos em colunas, cards alinhados e entradas/serviços compartilhados, ou camadas em cenas sem grupos. Não altera ids/relações/evidências; tabelas/participantes preservam sua apresentação. entry/shared aceitam ids de nós ou grupos de topo; omitidos, sugestões estruturais são usadas e devolvidas.',
@@ -553,7 +555,7 @@ export function registerTools(server: McpServer, ws: McpWorkspace): void {
       const check = checkProposal({ ops, summary }, 'edit', snapshot.model);
       if (!check.ok) return fail(check.error);
       let applied;
-      try { applied = await applyOpsToDiagram(ws, diagram, check.ops); }
+      try { applied = await applyOpsToDiagram(ws, diagram, check.ops, hosted); }
       catch (error) { return fail(error instanceof Error ? error.message : String(error)); }
       if (!applied.ok) return fail(applied.error);
       return ok(`${check.summary}\n${diagramSummary(diagram, ws.data)}${readabilityNotes(ws.data.diagrams[diagram]!.model)}\nArquivos: ${applied.touched.join(', ')}`);

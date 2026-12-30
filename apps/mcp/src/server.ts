@@ -37,6 +37,8 @@ export interface StruktServerOptions {
   githubTools?: boolean;
   /** Offer only the tools that read; the caller must also give a workspace whose adapter refuses writes. */
   readOnly?: boolean;
+  /** The hosted server: diagrams are shared rooms, and no layout may run on this process. */
+  hosted?: boolean;
 }
 
 /** An allowlist, so a tool added later stays hidden from read-only access until someone lists it here. */
@@ -55,7 +57,7 @@ export function createStruktServer(ws: McpWorkspace, options: StruktServerOption
     server.registerTool = ((name, config, handler) => (READ_ONLY_TOOLS.has(name) ? register(name, config, handler) : undefined)) as McpServer['registerTool'];
   }
   registerResources(server, ws);
-  registerTools(server, ws);
+  registerTools(server, ws, options.hosted);
   registerSync(server, ws);
   registerRepositoryKnowledge(server,ws);
   registerComments(server, ws);

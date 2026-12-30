@@ -233,7 +233,7 @@ export function createRepositoryHub(options: RemoteAuthOptions, auth: RemoteAuth
     };
     if(c.kind==='github'){const data=JSON.parse(c.data);ws.repositoryReader=scopedRepositoryReader(await githubSnapshot(await tokenFor(c.owner),data.repo,data.branch,fetcher),readRepositoryConfig(await adapter.read('repository.json')));ws.repositoryAnalyzer=await analyzerFor(c.owner);}
     else {ws.inspectRepository=()=>askConnector(c,'inspect');ws.listRepositoryFiles=options=>askConnector(c,'source_list',{options});ws.readRepositorySource=(path,start,count,revision)=>askConnector(c,'source_page',{path,start,count,revision});ws.repositoryReader={read:path=>askConnector(c,'source_read',{path}),revision:async()=>JSON.parse(queue.get(c.id)?.status??'{}').analyzedRevision??'pending',list:async()=>{throw Error('Use list_repository_files to inspect this local connector.');}};}
-    const server=createStruktServer(ws,{githubTools:false}),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+    const server=createStruktServer(ws,{githubTools:false,hosted:true}),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
     await server.connect(transport);res.on('close',()=>{void transport.close();void server.close();});await transport.handleRequest(req,res,req.body);
   }));
   router.get('/api/repositories/:id/events',protect((req,res)=>{
