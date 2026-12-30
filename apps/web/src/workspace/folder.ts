@@ -54,7 +54,7 @@ async function walk(dir: DirHandleLike, prefix: string, visit: (path: string, ha
   }
 }
 
-/** A save that met a change made on disk. */
+/** A save that met a change made on disk, in a folder opened here or through the local engine. */
 export interface DiskMerge {
   adapter: StorageAdapter;
   path: string;
@@ -106,6 +106,69 @@ export const dropStash = (navigationId: string): void => {
   writeKept(KEPT + navigationId, []);
 };
 
+/** What keeping copies needs from whoever holds the files: the browser's folder or the local engine. */
+export interface CopyFiles {
+  stored(path: string): Promise<string | null>;
+  put(path: string, text: string): Promise<void>;
+  drop(path: string): Promise<void>;
+  /** The file names inside `dir`. */
+  names(dir: string): Promise<string[]>;
+}
+/** Shows again what an adapter kept aside and nobody has dismissed: after a reload, or when another tab changed the list. */
+export const retellKept = new WeakMap<StorageAdapter, () => Promise<void>>();
+
+/** The disk's versions that lost their place to the screen's. `seen` is what the adapter compares its writes against. */
+export function keptVersions({ stored, put, drop, names }: CopyFiles, navigationId: string | undefined, seen: Map<string, string | null>, adapter: () => StorageAdapter) {
+  const keptKey = navigationId ? KEPT + navigationId : null;
+  const dismiss = (copy: string) => { if (keptKey) writeKept(keptKey, readKept(keptKey).filter((k) => k.copy !== copy)); };
+  /** Keeps a version of `path` aside, dropping the oldest beyond the last few. */
+  const keepCopy = async (path: string, text: string) => {
+    const copy = `${COPIES}/${path}.${Date.now()}.bak`;
+    await put(`${COPIES}/.gitignore`, '*\n');
+    await put(copy, text);
+    const dir = copy.slice(0, copy.lastIndexOf('/')), file = path.slice(path.lastIndexOf('/') + 1) + '.';
+    const same = (await names(dir)).filter((name) => name.startsWith(file) && /^\d+\.bak$/.test(name.slice(file.length)));
+    for (const old of same.sort().slice(0, -KEPT_PER_FILE)) if (`${dir}/${old}` !== copy) await drop(`${dir}/${old}`);
+    if (keptKey) writeKept(keptKey, [...readKept(keptKey).filter((k) => k.path !== path), { path, copy }]);
+    return copy;
+  };
+  const listed = async (path: string) => {
+    const [, kind, slug] = /^(diagrams|docs|sketches)\/(.+?)\.(?:strukt\.json|layout\.json|md|excalidraw)$/.exec(path) ?? [];
+    if (!kind) return true;
+    try {
+      const manifest = JSON.parse(await stored('strukt.json') ?? '{}') as Record<string, { slug: string }[] | undefined>;
+      return !!manifest[kind]?.some((entry) => entry.slug === slug);
+    } catch {
+      return false;
+    }
+  };
+  /** After the write has resolved, so that whoever asked for it has recorded it first. */
+  const tell = (path: string, sent: string, disk: string, copy: string | null) =>
+    void setTimeout(() => folderNotices.merged?.({ adapter: adapter(), path, sent, disk, copy, listed: () => listed(path), dismiss: () => { if (copy) dismiss(copy); }, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
+  /**
+   * A write over a file that is no longer `base`: what to write instead (`null`: nothing) and where the version
+   * that lost was kept.
+   */
+  const settle = async (path: string, text: string, base: string | null, disk: string | null): Promise<{ next: string | null; copy: string | null }> => {
+    if (disk === null) {
+      // Removed from disk and from the list while being edited: recreating it would leave a file no list shows.
+      if (/^(docs|sketches)\//.test(path) && base !== null && !await listed(path)) return { next: null, copy: await keepCopy(path, text) };
+      return { next: text, copy: null };
+    }
+    if (disk === text) return { next: text, copy: null };
+    const { join } = await import('./join');
+    const merged = join(path, base, text, disk, 'cloud');
+    return { next: merged.text ?? text, copy: merged.conflict ? await keepCopy(path, disk) : null };
+  };
+  const retell = async () => {
+    for (const { path, copy } of keptKey ? readKept(keptKey) : []) {
+      if (await stored(copy) === null) dismiss(copy);
+      else tell(path, '', '', copy);
+    }
+  };
+  return { keepCopy, settle, tell, retell };
+}
+
 /**
  * Workspace in `<folder>/.arch/`. `createWritable()` writes to a swap file that replaces the
  * original only on `close()`, so each file write is atomic (spec §9).
@@ -136,8 +199,6 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
   /** The text of each file as the app last read or wrote it: what a write is compared against. */
   const seen = new Map<string, string | null>();
   const key = navigationId ? STASH + navigationId : null;
-  const keptKey = navigationId ? KEPT + navigationId : null;
-  const dismiss = (copy: string) => { if (keptKey) writeKept(keptKey, readKept(keptKey).filter((k) => k.copy !== copy)); };
   const stored = async (path: string): Promise<string | null> => {
       const at = await parentOf(root, path, false);
       if (!at) return null;
@@ -167,39 +228,22 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
     const disk = await stored(path);
     return disk === seen.get(path) ? null : disk;
   };
-  /** Keeps a version of `path` aside, dropping the oldest beyond the last few. */
-  const keepCopy = async (path: string, text: string) => {
-    const copy = `${COPIES}/${path}.${Date.now()}.bak`;
-    await put(`${COPIES}/.gitignore`, '*\n');
-    await put(copy, text);
-    const { dir, name } = (await parentOf(root, copy, true))!;
-    const file = path.slice(path.lastIndexOf('/') + 1) + '.';
-    const same: string[] = [];
-    for await (const entry of dir.values()) if (entry.name.startsWith(file) && /^\d+\.bak$/.test(entry.name.slice(file.length))) same.push(entry.name);
-    for (const old of same.sort().slice(0, -KEPT_PER_FILE)) if (old !== name) await dir.removeEntry(old);
-    if (keptKey) writeKept(keptKey, [...readKept(keptKey).filter((k) => k.path !== path), { path, copy }]);
-    return copy;
-  };
   const forget = (path: string) => {
     if (!key) return;
     const entries = readStash(key);
     if (Object.hasOwn(entries, path)) { delete entries[path]; writeStash(key, entries); }
   };
 
-  const listed = async (path: string) => {
-    const [, kind, slug] = /^(diagrams|docs|sketches)\/(.+?)\.(?:strukt\.json|layout\.json|md|excalidraw)$/.exec(path) ?? [];
-    if (!kind) return true;
-    try {
-      const manifest = JSON.parse(await stored('strukt.json') ?? '{}') as Record<string, { slug: string }[] | undefined>;
-      return !!manifest[kind]?.some((entry) => entry.slug === slug);
-    } catch {
-      return false;
-    }
-  };
-
-  /** After the write has resolved, so that whoever asked for it has recorded it first. */
-  const tell = (path: string, sent: string, disk: string, copy: string | null) =>
-    void setTimeout(() => folderNotices.merged?.({ adapter, path, sent, disk, copy, listed: () => listed(path), dismiss: () => { if (copy) dismiss(copy); }, adopted: () => { if (seen.get(path) === sent) seen.set(path, disk); } }));
+  const { keepCopy, settle, tell, retell } = keptVersions({
+    stored,
+    put,
+    async drop(path) { const at = (await parentOf(root, path, true))!; await at.dir.removeEntry(at.name); },
+    async names(dir) {
+      const out: string[] = [];
+      for await (const entry of (await parentOf(root, `${dir}/x`, true))!.dir.values()) out.push(entry.name);
+      return out;
+    },
+  }, navigationId, seen, () => adapter);
 
   const adapter: StorageAdapter = {
     kind: 'folder',
@@ -211,19 +255,13 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       return text;
     },
     async write(path, text) {
-      // Removed from disk and from the list while being edited: recreating it would leave a file no list shows.
-      if (/^(docs|sketches)\//.test(path) && seen.get(path) != null && await stored(path) === null && !await listed(path)) {
-        tell(path, '', '', await keepCopy(path, text));
+      const base = seen.get(path) ?? null;
+      const disk = isWatchedPath(path) && seen.has(path) ? await stored(path) : base;
+      const { next, copy } = disk === base ? { next: text, copy: null } : await settle(path, text, base, disk);
+      if (next === null) {
+        tell(path, '', '', copy);
         forget(path);
         return;
-      }
-      const disk = await changedOutside(path);
-      let next = text, copy: string | null = null;
-      if (disk !== null && disk !== text) {
-        const { mergeFile } = await import('@strukt/workspace/repository-merge');
-        const merged = mergeFile(path, seen.get(path) ?? null, text, disk, 'cloud');
-        next = merged.text ?? text;
-        if (merged.conflict) copy = await keepCopy(path, disk);
       }
       await put(path, next);
       seen.set(path, text);
@@ -259,10 +297,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
         if (text === null) await adapter.remove(path);
         else await adapter.write(path, text);
       }
-      for (const { path, copy } of keptKey ? readKept(keptKey) : []) {
-        if (await stored(copy) === null) dismiss(copy);
-        else tell(path, '', '', copy);
-      }
+      await retell();
       return adapter.read;
     },
     async list() {
@@ -293,6 +328,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       return out;
     },
   };
+  retellKept.set(adapter, retell);
   return identifyNavigation(adapter, navigationId ? `folder:${navigationId}` : `folder-session:${crypto.randomUUID()}`);
 }
 
