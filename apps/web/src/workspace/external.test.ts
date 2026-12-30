@@ -1,6 +1,7 @@
 import { createMemoryAdapter } from '@strukt/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changedFiles, createExternalWatcher, isWatchedPath } from './external';
+import { identifyNavigation } from './navigation';
 
 describe('changedFiles', () => {
   it('reports added, removed and modified paths, sorted', () => {
@@ -119,7 +120,7 @@ describe('createExternalWatcher', () => {
       return { adapter, set, watcher, onChanges, wake: () => wake() };
     };
 
-    it('doubles 4s -> 8s -> 16s -> 32s (cap) while nothing changes', async () => {
+    it('doubles 4s -> 8s (cap) on a browser folder while nothing changes', async () => {
       const { adapter, watcher } = setup();
       watcher.start();
       await vi.advanceTimersByTimeAsync(0);
@@ -132,21 +133,28 @@ describe('createExternalWatcher', () => {
       expect(adapter.stamps).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(1); // t=12s
       expect(adapter.stamps).toHaveBeenCalledTimes(3);
-      await vi.advanceTimersByTimeAsync(16_000); // t=28s
+      await vi.advanceTimersByTimeAsync(8000); // capped at 8s
       expect(adapter.stamps).toHaveBeenCalledTimes(4);
-      await vi.advanceTimersByTimeAsync(32_000); // t=60s
+      await vi.advanceTimersByTimeAsync(8000);
       expect(adapter.stamps).toHaveBeenCalledTimes(5);
-      await vi.advanceTimersByTimeAsync(32_000); // capped at 32s
-      expect(adapter.stamps).toHaveBeenCalledTimes(6);
+      watcher.stop();
+    });
+
+    it('asks the local engine every 1.5 s, without slowing down', async () => {
+      const { adapter, watcher } = setup();
+      identifyNavigation(adapter, 'repository:/x');
+      watcher.start();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(adapter.stamps).toHaveBeenCalledTimes(11);
       watcher.stop();
     });
 
     it('returns to 4s after a detected change', async () => {
       const { adapter, set, watcher, onChanges } = setup();
       watcher.start();
-      await vi.advanceTimersByTimeAsync(4000 + 8000); // t=12s, next in 16s
+      await vi.advanceTimersByTimeAsync(4000 + 8000); // t=12s, next in 8s
       set({ 'strukt.json': 2 });
-      await vi.advanceTimersByTimeAsync(16_000);
+      await vi.advanceTimersByTimeAsync(8000);
       expect(onChanges).toHaveBeenCalledTimes(1);
       const calls = adapter.stamps.mock.calls.length;
       await vi.advanceTimersByTimeAsync(4000);
@@ -157,7 +165,7 @@ describe('createExternalWatcher', () => {
     it('returns to 4s and checks right away when the tab becomes visible or focused', async () => {
       const { adapter, watcher, wake } = setup();
       watcher.start();
-      await vi.advanceTimersByTimeAsync(4000 + 8000 + 16_000); // backed off to 32s
+      await vi.advanceTimersByTimeAsync(4000 + 8000); // backed off to 8s
       const calls = adapter.stamps.mock.calls.length;
       wake();
       await vi.advanceTimersByTimeAsync(0);
@@ -166,5 +174,19 @@ describe('createExternalWatcher', () => {
       expect(adapter.stamps.mock.calls.length).toBe(calls + 2);
       watcher.stop();
     });
+  });
+
+  it('after a save, reports what someone else wrote meanwhile and not its own', async () => {
+    const { adapter, set } = stampAdapter({ 'docs/mine.md': 1, 'docs/theirs.md': 1 });
+    const onChanges = vi.fn();
+    const watcher = createExternalWatcher({
+      adapter: () => ({ ...adapter, outside: async (paths: string[]) => paths.filter((path) => path === 'docs/theirs.md') }),
+      onChanges,
+      isVisible: () => true,
+    });
+    await watcher.check(); // baseline
+    set({ 'docs/mine.md': 2, 'docs/theirs.md': 2 });
+    await watcher.check();
+    expect(onChanges).toHaveBeenCalledExactlyOnceWith(['docs/theirs.md']);
   });
 });
