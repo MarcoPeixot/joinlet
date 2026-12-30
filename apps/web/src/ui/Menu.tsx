@@ -27,6 +27,8 @@ export function Menu({ trigger, label, align = 'end', side = 'bottom', open, onO
           side={side}
           sideOffset={6}
           collisionPadding={12}
+          // A slow close must not pull the focus (and what is being typed) back from where the person already went.
+          onCloseAutoFocus={(event) => { if (document.activeElement && document.activeElement !== document.body) event.preventDefault(); }}
           className="sk-pop sk-menu sk-elev-2 relative z-[60] min-w-52 rounded-[12px] p-1 outline-none"
           style={{ transformOrigin: 'var(--radix-dropdown-menu-content-transform-origin)' }}
         >
