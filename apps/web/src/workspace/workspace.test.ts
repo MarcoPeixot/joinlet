@@ -1200,17 +1200,22 @@ it('updates an existing local workspace schema so canvas frame properties valida
   expect(JSON.parse(adapter.files.get('strukt.schema.json')!).$defs.group.properties.canvasFrame).toMatchObject({ type: 'boolean' });
 });
 
-it('gives up a background reload when the person creates something while the answer is on its way', async () => {
+it.each(['while the answer is on its way', 'and the host has not answered the creation yet'])('gives up a background reload when the person creates something %s', async (when) => {
   const memory = createMemoryAdapter();
-  let answer: (() => void) | null = null, hold = false;
+  let answer: (() => void) | null = null, claimed: (() => void) | null = null, hold = false;
   const forgotten = vi.fn();
   const adapter: StorageAdapter = {
-    ...memory, label: 'slow',
+    ...memory, label: 'Joinlet Cloud',
     checkpoint: () => forgotten,
     async snapshot() {
-      const read = (path: string) => memory.read(path);
+      // What the host had when it was asked.
+      const then = new Map(await Promise.all((await memory.list()).map(async (path) => [path, await memory.read(path)] as const)));
       if (hold) await new Promise<void>((done) => { answer = done; });
-      return read;
+      return async (path: string) => then.get(path) ?? null;
+    },
+    async write(path, text) {
+      if (hold && when.startsWith('and') && path === 'docs/reembolsos.md') await new Promise<void>((done) => { claimed = done; });
+      await memory.write(path, text);
     },
   };
   const workspace = createWorkspace(createDiagramStore(), { saveDelay: 0 });
@@ -1218,10 +1223,16 @@ it('gives up a background reload when the person creates something while the ans
   hold = true;
   const reading = workspace.reload({ keepEdits: true });
   await vi.waitFor(() => expect(answer).not.toBeNull());
-  await workspace.create('doc', 'Reembolsos');
+  const creating = workspace.create('doc', 'Reembolsos');
+  if (when.startsWith('and')) await vi.waitFor(() => expect(claimed).not.toBeNull());
+  else await creating;
   answer!();
   await expect(reading).rejects.toThrow('changed while it was being read');
+  claimed = claimed as (() => void) | null;
+  claimed?.();
+  await creating;
   expect(workspace.store.getState().data!.manifest.docs.map((doc) => doc.title)).toEqual(['Reembolsos']);
   await workspace.flush();
   expect(await memory.read('docs/reembolsos.md')).toContain('Reembolsos');
+  expect(await memory.read('strukt.json')).toContain('Reembolsos');
 });

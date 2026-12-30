@@ -110,6 +110,20 @@ test('connects through GitHub, shows the architecture at once and says why publi
   await page.reload();
   await expect(sidebar).toBeVisible();
 
+  // A tab that has not read what a publication rewrote still saves what it creates.
+  let stale = true;
+  await page.route(/\/api\/remote\/workspace\?.*all=1/, (route) => stale ? route.abort() : route.continue());
+  await act('colleague/Retro');
+  await expect.poll(async () => (await act('')).published, { timeout: 30_000 }).toContain('Retro');
+  await page.waitForTimeout(3000);
+  await sidebar.getByRole('button', { name: 'New diagram', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Diagram name', exact: true }).fill('Invoices');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await act('')).published, { timeout: 30_000 }).toContain('Invoices');
+  stale = false;
+  await page.reload();
+  for (const name of ['Invoices', 'Retro']) await expect(sidebar.getByText(name, { exact: true })).toBeVisible({ timeout: 30_000 });
+
   // With the panel closed, an archived repository is said on screen, with what to do.
   await act('archive');
   await sidebar.getByRole('button', { name: 'New diagram', exact: true }).click();
