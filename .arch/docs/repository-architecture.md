@@ -262,6 +262,10 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/workspace — `packages/workspace` — `apps/server/src/app.test.ts:7`
 - vitest — `apps/server/src/agentRunner.test.ts:4`
 
+#### Limitações sintáticas
+
+- apps/server/src/workspaceSwap.test.ts: Invalid syntax at line 12.
+
 ### strukt-vscode
 
 `apps/vscode`
