@@ -1,3 +1,4 @@
+import { Reference } from './reference';
 import { identifyNavigation } from './navigation';
 import { isWatchedPath } from './external';
 import type { StorageAdapter } from '@strukt/workspace';
@@ -199,7 +200,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
   }
 
   /** The text of each file as the app last read or wrote it: what a write is compared against. */
-  const seen = new Map<string, string | null>();
+  const seen = new Reference();
   /** What this app last put on disk, which a merge makes differ from what it holds. */
   const wrote = new Map<string, string | null>();
   const key = navigationId ? STASH + navigationId : null;
@@ -306,6 +307,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       }
       await retell();
       return adapter.read;
+    },
+    async reread() {
+      await adapter.snapshot!();
+      return seen.draft(async () => stored, (path, text) => { seen.set(path, text); wrote.delete(path); });
     },
     async list() {
       const out: string[] = [];

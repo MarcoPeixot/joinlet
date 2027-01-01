@@ -7,6 +7,7 @@ import type { StorageAdapter } from '@strukt/workspace';
 import { ACCESS_ENDED, accessEnded, checkSession } from './accessEnded';
 import { mergeBoardTexts, mergeJsonTexts, mergeManifestTexts, mergeSketchTexts, type NoteCopy } from './manifestMerge';
 import { showToast } from '../ui/uiStore';
+import { Reference } from './reference';
 
 export interface RemoteSession {
   owner?: boolean; apiBase?: string;
@@ -87,7 +88,7 @@ const SKETCH_FILE = /^sketches\/.*\.excalidraw$/;
 export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
   const api = session.apiBase ?? '/api';
   const endpoint = `${api}/remote/workspace?repo=${encodeURIComponent(session.repo)}`;
-  const baseline = new Map<string, string | null>();
+  const baseline = new Reference();
   let knownFiles: string[] = [];
   let revision = 0;
   let revisionCheckedAt = 0;
@@ -274,7 +275,19 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     if (path === MANIFEST_PATH) seenManifest = text;
     return text;
   };
-  const read = async (path: string) => remember(path, (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null);
+  const fetched = async (path: string) => (await request(`${endpoint}&path=${encodeURIComponent(path)}`)).text as string | null;
+  const read = async (path: string) => remember(path, await fetched(path));
+  /** The whole workspace in one request, as a reader of that answer; `take` sees each text as it is handed out. */
+  const fetchAll = async (single: (path: string) => Promise<string | null>, take: (path: string, text: string | null) => string | null) => {
+    const data = await request(`${endpoint}&all=1`);
+    if (!Array.isArray(data.files)) return single;
+    knownFiles = data.files as string[];
+    const listed = new Set(knownFiles);
+    const contents = (data.contents ?? {}) as Record<string, string>;
+    // Listed but not sent (history, comments, a host without this answer): ask for it. Not listed: it is not there.
+    // The trash is never listed, so it is always asked for.
+    return async (path: string) => Object.hasOwn(contents, path) ? take(path, contents[path]!) : listed.has(path) || isTrashPath(path) ? single(path) : take(path, null);
+  };
   /**
    * On the local network every guest also writes the Overview and the sketches. The same rule as the cloud batch: what someone else
    * added is kept, merged from the text this guest last had.
@@ -308,28 +321,11 @@ export function createRemoteAdapter(session: RemoteSession): RemoteAdapter {
     kind: 'folder',
     label: session.mode === 'cloud' ? 'Joinlet Cloud' : session.mode === 'lan' ? uiText("Rede local: {0}", [session.repo]) : `GitHub: ${session.repo}`,
     read,
-    checkpoint() {
-      const kept = new Map(baseline), merged = new Map(diverged), manifest = seenManifest;
-      return () => {
-        baseline.clear();
-        for (const [path, text] of kept) baseline.set(path, text);
-        for (const [path, value] of merged) diverged.set(path, value);
-        seenManifest = manifest;
-      };
-    },
     keepRefused(path, text) {
       keepText({ repo: session.repo, item: `file:${path}`, text, member: authorOf(session) });
     },
-    async snapshot() {
-      const data = await request(`${endpoint}&all=1`);
-      if (!Array.isArray(data.files)) return read;
-      knownFiles = data.files as string[];
-      const listed = new Set(knownFiles);
-      const contents = (data.contents ?? {}) as Record<string, string>;
-      // Listed but not sent (history, comments, a host without this answer): ask for it. Not listed: it is not there.
-      // The trash is never listed, so it is always asked for.
-      return async (path: string) => Object.hasOwn(contents, path) ? remember(path, contents[path]!) : listed.has(path) || isTrashPath(path) ? read(path) : remember(path, null);
-    },
+    snapshot: () => fetchAll(read, remember),
+    reread: () => baseline.draft(() => fetchAll(fetched, (_, text) => text), remember),
     async write(path, text) {
       if (session.mode === 'cloud' && path.startsWith('context/')) return;
       if (blocked(path)) return;

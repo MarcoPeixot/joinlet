@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { newWorkspace, parseManifest, printManifest } from '@strukt/workspace';
+import { createDiagramStore } from '../state/diagramStore';
 import { createRepositoryAdapter } from './repository';
+import { createWorkspace } from './workspace';
 
 vi.mock('./repositoryEvents', () => ({ showMerged: vi.fn() }));
 
@@ -124,5 +127,112 @@ describe('createRepositoryAdapter with two windows', () => {
     expect(copies(disk, 'docs/a.md')).toEqual([doc('de fora')]);
     outside = [1, 2, 3, 4].map((i) => doc(`fora ${i}`));
     await expect(adapter.write('docs/a.md', doc('meu 2'))).rejects.toThrow('mudou');
+  });
+});
+
+describe('a list saved while the workspace is read again', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** `Base` and `T2` listed, `T2` then deleted outside; `during` runs once, after the reload has read the list. */
+  async function deletedOutside() {
+    const disk = new Map<string, string>();
+    engine(disk);
+    const served = globalThis.fetch;
+    let during: (() => void) | null = null;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      const answer = !init && !query.has('path') && !query.has('copies') ? Response.json({ files: query.has('trash') ? [] : [...disk.keys()], stamps: {} }) : await served(url, init);
+      if (!init && url.includes('base.md') && during) { const act = during; during = null; act(); await new Promise((done) => setTimeout(done, 20)); }
+      return answer;
+    });
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(createRepositoryAdapter('/list'), () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    await workspace.create('doc', 'Base');
+    const t2 = await workspace.create('doc', 'T2');
+    await workspace.flush();
+    const list = parseManifest(disk.get('strukt.json')!).manifest;
+    disk.set('strukt.json', printManifest({ ...list, docs: list.docs.filter((item) => item.slug !== t2) }));
+    disk.delete(`docs/${t2}.md`);
+    return { workspace, meanwhile: (act: () => void) => { during = act; }, listed: () => parseManifest(disk.get('strukt.json')!).manifest.docs.map((item) => item.title) };
+  }
+
+  it.each([['and one is saved meanwhile', true], ['and none is', false]] as const)('a second read follows, %s: the deleted item stays deleted and the new one stays', async (_name, save) => {
+    const { workspace, meanwhile, listed } = await deletedOutside();
+    let created: Promise<unknown>, flushed: Promise<unknown>, again: Promise<unknown>;
+    meanwhile(() => { created = workspace.create('doc', 'T3'); flushed = save ? workspace.flush() : Promise.resolve(); again = workspace.reload(); });
+    await workspace.reload();
+    await Promise.all([created!, flushed!, again!]);
+    await workspace.flush();
+    expect(listed()).toEqual(['Base', 'T3']);
+  });
+
+  it('a read given up on does not let the next save go over what is on disk', async () => {
+    const { workspace, listed } = await deletedOutside();
+    const off = workspace.onBeforeSwitch(() => { throw new Error('not now'); });
+    await expect(workspace.reload()).rejects.toThrow('not now');
+    off();
+    await workspace.create('doc', 'T3');
+    await workspace.flush();
+    expect(listed()).toEqual(['Base', 'T3']);
+  });
+
+  it('a read given up on does not turn the save that was on its way into a clash with itself', async () => {
+    const disk = new Map<string, string>();
+    engine(disk);
+    const served = globalThis.fetch;
+    let gate: Promise<void> | null = null, open = () => {};
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      if (init && gate) await gate;
+      return !init && !query.has('path') && !query.has('copies') ? Response.json({ files: query.has('trash') ? [] : [...disk.keys()], stamps: {} }) : served(url, init);
+    });
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(createRepositoryAdapter('/way'), () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    const slug = await workspace.create('doc', 'Base');
+    await workspace.flush();
+    const path = `docs/${slug}.md`, wait = () => new Promise((done) => setTimeout(done, 30));
+    gate = new Promise<void>((done) => { open = () => { gate = null; done(); }; });
+    workspace.setDoc(slug, doc('um'));
+    const flushing = workspace.flush();
+    await wait();
+    const off = workspace.onBeforeSwitch(async () => { open(); await wait(); throw new Error('not now'); });
+    setTimeout(() => open(), 60);
+    await expect(workspace.reload()).rejects.toThrow('not now');
+    off();
+    await flushing;
+    workspace.setDoc(slug, doc('dois'));
+    await workspace.flush();
+    expect(disk.get(path)).toBe(doc('dois'));
+    expect(copies(disk, path)).toEqual([]);
+  });
+
+  it('what this tab saves in the middle of the read is not taken for a change from outside', async () => {
+    const disk = new Map<string, string>();
+    engine(disk);
+    const served = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      return !init && !query.has('path') && !query.has('copies') ? Response.json({ files: query.has('trash') ? [] : [...disk.keys()], stamps: {} }) : served(url, init);
+    });
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(createRepositoryAdapter('/mid'), () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    const slug = await workspace.create('doc', 'Base');
+    await workspace.flush();
+    let typed = false;
+    workspace.onBeforeSwitch(async () => {
+      if (typed) return;
+      typed = true;
+      workspace.setDoc(slug, 'um');
+      await workspace.flush();
+      workspace.setDoc(slug, 'um dois');
+    });
+    await workspace.reload();
+    await workspace.flush();
+    expect(workspace.store.getState().data!.docs[slug]).toBe('um dois');
+    expect(disk.get(`docs/${slug}.md`)).toBe('um dois');
+    expect(copies(disk, `docs/${slug}.md`)).toEqual([]);
   });
 });

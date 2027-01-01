@@ -781,7 +781,7 @@ describe('workspace', () => {
       schedule: vi.fn(),
       flush: () => Promise.reject(new Error('falha ao salvar')),
       seed: vi.fn(),
-      isStored: () => false,
+      busy: false, idle: async () => {}, known: () => new Map(), isStored: () => false,
       forget: vi.fn(),
       hold: vi.fn(),
       release: vi.fn(),
@@ -1350,10 +1350,8 @@ it('updates an existing local workspace schema so canvas frame properties valida
 it.each(['while the answer is on its way', 'and the host has not answered the creation yet'])('gives up a background reload when the person creates something %s', async (when) => {
   const memory = createMemoryAdapter();
   let answer: (() => void) | null = null, claimed: (() => void) | null = null, hold = false;
-  const forgotten = vi.fn();
   const adapter: StorageAdapter = {
     ...memory, label: 'Joinlet Cloud',
-    checkpoint: () => forgotten,
     async snapshot() {
       // What the host had when it was asked.
       const then = new Map(await Promise.all((await memory.list()).map(async (path) => [path, await memory.read(path)] as const)));
