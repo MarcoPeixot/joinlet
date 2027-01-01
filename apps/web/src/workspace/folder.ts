@@ -1,3 +1,4 @@
+import { StorageConflict } from '@strukt/workspace';
 import { Reference } from './reference';
 import { identifyNavigation } from './navigation';
 import { isWatchedPath } from './external';
@@ -110,7 +111,7 @@ export const dropStash = (navigationId: string): void => {
 /** What keeping copies needs from whoever holds the files: the browser's folder or the local engine. */
 export interface CopyFiles {
   stored(path: string): Promise<string | null>;
-  put(path: string, text: string): Promise<void>;
+  put(path: string, text: string): Promise<unknown>;
   drop(path: string): Promise<void>;
   /** The file names inside `dir`. */
   names(dir: string): Promise<string[]>;
@@ -214,12 +215,17 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
         throw err;
       }
     };
-  const put = async (path: string, text: string) => {
+  /** `false`: nothing was written, because `still` said no with the new text ready to replace the file. */
+  const put = async (path: string, text: string, still?: () => Promise<boolean>) => {
     wrote.set(path, text);
     const at = (await parentOf(root, path, true))!;
     const writable = await (await at.dir.getFileHandle(at.name, { create: true })).createWritable();
     try {
       await writable.write(text);
+      if (still && !await still()) {
+        await writable.abort?.();
+        return false;
+      }
     } catch (err) {
       // The swap file stays locked until the writable is closed or aborted; abort releases it so
       // the saver's retry can open a fresh one instead of hanging on the same handle.
@@ -227,6 +233,7 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       throw err;
     }
     await writable.close();
+    return true;
   };
   /** The disk's text, when something else changed it since the app last saw it. */
   const changedOutside = async (path: string) => {
@@ -262,18 +269,25 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       return text;
     },
     async write(path, text) {
-      const base = seen.get(path) ?? null;
-      const disk = isWatchedPath(path) && seen.has(path) ? await stored(path) : base;
-      const { next, copy } = disk === base ? { next: text, copy: null } : await settle(path, text, base, disk);
-      if (next === null) {
-        tell(path, '', '', copy);
+      const base = seen.get(path) ?? null, compared = isWatchedPath(path) && seen.has(path);
+      for (let attempt = 1; ; attempt++) {
+        const disk = compared ? await stored(path) : base;
+        const { next, copy } = disk === base ? { next: text, copy: null } : await settle(path, text, base, disk);
+        if (next === null) {
+          tell(path, '', '', copy);
+          forget(path);
+          return;
+        }
+        // Compared again just before the file is replaced. An empty file is what opening a missing one leaves.
+        if (!await put(path, next, compared ? async () => (await stored(path) ?? '') === (disk ?? '') : undefined)) {
+          if (attempt < 3) continue;
+          throw new StorageConflict(`${path} changed while it was being written.`);
+        }
+        seen.set(path, text);
         forget(path);
+        if (next !== text || copy) tell(path, text, next, copy);
         return;
       }
-      await put(path, next);
-      seen.set(path, text);
-      forget(path);
-      if (next !== text || copy) tell(path, text, next, copy);
     },
     async remove(path) {
       const disk = await changedOutside(path);
