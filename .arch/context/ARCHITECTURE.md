@@ -874,7 +874,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L594` — trecho esperado: `pullRequest=await target.flush()`
 - `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L508` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L40` — trecho esperado: `export function RepositoryConnection`
-- `Editor`: `apps/web/src/workspace/remote.ts#L28` — trecho esperado: `export function matchesRemoteSource`
+- `Editor`: `apps/web/src/workspace/remote.ts#L29` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L46` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L190` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L1052` — trecho esperado: `'Joinlet Cloud'])('loads`
@@ -1457,7 +1457,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L9` — trecho esperado: `'bun'`
 - `repo_484fb1e9cea553`: `apps/server/src/connector.ts#L1` — trecho esperado: `import { serve, file } from 'bun';`
 - `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L1` — trecho esperado: `import { file } from 'bun';`
-- `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L11` — trecho esperado: `'bun'`
+- `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L12` — trecho esperado: `'bun'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/package.json#L2` — trecho esperado: `"name": "@strukt/mcp",`
 - `repo_4c5a34d0f0b789`: `apps/mcp/package.json#L18` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/args.ts#L1` — trecho esperado: ``export const USAGE = `joinlet-mcp — servidor MCP do Joinlet (stdio)``
