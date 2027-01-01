@@ -652,15 +652,14 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
       const storage = createFsAdapter(ws.archDir);
       return await serializeWorkspaceWrite(storage.label, async () => {
         if (body.expected !== undefined && body.expected !== null && typeof body.expected !== 'string') return c.json({ error: 'Versão esperada inválida.' }, 400);
-        if (body.expected !== undefined && await storage.read(path) !== body.expected) {
-          return c.json({ error: `${path} mudou fora do Joinlet. Recarregue o workspace antes de salvar.` }, 409);
-        }
-        if (body.remove === true) await storage.remove(path);
-        else if (typeof body.text === 'string') {
-          if (path === MANIFEST_PATH) assertBetaManifest(await storage.read(MANIFEST_PATH), body.text);
-          await storage.write(path, body.text);
-        }
-        else return c.json({ error: 'Envie o texto do arquivo ("text") ou "remove": true.' }, 400);
+        const expected = body.expected as string | null | undefined;
+        const changed = () => c.json({ error: `${path} mudou fora do Joinlet. Recarregue o workspace antes de salvar.` }, 409);
+        if (expected !== undefined && await storage.read(path) !== expected) return changed();
+        const text = body.remove === true ? null : body.text;
+        if (text === undefined) return c.json({ error: 'Envie o texto do arquivo ("text") ou "remove": true.' }, 400);
+        if (text !== null && path === MANIFEST_PATH) assertBetaManifest(await storage.read(MANIFEST_PATH), text as string);
+        // Compared again as it is replaced: another program writes this folder too.
+        if (!await storage.swap(path, text as string | null, expected)) return changed();
         await refreshGeneratedContext(storage);
         return c.json({ ok: true });
       });

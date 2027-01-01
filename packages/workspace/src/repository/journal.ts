@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, readFileSync, renameSync, rmSync } from 'node:fs';
-import { access, stat, mkdir, readFile, writeFile, rm, open, realpath } from 'node:fs/promises';
+import { access, chmod, stat, mkdir, readFile, writeFile, rm, open, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { StorageAdapter } from '../storage';
@@ -25,6 +25,29 @@ function readNow(target:string):string|null {
   catch(error){const code=(error as NodeJS.ErrnoException).code;if(code==='ENOENT'||code==='EISDIR')return null;throw error;}
 }
 
+/**
+ * Replaces `target` whole (`null` removes it) through a temporary file, so a reader never sees it half written. With
+ * `expected`, only while it still holds that text: `false` leaves it as someone else wrote it. Keeps the file's mode,
+ * refuses a read-only one and writes through a link. The caller checks that `target` may be written.
+ */
+export async function swapFile(target:string,text:string|null,expected?:string|null,newMode=0o666):Promise<boolean> {
+  const info=await stat(target).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;});
+  if(info)await access(target,constants.W_OK);
+  const destination=info&&text!==null?await realpath(target):target;
+  if(text!==null)await mkdir(dirname(destination),{recursive:true});
+  const temporary=join(dirname(destination),`.joinlet-${crypto.randomUUID()}.tmp`);
+  try{
+    if(text!==null){
+      await writeFile(temporary,text,{mode:info?info.mode&0o777:newMode});
+      if(info)await chmod(temporary,info.mode&0o777);
+    }
+    // No `await` from the comparison to the swap: what another program writes meanwhile is not written over.
+    if(expected!==undefined&&readNow(target)!==expected)return false;
+    if(text===null)rmSync(target,{force:true,recursive:true});else renameSync(temporary,destination);
+    return true;
+  }finally{await rm(temporary,{force:true});}
+}
+
 /** Per-repository durable journal outside Git. CAS recovery never overwrites a subsequent user edit. */
 export function journaledBatch(adapter: StorageAdapter, root: string, guard: (path: string) => Promise<void>) {
   return async (changes: FileMutation[]) => {
@@ -42,17 +65,7 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
     /** Replaces `path` only while it still holds `expected`; `false` leaves it as someone else wrote it. */
     const replace=async(path:string,text:string|null,expected:string|null)=>{
       const target=join(root,path);await guard(target);
-      const info=await stat(target).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;});
-      if(info)await access(target,constants.W_OK);
-      if(text!==null)await mkdir(dirname(target),{recursive:true});
-      const temporary=join(dirname(target),`.joinlet-${crypto.randomUUID()}.tmp`);
-      try{
-        if(text!==null)await writeFile(temporary,text,{mode:info?info.mode&0o777:0o600});
-        // No `await` from the comparison to the swap: what another program writes meanwhile is not written over.
-        if(readNow(target)!==expected)return false;
-        if(text===null)rmSync(target,{force:true,recursive:true});else renameSync(temporary,target);
-        return true;
-      }finally{await rm(temporary,{force:true});}
+      return swapFile(target,text,expected,0o600);
     };
     try{
       const pending=await readFile(journal,'utf8').catch(()=>null);

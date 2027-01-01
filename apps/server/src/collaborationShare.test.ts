@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyModel } from '@strukt/core';
 import { ADMIN_PLAN, BETA_PLAN, SELF_HOSTED_PLAN, type AccessPlan, printManifest, serializeDiagram } from '@strukt/workspace';
-import type { StorageAdapter } from '@strukt/workspace';
+import type { FsAdapter } from '@strukt/workspace/fs';
 import { createFsAdapter } from '@strukt/workspace/fs';
 import type { AuditEvent, AuditLog } from './audit';
 import { createCollaborationHandler } from './collaborationHttp';
@@ -25,7 +25,7 @@ let publicOrigin: string | null;
 let events: AuditEvent[];
 let upgrades: Array<Record<string, unknown>>;
 let invites = createInviteRegistry();
-let adapterOverride: (() => StorageAdapter) | null = null;
+let adapterOverride: (() => FsAdapter) | null = null;
 
 const audit: AuditLog = { hashIp: (ip) => (ip ? `h${ip.length}`.padEnd(8, '0') : 'unknown'), record: (event) => { events.push(event); }, flush: async () => {}, recent: async () => [] };
 
@@ -269,7 +269,7 @@ describe('revocation and expiry apply on every request', () => {
     let release!: () => void;
     const gate = new Promise<void>((done) => { release = done; });
     const fs = createFsAdapter(arch);
-    adapterOverride = () => ({ ...fs, write: async (path: string, text: string) => { await gate; return fs.write(path, text); } });
+    adapterOverride = () => ({ ...fs, swap: async (path: string, text: string | null, expected?: string | null) => { await gate; return fs.swap(path, text, expected); } });
     const first = post(guest.token, { path: 'docs/notas.md', text: 'um', expected: null });
     const second = post(guest.token, { path: 'docs/notas.md', text: 'dois', expected: 'um' });
     await new Promise((done) => setTimeout(done, 50));
