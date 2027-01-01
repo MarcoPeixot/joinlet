@@ -76,20 +76,24 @@ export function DraftOffer({ session, examples }: { session: RemoteSession; exam
       setBusy(false);
     }
   };
-  // A strip of its own above the app, taking room instead of floating: it can cover nothing.
-  return <aside aria-label={uiText('Trazer o que você fez sem conta')} className="sk-float mx-2 mt-2 flex max-h-[45vh] shrink-0 flex-col gap-3 rounded-panel px-4 py-3 sm:flex-row sm:items-end">
-    <div className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto sm:max-h-full sm:flex-1 sm:self-stretch">
-    <h2 className="text-title font-semibold">{uiText('Trazer o que você fez sem conta')}</h2>
-    {offers.length > 1 && <fieldset className="flex flex-col gap-1 text-caption" disabled={busy}>
-      <legend className="mb-1 font-semibold">{uiText('Há {0} trabalhos neste navegador. Qual levar?', [offers.length])}</legend>
-      {offers.map((draft) => <label key={draft.namespace ?? ''} className="flex min-h-8 items-center gap-2">
+  // A strip of its own above the app, taking room instead of floating: it can cover nothing. A phone keeps it low:
+  // what only explains is left to screen readers, what the person decides on stays.
+  return <aside aria-label={uiText('Trazer o que você fez sem conta')} className="sk-float mx-2 mt-2 flex max-h-[45vh] shrink-0 flex-col gap-3 rounded-panel px-4 py-3 sm:flex-row sm:items-end max-sm:gap-1.5 max-sm:px-3 max-sm:py-2">
+    <div className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto max-sm:gap-0.5 sm:max-h-full sm:flex-1 sm:self-stretch">
+    <h2 className="text-title font-semibold max-sm:text-body">{uiText('Trazer o que você fez sem conta')}</h2>
+    {offers.length > 1 && <fieldset className="flex min-w-0 shrink-0 flex-col gap-1 text-caption max-sm:flex-row max-sm:gap-4 max-sm:overflow-x-auto max-sm:whitespace-nowrap" disabled={busy}>
+      <legend className="mb-1 font-semibold max-sm:sr-only">{uiText('Há {0} trabalhos neste navegador. Qual levar?', [offers.length])}</legend>
+      {offers.map((draft) => <label key={draft.namespace ?? ''} className="flex min-h-8 shrink-0 items-center gap-2">
         <input type="radio" name="joinlet-draft" checked={draft === offer} onChange={() => { setPicked(draft.namespace); setError(''); }} />
         <span>{draft.name}{draft.touched ? ` · ${date(draft.touched)}` : ''}</span>
       </label>)}
     </fieldset>}
-    <p className="text-body text-muted">{uiText('O workspace “{0}” está salvo só neste navegador. Ele é copiado como um workspace novo: nada da sua conta muda e a cópia daqui continua guardada.', [offer.name])}</p>
-    <p className="text-caption">{[...titles.slice(0, 6), ...(titles.length > 6 ? [uiText('e mais {0}', [titles.length - 6])] : [])].join(' · ')}
-      {offer.touched && <span className="text-muted"> — {uiText('Mexido pela última vez em {0}.', [date(offer.touched)])}</span>}</p>
+    <p className="text-body text-muted max-sm:sr-only">{uiText('O workspace “{0}” está salvo só neste navegador. Ele é copiado como um workspace novo: nada da sua conta muda e a cópia daqui continua guardada.', [offer.name])}</p>
+    <ul role="list" className="shrink-0 truncate text-caption sm:flex sm:flex-wrap sm:gap-x-3 sm:whitespace-normal">
+      {titles.slice(0, 6).map((title, index) => <li key={index} className="mr-3 inline sm:mr-0">{title}</li>)}
+      {titles.length > 6 && <li className="inline">{uiText('e mais {0}', [titles.length - 6])}</li>}
+    </ul>
+    {offer.touched && <p className="text-caption text-muted max-sm:sr-only">{uiText('Mexido pela última vez em {0}.', [date(offer.touched)])}</p>}
     {large.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, por ter mais de 1 MB: {0}. Continua neste navegador. Para levar também, saia da conta, deixe com menos de 1 MB (por exemplo, sem imagens grandes) e entre de novo.', [large.join(', ')])}</p>}
     {full.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, porque o workspace passa de 25 MB: {0}. Continua neste navegador. Para levar, saia da conta, apague o que não precisa e entre de novo.', [full.join(', ')])}</p>}
     {versions > 0 && <p className="text-caption text-danger">{uiText('Versões antigas que ficam de fora, porque o workspace passa de 25 MB: {0}. Continuam neste navegador.', [versions])}</p>}
