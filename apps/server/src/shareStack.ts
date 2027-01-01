@@ -7,6 +7,7 @@ import { websocket } from 'hono/bun';
  * collaboration host on loopback ports, with a clock the test can move and a fake tunnel (cloudflared is not run).
  * Used by `shareStack.test.ts` and the Playwright specs, which spawn it.
  */
+import { createServer } from 'node:net';
 import { join, resolve, sep } from 'node:path';
 import { serve } from 'bun';
 import { createApp } from './app';
@@ -28,6 +29,11 @@ const clockPort = Number(env('STRUKT_STACK_CLOCK_PORT'));
 const dist = env('STRUKT_STACK_DIST');
 const config = env('STRUKT_STACK_CONFIG');
 
+// The host only binds on "Compartilhar", seconds from now: hold its port until then, so nobody else takes it.
+// Already taken: die saying so, and whoever spawned this picks other ports.
+let held: ReturnType<typeof createServer> | null = createServer((socket) => socket.destroy());
+await new Promise<void>((done) => held!.once('error', (error) => { console.error(`EADDRINUSE? ${error.message}`); process.exit(1); }).listen(collabPort, '127.0.0.1', done));
+
 let offset = 0;
 const now = () => Date.now() + offset;
 // The clock server moves the stack's clock forward: `POST /advance?ms=3600000`.
@@ -43,7 +49,12 @@ serve({
 
 const share = createShare({
   now,
-  freePort: async () => collabPort,
+  freePort: async () => {
+    const holding = held;
+    held = null;
+    if (holding) await new Promise((done) => holding.close(done));
+    return collabPort;
+  },
   audit: (folder) => createAuditLog({ dir: join(config, 'audit'), root: folder, now }),
   start: ({ root: folder, port, audit }) => startCollaborationHost({
     accessPlan, root: folder, port, audit, now, hostname: '127.0.0.1', publicUrl: `http://127.0.0.1:${port}`, dist, databasePath: join(config, 'rooms.sqlite'),
