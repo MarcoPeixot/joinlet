@@ -65,7 +65,10 @@ export async function startShareStack(options: { admin?: boolean; cloud?: boolea
     owner, collab: `http://127.0.0.1:${collabPort}`, root,
     async api(path, body) {
       const response = await fetch(`${owner}${path}`, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      return { status: response.status, body: await response.json() as never };
+      const answer = await response.json() as never;
+      // The specs only compare the status: without this, why sharing did not start is lost.
+      if (path === '/api/share/start' && !response.ok) process.stderr.write(`${path} ${response.status}: ${JSON.stringify(answer)}\n`);
+      return { status: response.status, body: answer };
     },
     async advance(ms) { await fetch(`http://127.0.0.1:${clockPort}/advance?ms=${ms}`, { method: 'POST' }); },
     async dispose() {

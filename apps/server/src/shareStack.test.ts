@@ -101,14 +101,14 @@ async function startStack(pick = freePort) {
 }
 
 describe.skipIf(!hasBun)('starting the stack', () => {
-  it('picks other ports when one was taken between picking and binding it', async () => {
+  // 0 is the owner's port (bound at once), 1 the host's (bound only on "Compartilhar").
+  it.each([0, 1])('picks other ports when pick %i was taken between picking and binding it', async (at) => {
     const taken = createServer().listen(0, '127.0.0.1');
     await once(taken, 'listening');
-    let first = true;
+    let picks = 0;
     try {
       const stack = await startStack(async () => {
-        if (!first) return freePort();
-        first = false;
+        if (picks++ !== at) return freePort();
         return (taken.address() as { port: number }).port;
       });
       expect((await stack.api('/api/share/start', { dir: join(dir, 'repo') })).status).toBe(200);
