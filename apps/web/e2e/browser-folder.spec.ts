@@ -53,10 +53,13 @@ async function profile(name: string, folders: 0 | 1 | 2 = 1) {
   return { context, page };
 }
 async function choose(page: Page, folder: string) {
-  await page.evaluate(() => { const w = window as unknown as { __arm?: boolean; __picked?: unknown }; w.__arm = true; w.__picked = undefined; });
   const cdp = await page.context().newCDPSession(page);
-  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: 700, y: 450, data: { items: [], files: [folder], dragOperationsMask: 1 } });
-  await page.waitForFunction(() => (window as unknown as { __picked?: unknown }).__picked);
+  // On a CI machine the simulated drop has once never arrived, and waiting for it took the whole test: drop again.
+  await expect(async () => {
+    await page.evaluate(() => { const w = window as unknown as { __arm?: boolean; __picked?: unknown }; w.__arm = true; w.__picked = undefined; });
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: 700, y: 450, data: { items: [], files: [folder], dragOperationsMask: 1 } });
+    await page.waitForFunction(() => (window as unknown as { __picked?: unknown }).__picked, undefined, { timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await cdp.detach();
 }
 
