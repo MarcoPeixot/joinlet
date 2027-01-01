@@ -264,6 +264,7 @@ export function AppShell() {
         <SkipLink />
         <LiveRegion />
         <NewVersionNotice />
+        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>
           {/* The bar (absolute, above everything) comes first in the DOM so Tab meets it before the sidebar and the canvas. */}
@@ -277,7 +278,6 @@ export function AppShell() {
           {!presenting && <CloudRepositoryWatch />}
           {!presenting && <RepositorySyncGate />}
         </div>
-        {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {docSeen && <ChunkBoundary overlay onError={docSession.close}><Suspense fallback={null}><DocModal /></Suspense></ChunkBoundary>}
         {sdkSeen && <ChunkBoundary overlay onError={closeProjectSdk}><Suspense fallback={null}><ProjectSdkModal /></Suspense></ChunkBoundary>}
         <ContextModalMount />
