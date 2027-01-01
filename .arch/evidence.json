@@ -1989,19 +1989,19 @@
         "contains": "'node:fs'",
         "line": 3,
         "path": "packages/workspace/src/fs.ts",
-        "snippet": "4659888a"
+        "snippet": "9697f58e"
       },
       {
         "contains": "'node:fs/promises'",
         "line": 4,
         "path": "packages/workspace/src/fs.ts",
-        "snippet": "782b5bcd"
+        "snippet": "eccd8d89"
       },
       {
         "contains": "'node:path'",
         "line": 5,
         "path": "packages/workspace/src/fs.ts",
-        "snippet": "0eee2967"
+        "snippet": "fa532ddf"
       },
       {
         "contains": "import { open, readFile, realpath, stat } from 'node:fs/promises';",
