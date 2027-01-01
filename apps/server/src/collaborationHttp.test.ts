@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyModel } from '@strukt/core';
 import { printDiagramJsonSchema } from '@strukt/json';
 import { createVersion, loadWorkspace, printManifest, printVersion, serializeDiagram, versionPath } from '@strukt/workspace';
-import type { StorageAdapter } from '@strukt/workspace';
+import type { FsAdapter } from '@strukt/workspace/fs';
 import { createFsAdapter } from '@strukt/workspace/fs';
 import { createRemoteAdapter } from '../../web/src/workspace/remote';
 import { createCollaborationHandler } from './collaborationHttp';
@@ -21,7 +21,7 @@ let root: string;
 let arch: string;
 let name: string;
 let upgrades: Array<{ room: string; refused?: string; readOnly?: boolean }>;
-let adapter: () => StorageAdapter;
+let adapter: () => FsAdapter;
 let invites: InviteRegistry;
 
 function diagram(): string {
@@ -387,4 +387,18 @@ describe('a guest opening a workspace whose diagram file has merge markers', () 
     expect((await post({ path: bak, text: `${BROKEN}\n<<<<<<< outro`, expected: BROKEN }))!.status).toBe(422);
     expect(await onDisk(bak)).toBe(BROKEN);
   });
+});
+
+it.each([['write', { text: 'meu' }], ['removal', { remove: true }]])('a guest %s over a file written from outside after the comparison answers 409 and leaves that text', async (_name, change) => {
+  await mkdir(join(arch, 'docs'), { recursive: true });
+  await writeFile(join(arch, 'docs/notas.md'), 'um');
+  let once = true;
+  adapter = () => {
+    const real = createFsAdapter(arch);
+    return { ...real, read: async (path: string) => { const text = await real.read(path); if (once && path === 'docs/notas.md') { once = false; await writeFile(join(arch, path), 'de fora'); } return text; } };
+  };
+  const reply = await post({ path: 'docs/notas.md', expected: 'um', ...change });
+  expect(reply!.status).toBe(409);
+  expect(((await reply!.json()) as { error: string }).error).toBe('Arquivo alterado fora da sessão.');
+  expect(await onDisk('docs/notas.md')).toBe('de fora');
 });
