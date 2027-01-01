@@ -1,4 +1,4 @@
-import { StorageConflict } from '@strukt/workspace';
+import { uiText } from '../i18n';
 import { Reference } from './reference';
 import { identifyNavigation } from './navigation';
 import { isWatchedPath } from './external';
@@ -216,10 +216,13 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
       }
     };
   /** `false`: nothing was written, because `still` said no with the new text ready to replace the file. */
-  const put = async (path: string, text: string, still?: () => Promise<boolean>) => {
+  const put = async (path: string, text: string, still?: () => Promise<boolean>, create = true) => {
     wrote.set(path, text);
     const at = (await parentOf(root, path, true))!;
-    const writable = await (await at.dir.getFileHandle(at.name, { create: true })).createWritable();
+    // Without `create`, a file removed since it was read is not left behind as an empty one.
+    const file = await at.dir.getFileHandle(at.name, { create }).catch((err) => { if (!create && isNotFound(err)) return null; throw err; });
+    if (!file) return false;
+    const writable = await file.createWritable();
     try {
       await writable.write(text);
       if (still && !await still()) {
@@ -279,9 +282,10 @@ export function createFolderAdapter(root: DirHandleLike, navigationId?: string):
           return;
         }
         // Compared again just before the file is replaced. An empty file is what opening a missing one leaves.
-        if (!await put(path, next, compared ? async () => (await stored(path) ?? '') === (disk ?? '') : undefined)) {
+        if (!await put(path, next, compared ? async () => (await stored(path) ?? '') === (disk ?? '') : undefined, !compared || disk === null)) {
           if (attempt < 3) continue;
-          throw new StorageConflict(`${path} changed while it was being written.`);
+          // Not a conflict: the saver tries again by itself.
+          throw new Error(uiText('o arquivo mudou enquanto era gravado.'));
         }
         seen.set(path, text);
         forget(path);
