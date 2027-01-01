@@ -1,3 +1,5 @@
+import { createDiagramStore } from '../state/diagramStore';
+import { createWorkspace } from './workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_ENDED, setAccessEndedHandler } from './accessEnded';
 import { StorageConflict, addItem, loadWorkspace, newWorkspace, printManifest, workspaceFiles } from '@strukt/workspace';
@@ -366,4 +368,78 @@ it.each(['lan', 'cloud'] as const)('two people changing one sketch element never
   await save(scene(['a', 2], ['cris', 1]), scene(['a', 1]));
   await save(scene(['a', 2], ['cris', 2]), scene(['a', 2], ['cris', 1]));
   expect((JSON.parse(held) as { elements: { id: string; version: number }[] }).elements.map((e) => [e.id, e.version])).toEqual([['a', 3], ['ana', 1], ['cris', 2]]);
+});
+
+describe('a shared workspace read again', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a read given up on does not refuse the save after the one that was on its way', async () => {
+    const disk = new Map<string, string>();
+    let gate: Promise<void> | null = null, open = () => {};
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      if (init?.method === 'POST') {
+        if (gate) await gate;
+        const body = JSON.parse(String(init.body)) as { path: string; text?: string; expected?: string | null; remove?: boolean };
+        if (body.expected !== undefined && (disk.get(body.path) ?? null) !== body.expected) return json({ error: 'Arquivo alterado fora da sessão.' }, 409);
+        if (body.remove) disk.delete(body.path); else disk.set(body.path, body.text!);
+        return json({ ok: true });
+      }
+      if (query.has('path')) return json({ text: disk.get(query.get('path')!) ?? null });
+      return json({ files: [...disk.keys()], contents: Object.fromEntries(disk) });
+    });
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(createRemoteAdapter({ repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode: 'lan' }), () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    const slug = await workspace.create('doc', 'Base');
+    await workspace.flush();
+    const wait = () => new Promise((done) => setTimeout(done, 30));
+    gate = new Promise<void>((done) => { open = () => { gate = null; done(); }; });
+    workspace.setDoc(slug, 'um');
+    const flushing = workspace.flush();
+    await wait();
+    const off = workspace.onBeforeSwitch(async () => { open(); await wait(); throw new Error('not now'); });
+    setTimeout(() => open(), 60);
+    await expect(workspace.reload()).rejects.toThrow('not now');
+    off();
+    await flushing;
+    workspace.setDoc(slug, 'dois');
+    await workspace.flush();
+    expect(workspace.store.getState().saveError).toBeNull();
+    expect(disk.get(`docs/${slug}.md`)).toBe('dois');
+  });
+
+  it.each(['lan', 'cloud'] as const)('what this tab saves in the middle of the read is not taken for a change from outside (%s)', async (mode) => {
+    const disk = new Map<string, string>();
+    type Change = { path: string; text: string | null; expected?: string | null };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const query = new URL(url, 'http://x').searchParams;
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Change & { changes?: Change[]; remove?: boolean };
+        const changes = body.changes ?? [{ ...body, text: body.remove ? null : body.text }];
+        if (changes.some((c) => c.expected !== undefined && (disk.get(c.path) ?? null) !== c.expected)) return json({ error: 'Arquivo alterado fora da sessão.' }, 409);
+        for (const c of changes) if (c.text === null) disk.delete(c.path); else disk.set(c.path, c.text);
+        return json({ ok: true });
+      }
+      if (query.has('path')) return json({ text: disk.get(query.get('path')!) ?? null });
+      return json({ files: [...disk.keys()], contents: Object.fromEntries(disk) });
+    });
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(createRemoteAdapter({ repo: 'r', csrf: 'c', mcpUrl: 'http://x', mode }), () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    const slug = await workspace.create('doc', 'Base');
+    await workspace.flush();
+    let typed = false;
+    workspace.onBeforeSwitch(async () => {
+      if (typed) return;
+      typed = true;
+      workspace.setDoc(slug, 'um');
+      await workspace.flush();
+      workspace.setDoc(slug, 'um dois');
+    });
+    await workspace.reload();
+    await workspace.flush();
+    expect(workspace.store.getState().data!.docs[slug]).toBe('um dois');
+    expect(disk.get(`docs/${slug}.md`)).toBe('um dois');
+  });
 });

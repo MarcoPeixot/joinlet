@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFolderAdapter, folderNotices, hasPermission, requestPermission } from './folder';
+import { newWorkspace, parseManifest, printManifest } from '@strukt/workspace';
+import type { StorageAdapter } from '@strukt/workspace';
+import { createDiagramStore } from '../state/diagramStore';
+import { createWorkspace } from './workspace';
 import type { DirHandleLike, FileHandleLike } from './folder';
 
 /** In-memory stand-in for FileSystemDirectoryHandle (the real API only exists in Chrome/Edge). */
@@ -291,5 +295,136 @@ describe('a folder that also changes on disk', () => {
     expect(await next.read('docs/a.md')).toBe(lines('um', 'digitado antes do F5'));
     expect(stored.size).toBe(0);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('the folder while the workspace is read again', () => {
+  const wait = () => new Promise((done) => setTimeout(done, 30));
+  /** `Base` and `T2` listed, saved; `outside` is another program on the same folder. */
+  async function opened(id?: string) {
+    const root = fakeDir('loja');
+    const outside = createFolderAdapter(root);
+    let gate: Promise<void> | null = null, open = () => {};
+    const inner = createFolderAdapter(root, id);
+    /** Holds the next write of a new document on its way until `open`. */
+    const hold = () => { gate = new Promise<void>((done) => { open = () => { gate = null; done(); }; }); };
+    const adapter: StorageAdapter = { ...inner, write: async (path, text) => { if (gate && path === 'docs/t3.md') await gate; await inner.write(path, text); } };
+    const diagram = createDiagramStore();
+    const workspace = createWorkspace(diagram, { saveDelay: 5 });
+    await workspace.open(adapter, () => newWorkspace('Loja', { title: 'V', snapshot: diagram.getState() }));
+    const base = await workspace.create('doc', 'Base');
+    const t2 = await workspace.create('doc', 'T2');
+    await workspace.flush();
+    const list = async () => parseManifest((await outside.read('strukt.json'))!).manifest;
+    const remove = async () => {
+      const manifest = await list();
+      await outside.write('strukt.json', printManifest({ ...manifest, docs: manifest.docs.filter((item) => item.slug !== t2) }));
+      await outside.remove(`docs/${t2}.md`);
+    };
+    return { workspace, adapter, root, outside, base, t2, remove, hold, open: () => open(), listed: async () => (await list()).docs.map((item) => item.title) };
+  }
+  const giveUp = () => { throw new Error('not now'); };
+
+  it('a read given up on does not let the next save bring a deleted item back', async () => {
+    const { workspace, remove, listed } = await opened();
+    await remove();
+    const off = workspace.onBeforeSwitch(giveUp);
+    await expect(workspace.reload()).rejects.toThrow('not now');
+    off();
+    await workspace.create('doc', 'T3');
+    await workspace.flush();
+    expect(await listed()).toEqual(['Base', 'T3']);
+  });
+
+  it('a read given up on does not let the next save go over a text changed outside', async () => {
+    const { workspace, outside, base } = await opened();
+    const notices: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) notices.push(copy); };
+    await outside.write(`docs/${base}.md`, 'do agente\n');
+    const off = workspace.onBeforeSwitch(giveUp);
+    await expect(workspace.reload()).rejects.toThrow('not now');
+    off();
+    workspace.setDoc(base, 'digitado\n');
+    await workspace.flush();
+    await wait();
+    folderNotices.merged = undefined;
+    expect(notices).toHaveLength(1);
+    expect(await outside.read(notices[0]!)).toBe('do agente\n');
+  });
+
+  it('a save already on its way when the read starts does not bring a deleted item back', async () => {
+    const { workspace, remove, hold, open, listed } = await opened();
+    await remove();
+    hold();
+    const creating = workspace.create('doc', 'T3');
+    const flushing = workspace.flush();
+    await wait();
+    workspace.onBeforeSwitch(async () => { open(); await wait(); });
+    setTimeout(open, 60);
+    await workspace.reload();
+    await Promise.all([creating, flushing]);
+    await workspace.flush();
+    expect(await listed()).toEqual(['Base', 'T3']);
+  });
+
+  it('what a page closed in the middle of the read left unwritten keeps the version from outside', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) });
+    const { workspace, adapter, root, outside, base } = await opened('fechada');
+    await outside.write(`docs/${base}.md`, 'de fora\n');
+    const read = new Promise<void>((done) => { workspace.onBeforeSwitch(() => { done(); return new Promise<void>(() => {}); }); });
+    void workspace.reload();
+    await read;
+    adapter.stash!([[`docs/${base}.md`, 'digitado\n']]);
+    const notices: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) notices.push(copy); };
+    await createFolderAdapter(root, 'fechada').snapshot!();
+    await wait();
+    folderNotices.merged = undefined;
+    vi.unstubAllGlobals();
+    expect(await outside.read(`docs/${base}.md`)).toBe('digitado\n');
+    expect(await outside.read(notices[0]!)).toBe('de fora\n');
+  });
+
+  it('a second read queued behind the first does not write over what changed between them', async () => {
+    const { workspace, outside, base, remove, listed } = await opened();
+    await remove();
+    let reads = 0, again: Promise<unknown>;
+    workspace.onBeforeSwitch(async () => {
+      if (reads++) return;
+      workspace.createFolder('doc', 'Pasta');
+      again = workspace.reload();
+      await outside.write(`docs/${base}.md`, 'depois\n');
+    });
+    await workspace.reload();
+    await again!;
+    await workspace.flush();
+    await wait();
+    expect(await listed()).toEqual(['Base']);
+    // What was done during the first read is not dropped by the second.
+    expect(await outside.read('strukt.json')).toContain('Pasta');
+    expect(await outside.read(`docs/${base}.md`)).toBe('depois\n');
+    expect(workspace.store.getState().data!.docs[base]).toBe('depois\n');
+  });
+
+  it('what this tab saves in the middle of the read is not taken for a change from outside', async () => {
+    const { workspace, outside, base } = await opened();
+    const notices: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) notices.push(copy); };
+    let typed = false;
+    workspace.onBeforeSwitch(async () => {
+      if (typed) return;
+      typed = true;
+      workspace.setDoc(base, 'um');
+      await workspace.flush();
+      workspace.setDoc(base, 'um dois');
+    });
+    await workspace.reload();
+    await workspace.flush();
+    await wait();
+    folderNotices.merged = undefined;
+    expect(workspace.store.getState().data!.docs[base]).toBe('um dois');
+    expect(await outside.read(`docs/${base}.md`)).toBe('um dois');
+    expect(notices).toEqual([]);
   });
 });

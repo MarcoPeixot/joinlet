@@ -3,13 +3,14 @@ import { fromServer, uiText } from '../i18n';
 import { StorageConflict } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { isWatchedPath } from './external';
+import { Reference } from './reference';
 import { keptVersions, readStash, retellKept, STASH, writeStash } from './folder';
 
 type Change = { path: string; text: string | null; expected: string | null };
 
 export function createRepositoryAdapter(root: string): StorageAdapter {
   const endpoint = `/api/workspace?dir=${encodeURIComponent(root)}`;
-  const baseline = new Map<string, string | null>();
+  const baseline = new Reference();
   /** What this app last sent, which a merge makes differ from what it holds. */
   const wrote = new Map<string, string | null>();
   const sending = (changes: { path: string; text?: unknown }[]) => { for (const { path, text } of changes) wrote.set(path, typeof text === 'string' ? text : null); };
@@ -143,12 +144,9 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       if (!replayed) { replayed = true; await replay(); await retell(); }
       return adapter.read;
     },
-    checkpoint() {
-      const kept = new Map(baseline);
-      return () => {
-        baseline.clear();
-        for (const [path, text] of kept) baseline.set(path, text);
-      };
+    async reread() {
+      await adapter.snapshot!();
+      return baseline.draft(async () => read, (path, text) => { baseline.set(path, text); wrote.delete(path); });
     },
     async list() { return (await response(endpoint)).files as string[]; },
     async trashFiles() { return (await response(`${endpoint}&trash=1`)).files as string[]; },

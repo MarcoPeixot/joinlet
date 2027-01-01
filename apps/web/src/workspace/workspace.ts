@@ -226,6 +226,8 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
   const collaborativeDocs = new Map<string, number>();
   /** Serializes `open()` calls: an interleaved second open must not tear down the first's mirror mid-swap. */
   let openChain: Promise<unknown> = Promise.resolve();
+  /** Reloads asked for and not finished yet. */
+  let reloading = 0;
 
   store.subscribe((state, previous) => {
     if (session && state.data === session.data && (state.view !== previous.view || state.diagram !== previous.diagram || state.source !== previous.source)) options.navigation?.write(session.adapter, state);
@@ -1460,7 +1462,10 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
 
     reload({ keepEdits = false } = {}) {
       const startedBefore = started;
+      const behind = reloading++ > 0;
       const run = openChain.then(async () => {
+        // What the read just before this one merged is not written yet, and this one would take the disk's list over it.
+        if (behind) await saver?.flush();
         const s = session, held = saver;
         if (!s || !held) return [];
         if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
@@ -1471,84 +1476,104 @@ export function createWorkspace(diagram: DiagramStore, options: { saveDelay?: nu
         const changed = () => new Error('The workspace changed while it was being read.');
         if (keepEdits && (held.hasPending() || diagram.getState().pending || overtaken())) throw changed();
         const before = workspaceFiles(s.data);
+        const storedBefore = held.known();
         // Nothing is written by itself until what is typed while the disk is read has met what is there.
         held.hold();
         try {
-          const stored = await s.adapter.snapshot?.();
-          // Before anything is taken from the answer: what the person started while it was on the way wins.
-          if (overtaken()) throw changed();
-          // Giving up must leave the next write checked against what was stored before this read.
-          const forget = s.adapter.checkpoint?.();
-          const loaded = await loadWorkspace(s.adapter, stored);
-          if (!loaded) throw new Error(uiText("O workspace não existe mais no disco."));
-          await beforeSwitch(true);
-          const { join } = await import('./join');
-          const disk = workspaceFiles(loaded.data);
-          // A browser folder keeps the screen and sets the disk's version aside; shared storage keeps what is
-          // stored and sets aside what was typed.
-          const prefer = s.adapter.keepAside ? 'cloud' as const : 'folder' as const;
-          const shared = isCollaborativeSource(s.adapter.label);
-          // The open room owns these: the tab is ahead of the files.
-          const roomPaths = shared ? [...[...collaborativeDocs.keys(), ...(collaborativeDoc ? [collaborativeDoc] : [])].map((slug) => docPath(slug)),
-            ...(collaborativeDiagram ? [diagramPath(collaborativeDiagram), layoutPath(collaborativeDiagram)] : [])] : [];
-          let screen: WorkspaceData, now: Record<string, string>, next: WorkspaceData, aside: [string, string][];
-          do {
-            screen = s.data;
-            now = workspaceFiles(screen);
-            const files = { ...disk };
-            aside = [];
-            let kept = false;
-            for (const path of new Set([...Object.keys(before), ...Object.keys(now), ...roomPaths])) {
-              const mine = now[path], theirs = disk[path], room = roomPaths.includes(path);
-              if (mine === before[path] && !room) continue;
-              kept = true;
-              if (mine === undefined) delete files[path];
-              else if (room || (theirs === undefined && before[path] === undefined)) files[path] = mine;
-              // Deleted there while edited here: it stays deleted, and the text is set aside.
-              else if (theirs === undefined) aside.push([path, mine]);
-              else {
-                const merged = join(path, before[path] ?? null, mine, theirs, prefer);
-                files[path] = merged.text ?? theirs;
-                if (merged.conflict) aside.push([path, prefer === 'cloud' ? theirs : mine]);
+          for (;;) {
+            // A write already on its way is read after it.
+            await held.idle();
+            const again = await s.adapter.reread?.();
+            const answer = again ? again.read : await s.adapter.snapshot?.();
+            // Before anything is taken from the answer: what the person started while it was on the way wins.
+            if (overtaken()) throw changed();
+            const loaded = await loadWorkspace(s.adapter, answer);
+            if (!loaded) throw new Error(uiText("O workspace não existe mais no disco."));
+            await beforeSwitch(true);
+            const { join } = await import('./join');
+            const disk = workspaceFiles(loaded.data);
+            // A browser folder keeps the screen and sets the disk's version aside; shared storage keeps what is
+            // stored and sets aside what was typed.
+            const prefer = s.adapter.keepAside ? 'cloud' as const : 'folder' as const;
+            const shared = isCollaborativeSource(s.adapter.label);
+            // The open room owns these: the tab is ahead of the files.
+            const roomPaths = shared ? [...[...collaborativeDocs.keys(), ...(collaborativeDoc ? [collaborativeDoc] : [])].map((slug) => docPath(slug)),
+              ...(collaborativeDiagram ? [diagramPath(collaborativeDiagram), layoutPath(collaborativeDiagram)] : [])] : [];
+            let screen: WorkspaceData, now: Record<string, string>, next: WorkspaceData, aside: [string, string][];
+            /** Per file, what the screen and the disk both come from. */
+            let base: Record<string, string | undefined>;
+            let paths: Set<string>;
+            do {
+              screen = s.data;
+              now = workspaceFiles(screen);
+              const files = { ...disk };
+              aside = [];
+              let kept = false;
+              const known = held.known();
+              paths = new Set([...Object.keys(before), ...Object.keys(now), ...roomPaths]);
+              // The screen as the read began, except where this tab saved since: that text is not a change from outside.
+              base = {};
+              for (const path of paths) {
+                const stored = known.get(path);
+                base[path] = stored !== undefined && stored !== storedBefore.get(path) ? stored : before[path];
               }
-            }
-            const read = async (path: string) => files[path] ?? null;
-            next = kept ? (await loadWorkspace({ ...s.adapter, read, write: async () => {} }, read))!.data : loaded.data;
-            // Something was edited while the files were read: meet again over what is on screen now.
-          } while (s.data !== screen);
-          if (session !== s) return [];
-          if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
-          const keep = (s.adapter.keepAside ?? s.adapter.keepRefused)?.bind(s.adapter);
-          // Nowhere to put the version that would lose: show neither, and try again later.
-          if (overtaken()) { forget?.(); throw changed(); }
-          if (aside.length && !keep) { forget?.(); throw new Error(uiText("O disco e a tela mudaram o mesmo trecho, então nada foi trocado.")); }
+              for (const path of paths) {
+                const mine = now[path], theirs = disk[path], room = roomPaths.includes(path);
+                if (mine === base[path] && !room) continue;
+                kept = true;
+                if (mine === undefined) delete files[path];
+                else if (room || (theirs === undefined && base[path] === undefined)) files[path] = mine;
+                // Deleted there while edited here: it stays deleted, and the text is set aside.
+                else if (theirs === undefined) aside.push([path, mine]);
+                else {
+                  const merged = join(path, base[path] ?? null, mine, theirs, prefer);
+                  files[path] = merged.text ?? theirs;
+                  if (merged.conflict) aside.push([path, prefer === 'cloud' ? theirs : mine]);
+                }
+              }
+              const read = async (path: string) => files[path] ?? null;
+              next = kept ? (await loadWorkspace({ ...s.adapter, read, write: async () => {} }, read))!.data : loaded.data;
+              // Something was edited while the files were read: meet again over what is on screen now.
+            } while (s.data !== screen);
+            if (session !== s) return [];
+            if (switchLock()) throw new Error(switchLockedMessage(switchLock()));
+            const keep = (s.adapter.keepAside ?? s.adapter.keepRefused)?.bind(s.adapter);
+            // Nowhere to put the version that would lose: show neither, and try again later.
+            if (overtaken()) throw changed();
+            if (aside.length && !keep) throw new Error(uiText("O disco e a tela mudaram o mesmo trecho, então nada foi trocado."));
 
-          const { view, diagram: slug } = store.getState();
-          const keeps = slug !== null && own(next.diagrams, slug) !== undefined;
-          const after = workspaceFiles(next);
-          // An open diagram the disk did not change keeps its history and whatever is being edited on it.
-          const same = keeps && after[diagramPath(slug)] === now[diagramPath(slug)] && after[layoutPath(slug)] === now[layoutPath(slug)];
-          if (same) next = { ...next, diagrams: { ...next.diagrams, [slug]: screen.diagrams[slug]! } };
-          held.cancel();
-          held.forget();
-          held.seed(disk);
-          setData(next);
-          const wanted = workspaceFiles(next);
-          for (const path of new Set([...Object.keys(before), ...Object.keys(now)])) {
-            if (now[path] !== before[path] && wanted[path] !== disk[path] && !roomPaths.includes(path)) held.schedule(path, () => workspaceFiles(s.data)[path] ?? null);
+            // A write finished or is on its way since the read began: read again, or the screen would take the text from before it.
+            if (held.busy || again?.stale()) continue;
+
+            const { view, diagram: slug } = store.getState();
+            const keeps = slug !== null && own(next.diagrams, slug) !== undefined;
+            const after = workspaceFiles(next);
+            // An open diagram the disk did not change keeps its history and whatever is being edited on it.
+            const same = keeps && after[diagramPath(slug)] === now[diagramPath(slug)] && after[layoutPath(slug)] === now[layoutPath(slug)];
+            if (same) next = { ...next, diagrams: { ...next.diagrams, [slug]: screen.diagrams[slug]! } };
+            // From here the screen holds what was read: that is what the next save is checked against.
+            again?.accept();
+            held.cancel();
+            held.forget();
+            held.seed(disk);
+            setData(next);
+            const wanted = workspaceFiles(next);
+            for (const path of paths) {
+              if (now[path] !== base[path] && wanted[path] !== disk[path] && !roomPaths.includes(path)) held.schedule(path, () => workspaceFiles(s.data)[path] ?? null);
+            }
+            const shown = keeps ? slug : next.manifest.diagrams[0]?.slug ?? null;
+            if (!same) load(shown);
+            const stays = view.kind === 'board' || (view.kind === 'diagram' ? shown !== null
+              : own(view.kind === 'doc' ? next.docs : next.sketches, view.slug) !== undefined);
+            store.setState({ view: stays ? view : shown ? { kind: 'diagram' } : { kind: 'board' }, external: null });
+            for (const [path, text] of aside) await keep!(path, text);
+            return loaded.warnings;
           }
-          const shown = keeps ? slug : next.manifest.diagrams[0]?.slug ?? null;
-          if (!same) load(shown);
-          const stays = view.kind === 'board' || (view.kind === 'diagram' ? shown !== null
-            : own(view.kind === 'doc' ? next.docs : next.sketches, view.slug) !== undefined);
-          store.setState({ view: stays ? view : shown ? { kind: 'diagram' } : { kind: 'board' }, external: null });
-          for (const [path, text] of aside) await keep!(path, text);
-          return loaded.warnings;
         } finally {
           held.release();
         }
       });
-      openChain = run.catch(() => {});
+      openChain = run.catch(() => {}).then(() => { reloading--; });
       return run;
     },
 
