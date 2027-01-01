@@ -428,3 +428,27 @@ describe('the folder while the workspace is read again', () => {
     expect(notices).toEqual([]);
   });
 });
+
+describe('a write from outside while the folder writes', () => {
+  it('is seen just before the file is replaced, and kept aside', async () => {
+    const root = fakeDir('loja');
+    const adapter = createFolderAdapter(root);
+    await adapter.write('docs/a.md', 'um');
+    await adapter.read('docs/a.md');
+    const file = await (await (await root.getDirectoryHandle('.arch')).getDirectoryHandle('docs')).getFileHandle('a.md');
+    const original = file.createWritable!.bind(file);
+    const notices: string[] = [];
+    folderNotices.merged = ({ copy }) => { if (copy) notices.push(copy); };
+    file.createWritable = async () => {
+      file.createWritable = original;
+      const writable = await original();
+      return { ...writable, write: async (data: string) => { await writable.write(data); await createFolderAdapter(root).write('docs/a.md', 'de fora'); } };
+    };
+    await adapter.write('docs/a.md', 'meu');
+    await new Promise((done) => setTimeout(done, 20));
+    folderNotices.merged = undefined;
+    expect(await adapter.read('docs/a.md')).toBe('meu');
+    expect(notices).toHaveLength(1);
+    expect(await createFolderAdapter(root).read(notices[0]!)).toBe('de fora');
+  });
+});
