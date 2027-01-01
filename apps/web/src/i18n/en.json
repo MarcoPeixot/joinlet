@@ -1029,6 +1029,8 @@
   "Não foi possível salvar a versão: {0}": "Could not save version: {0}",
   "Não foi possível salvar o workspace atual. Tente salvar novamente antes de trocar de projeto.": "Could not save the current workspace. Try saving again before switching projects.",
   "Não foi possível salvar.": "Could not save.",
+  "Não foi possível salvar {0}: {1}": "Could not save {0}: {1}",
+  "o arquivo mudou enquanto era gravado.": "the file changed while it was being written.",
   "Não foi possível verificar o login. Confira se o servidor local continua rodando.": "Could not verify login. Check that the local server is still running.",
   "Não há conexão entre {0} e {1}.": "No connection between {0} and {1}.",
   "Não salvo": "Not saved",

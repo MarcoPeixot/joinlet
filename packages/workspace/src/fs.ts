@@ -20,6 +20,15 @@ function checkPath(path: string): string {
   return path;
 }
 
+/** Removes temporaries a crash left behind, which would otherwise be committed with `.arch/`. */
+async function sweepTemporaries(dir: string): Promise<void> {
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) await sweepTemporaries(path);
+    else if (/^\.joinlet-[0-9a-f-]{36}\.tmp$/.test(entry.name) && await stat(path).then((s) => Date.now() - s.mtimeMs > 60_000, () => false)) await rm(path, { force: true }).catch(() => {});
+  }
+}
+
 const isFile = async (path: string): Promise<boolean> => {
   try {
     return (await stat(path)).isFile();
@@ -150,7 +159,10 @@ export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}
   adapter.stamps=async()=>{const files=await adapter.list();return Object.fromEntries(await Promise.all(files.map(async path=>[path,(await stat(full(path))).mtimeMs] as const)));};
   adapter.batch = journaledBatch(adapter, root, guard);
   return Object.assign(adapter, {
-    recover: () => recoverJournal(adapter, root, guard),
+    async recover() {
+      await sweepTemporaries(root);
+      await recoverJournal(adapter, root, guard);
+    },
     async swap(path: string, text: string | null, expected?: string | null) {
       const target = full(path);
       await guard(target);
