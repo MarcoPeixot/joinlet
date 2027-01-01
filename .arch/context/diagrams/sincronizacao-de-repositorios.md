@@ -284,7 +284,7 @@
 - `edge:Worker→GitHub`: `apps/remote/src/repositoryHub.ts#L594` — trecho esperado: `pullRequest=await target.flush()`
 - `edge:Worker→Runtime`: `apps/remote/src/repositoryHub.ts#L508` — trecho esperado: `const job=queue.claim()`
 - `Editor`: `apps/web/src/panels/RepositoryConnection.tsx#L40` — trecho esperado: `export function RepositoryConnection`
-- `Editor`: `apps/web/src/workspace/remote.ts#L28` — trecho esperado: `export function matchesRemoteSource`
+- `Editor`: `apps/web/src/workspace/remote.ts#L29` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L46` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L190` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/workspace/workspace.test.ts#L1052` — trecho esperado: `'Joinlet Cloud'])('loads`

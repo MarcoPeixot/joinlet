@@ -477,7 +477,7 @@
 - `repo_484fb1e9cea553`: `apps/server/src/collaborationHost.ts#L9` — trecho esperado: `'bun'`
 - `repo_484fb1e9cea553`: `apps/server/src/connector.ts#L1` — trecho esperado: `import { serve, file } from 'bun';`
 - `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L1` — trecho esperado: `import { file } from 'bun';`
-- `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L11` — trecho esperado: `'bun'`
+- `repo_484fb1e9cea553`: `apps/server/src/shareStack.ts#L12` — trecho esperado: `'bun'`
 - `repo_4c5a34d0f0b789`: `apps/mcp/package.json#L2` — trecho esperado: `"name": "@strukt/mcp",`
 - `repo_4c5a34d0f0b789`: `apps/mcp/package.json#L18` — trecho esperado: `"@modelcontextprotocol/sdk": "^1.31.0",`
 - `repo_4c5a34d0f0b789`: `apps/mcp/src/args.ts#L1` — trecho esperado: ``export const USAGE = `joinlet-mcp — servidor MCP do Joinlet (stdio)``
