@@ -1,7 +1,7 @@
-import { journaledBatch, recoverJournal } from './repository/journal';
+import { journaledBatch, recoverJournal, swapFile } from './repository/journal';
 import { assertBetaManifest } from './beta';
 import { constants } from 'node:fs';
-import { access, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StorageAdapter } from './storage';
 import { TRASH_DIR } from './trash';
@@ -28,13 +28,19 @@ const isFile = async (path: string): Promise<boolean> => {
   }
 };
 
+export type FsAdapter = StorageAdapter & {
+  recover(): Promise<void>;
+  /** Writes (`null`: removes) only while the file holds `expected`, comparing and replacing in one step; `false` otherwise. */
+  swap(path: string, text: string | null, expected?: string | null): Promise<boolean>;
+};
+
 /**
  * A `StorageAdapter` over a real `.arch/` directory, confined to it: every path is relative, `..` is
  * refused and the nearest existing ancestor must resolve (through symlinks) to a directory inside the
  * workspace. `list()` skips symlinks, so a link to outside can never be read back.
  */
 /** `skipUnreadable`: `list()` leaves out what has no read permission instead of failing (the connector reports it). */
-export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}): StorageAdapter & { recover():Promise<void> } {
+export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}): FsAdapter {
   const root = resolve(archDir);
   const under = (path: string) => path === root || path.startsWith(root + sep);
   const full = (path: string) => join(root, checkPath(path));
@@ -96,8 +102,7 @@ export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}
     async write(path, text) {
       const target = full(path);
       await guard(target);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, text, 'utf8');
+      await swapFile(target, text);
     },
     async remove(path) {
       const target = full(path);
@@ -144,7 +149,14 @@ export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}
   };
   adapter.stamps=async()=>{const files=await adapter.list();return Object.fromEntries(await Promise.all(files.map(async path=>[path,(await stat(full(path))).mtimeMs] as const)));};
   adapter.batch = journaledBatch(adapter, root, guard);
-  return Object.assign(adapter,{recover:()=>recoverJournal(adapter,root,guard)});
+  return Object.assign(adapter, {
+    recover: () => recoverJournal(adapter, root, guard),
+    async swap(path: string, text: string | null, expected?: string | null) {
+      const target = full(path);
+      await guard(target);
+      return swapFile(target, text, expected);
+    },
+  });
 }
 
 /** Walks up from `start` (or the `.arch/` itself) until it finds `.arch/strukt.json`. */

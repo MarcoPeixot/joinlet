@@ -1,6 +1,7 @@
 import { serializeWorkspaceWrite } from './workspaceWrite';
 import { refreshGeneratedContext } from '@strukt/workspace/context-storage';
 import { isTrashPath, trashedName, SELF_HOSTED_PLAN, type AccessPlan, BetaLimitError, assertBetaManifest, createBetaPresence } from '@strukt/workspace';
+import type { FsAdapter } from '@strukt/workspace/fs';
 import { createHash, createHmac, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
@@ -182,7 +183,7 @@ export interface CollaborationHandlerOptions {
   accessPlan?: AccessPlan;
   root: string;
   archDir: string;
-  adapter(): StorageAdapter;
+  adapter(): FsAdapter;
   /** Who may enter: named invites with a role and an expiry (see `invites.ts`). */
   invites: InviteRegistry;
   /** The invite's origin (`http://<LAN address>:<port>`). */
@@ -358,8 +359,11 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
       const current = await storage.read(path);
       if (current !== body.expected) return response({ error: 'Arquivo alterado fora da sessão.' }, 409);
       if (body.remove !== true && invite.id !== options.ownerInvite?.() && await trashedName(storage, path)) return response({ error: 'Este nome já está em uso.' }, 409);
-      if (body.remove === true) await storage.remove(path);
-      else {
+      // Compared again as it is replaced: another program writes this folder too.
+      const changed = () => response({ error: 'Arquivo alterado fora da sessão.' }, 409);
+      if (body.remove === true) {
+        if (!await storage.swap(path, null, current)) return changed();
+      } else {
         const problem = await rule.check(body.text as string, storage);
         if (problem) return response({ error: problem }, 422);
         if (path === MANIFEST_PATH) assertBetaManifest(current, body.text as string, plan);
@@ -372,7 +376,7 @@ export function createCollaborationHandler(options: CollaborationHandlerOptions)
             return response({ error: refusal }, 403);
           }
         }
-        await storage.write(path, stored);
+        if (!await storage.swap(path, stored, current)) return changed();
       }
       await refreshGeneratedContext(storage);
       audit.record({ type: 'write', invite: invite.name, inviteId: invite.id, role: invite.role, path, op: body.remove === true ? 'remove' : 'write' });
