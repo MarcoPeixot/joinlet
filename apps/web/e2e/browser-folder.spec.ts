@@ -330,7 +330,8 @@ test('git checkout with the tab open shows the other branch and keeps saving, an
   git(b.dir, 'add', '-A'); git(b.dir, 'commit', '-qm', 'base');
   git(b.dir, 'checkout', '-qb', 'outra');
   changeOnDisk(b.dir, 'docs/doc-0.md', 'linha do disco 0', 'linha da outra branch');
-  git(b.dir, 'commit', '-qam', 'outra');
+  // Only the document: the open tab rewrites .arch/context after the first commit, and carrying that to this branch blocks the switch back.
+  git(b.dir, 'commit', '-qm', 'outra', '--', '.arch/docs/doc-0.md');
   git(b.dir, 'checkout', '-q', 'main');
   await b.page.waitForTimeout(8000);
   git(b.dir, 'checkout', '-q', 'outra');
