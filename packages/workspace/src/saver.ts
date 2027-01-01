@@ -13,9 +13,14 @@ export interface Saver {
   flush(): Promise<void>;
   /** Contents known to be on disk: writing the same text again is skipped. */
   seed(files: Readonly<Record<string, string>>): void;
-  /** Keeps what is scheduled from being written by itself (an explicit `flush` still writes it) until `release`. */
+  /** Keeps what is scheduled from being written by itself until `release`. An explicit `flush` still writes it. */
   hold(): void;
   release(): void;
+  /** Whether a write is on its way, and when what was started by now is done. */
+  readonly busy: boolean;
+  idle(): Promise<void>;
+  /** The text last known to be on disk at each path. */
+  known(): Map<string, string>;
   /** Whether something is known to be on disk at `path`. */
   isStored(path: string): boolean;
   /** Forgets what is known to be on disk (all of it, or one path changed behind the saver's back): it is written again. */
@@ -199,6 +204,10 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     hold() {
       held = true;
     },
+    get busy() {
+      return writing.length > 0;
+    },
+    idle: () => chain,
     release() {
       held = false;
       if (queue.size) arm(delay);
@@ -206,6 +215,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     seed(files) {
       for (const [path, text] of Object.entries(files)) known.set(path, text);
     },
+    known: () => new Map(known),
     isStored: (path) => known.has(path),
     forget(path) {
       if (path === undefined) known.clear();

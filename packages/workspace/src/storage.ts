@@ -17,8 +17,11 @@ export interface StorageAdapter {
   /** Optional grouped write/remove (`null` removes) for backends that commit per request, like remote GitHub. */
   writeBatch?(entries: readonly { path: string; text: string | null }[]): Promise<void>;
   list(): Promise<string[]>;
-  /** For a read that may be thrown away: call the result to forget what was read since, so the next write is checked against what the app still has. */
-  checkpoint?(): () => void;
+  /**
+   * A read that does not move what writes are checked against until `accept` (the screen holds it). `stale`: a write
+   * to a file it read finished meanwhile, so read again.
+   */
+  reread?(): Promise<{ read(path: string): Promise<string | null>; stale(): boolean; accept(): void }>;
   /** The files under `.joinlet-trash/`, which `list` leaves out on a disk or on the cloud host. */
   trashFiles?(): Promise<string[]>;
   /** `false`: deletions keep no copy here (a GitHub branch, whose history already does). */
