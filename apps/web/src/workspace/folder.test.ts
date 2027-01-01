@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFolderAdapter, folderNotices, hasPermission, requestPermission } from './folder';
-import { newWorkspace, parseManifest, printManifest } from '@strukt/workspace';
+import { StorageConflict, newWorkspace, parseManifest, printManifest } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { createDiagramStore } from '../state/diagramStore';
 import { createWorkspace } from './workspace';
@@ -450,5 +450,56 @@ describe('a write from outside while the folder writes', () => {
     expect(await adapter.read('docs/a.md')).toBe('meu');
     expect(notices).toHaveLength(1);
     expect(await createFolderAdapter(root).read(notices[0]!)).toBe('de fora');
+  });
+});
+
+describe('a write that meets another program', () => {
+  /** `docs/a.md` holding "um", with `meanwhile` run between the comparison and the close of each later write. */
+  async function opened(meanwhile: (docs: DirHandleLike) => Promise<void>) {
+    const root = fakeDir('loja');
+    const adapter = createFolderAdapter(root);
+    await adapter.write('strukt.json', '{"docs":[{"slug":"a"}]}');
+    await adapter.write('docs/a.md', 'um');
+    await adapter.read('docs/a.md');
+    const docs = await (await root.getDirectoryHandle('.arch')).getDirectoryHandle('docs');
+    const handle = docs.getFileHandle.bind(docs);
+    docs.getFileHandle = async (name, options) => {
+      await meanwhile(docs);
+      return handle(name, options);
+    };
+    return { adapter, docs, handle };
+  }
+
+  it('gives up with an ordinary failure, in the person\'s language, when the file never stops changing', async () => {
+    let n = 0, busy = false;
+    // Another program writes a new text every time the app goes for the handle.
+    const { adapter } = await opened(async (docs) => {
+      if (busy) return;
+      busy = true;
+      const writable = await (await docs.getFileHandle('a.md', { create: true })).createWritable();
+      await writable.write(`fora ${++n}`);
+      await writable.close();
+      busy = false;
+    });
+    const failed = await adapter.write('docs/a.md', 'dois').catch((error: unknown) => error);
+    expect(failed).not.toBeInstanceOf(StorageConflict);
+    expect((failed as Error).message).toBe('o arquivo mudou enquanto era gravado.');
+  });
+
+  it('leaves no empty file or copy of it when the file is removed right after the comparison', async () => {
+    const merged = vi.fn();
+    folderNotices.merged = merged;
+    let calls = 0;
+    // The first go for the handle reads for the comparison; before the second, the file is removed.
+    const { adapter, docs, handle } = await opened(async (dir) => { if (++calls === 2) await dir.removeEntry('a.md'); });
+    await adapter.write('docs/a.md', 'dois');
+    expect(await (await (await handle('a.md')).getFile()).text()).toBe('dois');
+    expect(await adapter.list()).toEqual(['docs/a.md', 'strukt.json']);
+    const names: string[] = [];
+    for await (const entry of docs.values()) names.push(entry.name);
+    expect(names).toEqual(['a.md']);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(merged).not.toHaveBeenCalled();
+    folderNotices.merged = undefined;
   });
 });

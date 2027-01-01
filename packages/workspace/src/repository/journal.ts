@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, readFileSync, renameSync, rmSync } from 'node:fs';
-import { access, chmod, stat, mkdir, readFile, writeFile, rm, open, realpath } from 'node:fs/promises';
+import { access, chmod, stat, mkdir, readFile, writeFile, rm, open, realpath, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { StorageAdapter } from '../storage';
@@ -48,7 +48,7 @@ export async function swapFile(target:string,text:string|null,expected?:string|n
   }finally{await rm(temporary,{force:true});}
 }
 
-/** Per-repository durable journal outside Git. CAS recovery never overwrites a subsequent user edit. */
+/** Per-repository durable journal outside Git. CAS recovery never overwrites a subsequent user edit nor refuses. */
 export function journaledBatch(adapter: StorageAdapter, root: string, guard: (path: string) => Promise<void>) {
   return async (changes: FileMutation[]) => {
     const {directory,lock,journal}=await journalPaths(root);
@@ -67,25 +67,41 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
       const target=join(root,path);await guard(target);
       return swapFile(target,text,expected,0o600);
     };
+    /** Never refuses: puts back what an interrupted batch wrote, leaves what someone else wrote, and drops the journal. */
+    const recover=async(pending:string)=>{
+      let entries:FileMutation[]=[];
+      // A journal cut short was never followed by a write.
+      try{entries=(JSON.parse(pending) as FileMutation[]).filter(change=>change.text!==change.expected);}catch{}
+      const found=await Promise.all(entries.map(change=>adapter.read(change.path).catch(()=>undefined)));
+      let kept=found.some((text,i)=>text!==entries[i]!.expected&&text!==entries[i]!.text);
+      // With no file left as before, the batch had finished: there is nothing to undo.
+      if(found.some((text,i)=>text===entries[i]!.expected))for(let i=entries.length-1;i>=0;i--){
+        const change=entries[i]!;
+        if(found[i]===change.text&&!await replace(change.path,change.expected,change.text).catch(()=>false))kept=true;
+      }
+      if(!kept)return rm(journal,{force:true});
+      // The journal is the only copy of what some file held before: set aside, the latest one only.
+      const aside=journal.replace(/json$/,'kept');
+      await rename(journal,aside);
+      console.warn(`Um arquivo mudou por fora durante uma gravação interrompida. O texto anterior está em ${aside}`);
+    };
     try{
       const pending=await readFile(journal,'utf8').catch(()=>null);
-      if(pending){
-        const entries=JSON.parse(pending) as FileMutation[];
-        for(const change of entries.reverse()){
-          if(!await replace(change.path,change.expected,change.text)&&await adapter.read(change.path)!==change.expected)throw new StorageConflict('Interrupted repository write conflicts with an external edit.');
-        }
-        await rm(journal,{force:true});
-      }
+      if(pending!==null)await recover(pending);
       if(!changes.length)return;
       for(const change of changes)if(await adapter.read(change.path)!==change.expected)throw new StorageConflict(`${change.path} changed before the batch was committed.`);
-      await writeFile(journal,JSON.stringify(changes),{mode:0o600});
+      await swapFile(journal,JSON.stringify(changes),undefined,0o600);
       const applied:FileMutation[]=[];
-      for(const change of changes){
-        if(await replace(change.path,change.text,change.expected)){applied.push(change);continue;}
-        // Undone here, journal included: one left behind would refuse every later write.
+      try{
+        for(const change of changes){
+          if(!await replace(change.path,change.text,change.expected))throw new StorageConflict(`${change.path} changed while the batch was being written.`);
+          applied.push(change);
+        }
+      }catch(error){
+        // Undone here, journal included; if undoing fails too, the journal stays for the next recovery.
         for(const done of applied.reverse())await replace(done.path,done.expected,done.text);
         await rm(journal,{force:true});
-        throw new StorageConflict(`${change.path} changed while the batch was being written.`);
+        throw error;
       }
       await rm(journal,{force:true});
     }finally{await handle.close();await rm(lock,{force:true});}
