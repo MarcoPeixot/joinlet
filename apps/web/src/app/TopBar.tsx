@@ -141,7 +141,8 @@ export function TopBar({ embedded = false }: { embedded?: boolean }) {
         bar.style.left = `${embedded ? 56 : Math.max(56, bounds.left + 16)}px`;
         bar.style.right = `${embedded ? 16 : Math.max(12, window.innerWidth - bounds.right + 16)}px`;
         root.removeProperty('--sk-topbar-width');
-        root.setProperty('--sk-chrome-bottom', `${bar.getBoundingClientRect().bottom}px`);
+        // Measured inside the app's own frame: something above the app (the draft offer) must not count twice.
+        root.setProperty('--sk-chrome-bottom', `${bar.offsetTop + bar.offsetHeight}px`);
         return;
       }
       const group = corner.getBoundingClientRect();

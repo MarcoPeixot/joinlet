@@ -76,8 +76,9 @@ export function DraftOffer({ session, examples }: { session: RemoteSession; exam
       setBusy(false);
     }
   };
-  // On a phone it sits mid-screen, clear of the zoom and canvas controls along the edges.
-  return <aside aria-label={uiText('Trazer o que você fez sem conta')} className="sk-float fixed bottom-4 left-1/2 z-[60] flex max-h-[60vh] w-[min(28rem,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 overflow-y-auto rounded-panel p-4 max-sm:bottom-auto max-sm:top-1/2 max-sm:-translate-y-1/2">
+  // A strip of its own above the app, taking room instead of floating: it can cover nothing.
+  return <aside aria-label={uiText('Trazer o que você fez sem conta')} className="sk-float mx-2 mt-2 flex max-h-[45vh] shrink-0 flex-col gap-3 rounded-panel px-4 py-3 sm:flex-row sm:items-end">
+    <div className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto sm:max-h-full sm:flex-1 sm:self-stretch">
     <h2 className="text-title font-semibold">{uiText('Trazer o que você fez sem conta')}</h2>
     {offers.length > 1 && <fieldset className="flex flex-col gap-1 text-caption" disabled={busy}>
       <legend className="mb-1 font-semibold">{uiText('Há {0} trabalhos neste navegador. Qual levar?', [offers.length])}</legend>
@@ -87,16 +88,14 @@ export function DraftOffer({ session, examples }: { session: RemoteSession; exam
       </label>)}
     </fieldset>}
     <p className="text-body text-muted">{uiText('O workspace “{0}” está salvo só neste navegador. Ele é copiado como um workspace novo: nada da sua conta muda e a cópia daqui continua guardada.', [offer.name])}</p>
-    {offer.touched && <p className="text-caption text-muted">{uiText('Mexido pela última vez em {0}.', [date(offer.touched)])}</p>}
-    <ul className="list-disc pl-5 text-caption">
-      {titles.slice(0, 6).map((title, index) => <li key={index}>{title}</li>)}
-      {titles.length > 6 && <li>{uiText('e mais {0}', [titles.length - 6])}</li>}
-    </ul>
+    <p className="text-caption">{[...titles.slice(0, 6), ...(titles.length > 6 ? [uiText('e mais {0}', [titles.length - 6])] : [])].join(' · ')}
+      {offer.touched && <span className="text-muted"> — {uiText('Mexido pela última vez em {0}.', [date(offer.touched)])}</span>}</p>
     {large.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, por ter mais de 1 MB: {0}. Continua neste navegador. Para levar também, saia da conta, deixe com menos de 1 MB (por exemplo, sem imagens grandes) e entre de novo.', [large.join(', ')])}</p>}
     {full.length > 0 && <p className="text-caption text-danger">{uiText('Fica de fora, porque o workspace passa de 25 MB: {0}. Continua neste navegador. Para levar, saia da conta, apague o que não precisa e entre de novo.', [full.join(', ')])}</p>}
     {versions > 0 && <p className="text-caption text-danger">{uiText('Versões antigas que ficam de fora, porque o workspace passa de 25 MB: {0}. Continuam neste navegador.', [versions])}</p>}
     {error && <p role="alert" className="text-caption text-danger"><ErrorText text={errorText(error)} /></p>}
-    <div className="flex flex-wrap justify-end gap-2">
+    </div>
+    <div className="flex shrink-0 flex-wrap justify-end gap-2">
       <Button disabled={busy} onClick={close}>{uiText('Agora não')}</Button>
       <Button variant="primary" disabled={busy} onClick={() => void bring()}>{uiText(busy ? 'Copiando…' : 'Trazer para a minha conta')}</Button>
     </div>

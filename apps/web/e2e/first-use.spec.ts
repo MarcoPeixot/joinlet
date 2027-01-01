@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { itemAction } from './sidebarMenu';
 
 // A visitor's first use on the hosted app: no saved preference, work before the account, a phone.
 let server: ChildProcess, origin: string;
@@ -86,6 +87,28 @@ test.describe('a browser in Portuguese', () => {
     await expect(nav(page).getByRole('button', { name: 'Depois', exact: true })).toBeVisible();
     // Told apart from the account's own workspace of the same name.
     await expect(page.getByRole('button', { name: 'Menu do workspace' })).toContainText('Meu workspace (deste navegador)');
+  });
+
+  test('the offer covers nothing: the undo of a deletion stays within reach while it is open', async ({ page }) => {
+    await page.setViewportSize({ width: 1512, height: 749 });
+    await page.goto(origin + '/app/');
+    await newItem(page, 'documento', 'Rascunho');
+    await expect(page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Entrar na conta' }).click();
+    await signUp(page);
+    const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
+    await expect(offer).toBeVisible();
+    await newItem(page, 'documento', 'Apagado');
+    await itemAction(page, 'Apagado', 'Excluir');
+    // Not even a corner of the notice is under the offer.
+    const toast = page.getByRole('alert').filter({ hasText: 'Desfazer' });
+    await expect.poll(async () => {
+      const a = (await offer.boundingBox())!, b = (await toast.boundingBox())!;
+      return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    }).toBe(false);
+    await page.getByRole('button', { name: 'Desfazer', exact: true }).click({ timeout: 5000 });
+    await expect(nav(page).getByRole('button', { name: 'Apagado', exact: true })).toBeVisible();
+    await expect(offer).toBeVisible();
   });
 
   test('a draft one account copied is not offered to the next, until changed again without an account', async ({ browser }) => {
