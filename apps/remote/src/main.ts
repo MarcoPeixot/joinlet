@@ -9,6 +9,8 @@ await mkdir(dirname(options.databasePath), { recursive: true, mode: 0o700 });
 const { app, auth, hosted, onGithubChanged, drain } = createRemoteApp(options);
 const collaboration = createRemoteCollaboration(options, auth, hosted, onGithubChanged);
 const server = app.listen(options.port, '0.0.0.0', () => console.log(`Joinlet remote listening on port ${options.port}`));
+// Longer than the 2 minutes Caddy keeps an idle connection: closing first turns a reused one into a 502 that a POST is never retried for.
+server.keepAliveTimeout = 150_000;
 server.on('upgrade', (request, socket, head) => void collaboration.upgrade(request, socket, head));
 
 let stopping = false;
