@@ -16,7 +16,7 @@ interface IconGlyphProps {
 export function IconGlyph({ name, size, color = 'currentColor', legibleOn }: IconGlyphProps) {
   const found = useIcon(name);
   if (found === undefined) return <span style={{ width: size, height: size, flex: 'none' }} />;
-  const icon = found ?? UNKNOWN_ICON;
+  const icon = found || UNKNOWN_ICON;
   const stroke = icon.mode === 'stroke';
   const brand = icon.color && legibleOn ? legibleBrandColor(icon.color, legibleOn) : icon.color;
   const glyph = (
@@ -34,5 +34,5 @@ export function IconGlyph({ name, size, color = 'currentColor', legibleOn }: Ico
       dangerouslySetInnerHTML={{ __html: legibleOn === 'dark' && icon.darkBody ? icon.darkBody : icon.body }}
     />
   );
-  return found ? glyph : <span className="strukt-icon-missing" title={uiText("Ícone desconhecido: {0}", [name])}>{glyph}</span>;
+  return found !== null ? glyph : <span className="strukt-icon-missing" title={uiText("Ícone desconhecido: {0}", [name])}>{glyph}</span>;
 }

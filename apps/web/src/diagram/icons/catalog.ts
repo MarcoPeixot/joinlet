@@ -8,7 +8,8 @@ import { own } from '@strukt/core';
 import { CLOUD_ICONS } from '@strukt/core/cloud';
 import { ARCHITECTURE_LABELS, CATEGORIES, CATEGORY_KEYWORDS, LOGO_WORDS, PT_WORDS } from './catalogText';
 import { iconNamed } from './iconNames';
-import { ALIASES, ICON_SUGGESTIONS, iconKey, lucideKeys, plainName } from './registry';
+import { ALIASES, iconKey, lucideKeys, plainName } from './registry';
+import { ICON_SUGGESTIONS } from './suggestions';
 
 export type IconSource = 'lucide' | 'simple-icons' | 'logos' | 'official-cloud' | 'specialist';
 

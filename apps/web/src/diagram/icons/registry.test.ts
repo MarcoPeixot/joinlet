@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import subset from './logos-subset.json';
 import simpleSubset from './simple-subset.json';
 import { CLOUD_COMPONENT_PRESETS, CLOUD_ICONS } from '@strukt/core/cloud';
-import { ALIASES, ICON_SUGGESTIONS, iconSvg, loadIcon, peekIcon } from './registry';
+import { ALIASES, iconSvg, loadIcon, peekIcon } from './registry';
+import { ICON_SUGGESTIONS } from './suggestions';
 import { REPOSITORY_TECHNOLOGIES } from '@strukt/workspace/repository-technologies';
 
 describe('icon registry', () => {

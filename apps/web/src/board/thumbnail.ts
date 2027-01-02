@@ -1,5 +1,7 @@
 import type { DiagramSnapshot } from '@strukt/workspace';
 import { useEffect, useState } from 'react';
+import type { IconDef } from '../diagram/icons/registry';
+import { untilDrawn } from '../diagram/icons/registry';
 import { loadDiagramIcons, renderDiagramSvg } from '../export/svg';
 import type { Theme } from '../ui/theme';
 
@@ -8,8 +10,11 @@ import type { Theme } from '../ui/theme';
  * Routes are dropped on purpose: every edge takes the cheap orthogonal fallback, never the router.
  */
 export async function diagramThumbnail(snapshot: DiagramSnapshot, theme: Theme): Promise<string | null> {
+  return picture(snapshot, theme, await loadDiagramIcons(snapshot.model));
+}
+
+function picture(snapshot: DiagramSnapshot, theme: Theme, icons: Record<string, IconDef | null>): string | null {
   if (!snapshot.model.order.length) return null;
-  const icons = await loadDiagramIcons(snapshot.model);
   const layout = { nodes: snapshot.layout.nodes, edges: {} };
   const svg = renderDiagramSvg(snapshot.model, layout, { theme, icons, background: false, padding: 16 });
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -20,15 +25,13 @@ export function useDiagramThumbnail(snapshot: DiagramSnapshot | undefined, theme
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!snapshot) return;
-    let alive = true;
+    let stop = () => {};
     const timer = setTimeout(() => {
-      void diagramThumbnail(snapshot, theme).then((next) => {
-        if (alive) setUrl(next);
-      });
+      stop = untilDrawn(() => loadDiagramIcons(snapshot.model), (icons) => setUrl(picture(snapshot, theme, icons)));
     }, 200);
     return () => {
-      alive = false;
       clearTimeout(timer);
+      stop();
     };
   }, [snapshot, theme]);
   return url;
