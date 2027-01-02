@@ -440,6 +440,13 @@ test('with the network stopped, the opening screen leaves by itself; what is beh
   await expect(nodes(page).first()).toBeVisible({ timeout: 10_000 });
   const add = (await page.getByRole('button', { name: 'Adicionar nó (N)', includeHidden: true }).boundingBox())!;
   const before = await readFile(page, 'diagrams/exemplo.strukt.json');
+  // A version published meanwhile: its notice, with a button, is behind the cover too.
+  await page.route('**/app/**', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/assets\/app-[\w-]+\.js/, 'assets/app-nova.js') });
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Há uma versão nova do Joinlet.')).toBeAttached();
   await page.mouse.click(add.x + add.width / 2, add.y + add.height / 2);
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
@@ -449,6 +456,7 @@ test('with the network stopped, the opening screen leaves by itself; what is beh
   arrive();
   await expect(nodes(page)).toHaveCount(8);
   await expect(page.getByText('Abrindo workspace…')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Recarregar', exact: true })).toBeVisible();
 });
 
 for (const [part, files] of [['diagram', '**/posts/*.json'], ['code', '**/assets/PostLink-*.js']] as const) test(`a visitor to whom the ${part} of the link never comes is told, and can use the app`, async ({ page }) => {
