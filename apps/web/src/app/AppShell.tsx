@@ -314,7 +314,7 @@ export function AppShell() {
         {settingsSeen && <ChunkBoundary overlay onError={closeSettings}><Suspense fallback={null}><SettingsModal /></Suspense></ChunkBoundary>}
       </div>
       {creating && !projectsOpen && <ChunkBoundary overlay><Suspense fallback={null}><CreateWorkspaceDialog /></Suspense></ChunkBoundary>}
-      {opening && <div role="status" aria-live="polite" className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
+      {opening && <div role="status" aria-live="polite" data-cover className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
     </ReactFlowProvider>
   );
 }
