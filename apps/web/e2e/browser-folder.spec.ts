@@ -125,17 +125,29 @@ test('writing blocked in the browser says how to allow it, and writes nothing', 
   expect(existsSync(join(dir, '.arch'))).toBeFalsy();
 });
 
-test('the link of a post opens in the browser’s own workspace, and the open folder is not touched', async () => {
+test('the link of a post opens in the browser’s own workspace: the folder is not touched and stays the last project', async () => {
   const b = await inFolder('post-link');
   await addNode(b.page, 'Só na pasta');
   await expect.poll(() => disk(b.dir, 'diagrams/exemplo.strukt.json')).toContain('Só na pasta');
   await expect(b.page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
   const list = disk(b.dir, 'strukt.json');
-  await b.page.goto(`${origin}/app/?post=como-funciona-o-github`);
-  await expect(node(b.page, 'Servidores Git')).toBeVisible({ timeout: 20_000 });
-  await b.page.waitForTimeout(1500); // longer than a save takes to leave
+  const visit = await b.context.newPage();
+  await visit.goto(`${origin}/app/?post=como-funciona-o-github`);
+  await expect(node(visit, 'Servidores Git')).toBeVisible({ timeout: 20_000 });
+  await visit.waitForTimeout(1500); // longer than a save takes to leave
   expect(disk(b.dir, 'strukt.json')).toBe(list);
   expect(disk(b.dir, 'diagrams/como-funciona-o-github.strukt.json')).toBeNull();
+  await visit.getByRole('button', { name: 'Menu do workspace' }).click();
+  await expect(visit.getByRole('menuitemcheckbox', { checked: true })).toContainText('Neste navegador');
+  await visit.keyboard.press('Escape');
+  // F5 where the folder was open, and the app opened again where the link was.
+  await b.page.reload();
+  await visit.goto(`${origin}/app/?lang=pt-BR`);
+  for (const page of [b.page, visit]) {
+    await reopen(page, b.dir);
+    await expect(node(page, 'Só na pasta')).toBeVisible({ timeout: 20_000 });
+    await expect(sidebar(page)).toContainText('post-link/.arch');
+  }
 });
 
 test('reload, second tab and reopening the same folder keep the folder open', async () => {

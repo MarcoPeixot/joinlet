@@ -5,10 +5,11 @@ import { errorText } from '../i18n/errors';
 import { isBrowserGuest } from '../settings/publicAccess';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
-import { requestFit, showToast } from '../ui/uiStore';
+import { showToast } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 import { isViewOnly, pristineExamples } from '../workspace/boot';
 import { navigationIdentity } from '../workspace/navigation';
+import { followOtherTab } from '../workspace/otherTab';
 import { readPost } from './postDiagram';
 
 registerTranslations({
@@ -19,6 +20,16 @@ registerTranslations({
 });
 
 type Post = Awaited<ReturnType<typeof readPost>>;
+
+/** One tab of this browser at a time. A tab that got stuck holds the others for 5 s at most; a browser without locks does not wait. */
+async function inTurn(run: () => Promise<void>): Promise<void> {
+  let mine = false;
+  try { await navigator.locks.request('joinlet:post', { signal: AbortSignal.timeout(5000) }, () => { mine = true; return run(); }); }
+  catch (error) {
+    if (mine) throw error;
+    await run();
+  }
+}
 
 /** `?post=<name>`: the diagram of a post, opened as the visitor's own copy. The same link goes back to that copy. */
 export function PostLink({ name, onDone }: { name: string; onDone: () => void }) {
@@ -34,8 +45,14 @@ export function PostLink({ name, onDone }: { name: string; onDone: () => void })
   const add = async ({ title, snapshot }: Post) => {
     const slug = await workspace.create('diagram', title, snapshot);
     try { localStorage.setItem(copyKey(), slug); } catch { /* The next visit makes another copy. */ }
-    requestFit();
     await workspace.flush();
+  };
+  const reopen = async () => {
+    let copy: string | null = null;
+    try { copy = localStorage.getItem(copyKey()); } catch { /* No copy is known. */ }
+    if (!copy || !Object.hasOwn(workspace.store.getState().data!.diagrams, copy)) return false;
+    await workspace.openDiagram(copy);
+    return true;
   };
   const started = useRef(false);
   useEffect(() => {
@@ -43,20 +60,21 @@ export function PostLink({ name, onDone }: { name: string; onDone: () => void })
     started.current = true;
     void (async () => {
       try {
-        let copy: string | null = null;
-        try { copy = localStorage.getItem(copyKey()); } catch { /* No copy is known. */ }
-        if (copy && Object.hasOwn(workspace.store.getState().data!.diagrams, copy)) {
-          await workspace.openDiagram(copy);
-          requestFit();
-        } else {
+        if (!(await reopen())) {
           if (isViewOnly()) throw new Error(uiText('Este workspace está em modo somente leitura.'));
           const post = await readPost(name);
           // Only the browser's own workspace takes it without asking.
           if (!isBrowserGuest()) { setOffer(post); return; }
-          // While untouched it is not the person's work, so signing in does not offer to bring it along.
-          if (workspace.storage()!.kind === 'indexeddb') await openingExample(() => add(post), pristineExamples());
-          else await add(post);
+          await inTurn(async () => {
+            // The link clicked twice: the other tab may have added it since this one read the workspace.
+            await workspace.reload();
+            if (await reopen()) return;
+            // While untouched it is not the person's work, so signing in does not offer to bring it along.
+            if (workspace.storage()!.kind === 'indexeddb') await openingExample(() => add(post), pristineExamples());
+            else await add(post);
+          });
         }
+        if (workspace.storage()!.kind === 'indexeddb') followOtherTab(workspace.storage()!);
       } catch (error) { showToast(errorText(error)); }
       finish();
     })();

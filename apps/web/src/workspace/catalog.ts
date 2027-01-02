@@ -61,8 +61,9 @@ export async function updateCatalog(change: (current: WorkspaceCatalog | null) =
   return (await import('./catalogStorage')).updateCatalog(change);
 }
 
-export async function rememberWorkspace(location: WorkspaceLocation, name: string, id?: string): Promise<void> {
-  return (await import('./catalogStorage')).rememberWorkspace(location, name, id);
+/** `beside`: lists it as just opened without making it the project this browser comes back to. */
+export async function rememberWorkspace(location: WorkspaceLocation, name: string, id?: string, beside = false): Promise<void> {
+  return (await import('./catalogStorage')).rememberWorkspace(location, name, id, beside);
 }
 
 export function locationLabel(location: WorkspaceLocation): string {

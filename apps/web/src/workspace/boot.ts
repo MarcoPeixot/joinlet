@@ -1,5 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
-import { afterFirstLook } from '../app/postVisit';
+import { afterFirstLook, arriving } from '../app/postVisit';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore, hasSavedText } from './unsent';
@@ -103,7 +103,8 @@ export async function rememberOpened(location: WorkspaceLocation, id?: string): 
   const name = workspace.store.getState().data?.manifest.name;
   if (!name) return;
   try {
-    await rememberWorkspace(location, name, id);
+    // What a post's link opens is a visit: the person's last project stays the one to come back to.
+    await rememberWorkspace(location, name, id, arriving());
     const logo = workspace.store.getState().data?.manifest.logo;
     const activeId = catalogStore.getState().activeId;
     if (location.kind === 'folder' && activeId && workspace.storage()) { identifyNavigation(workspace.storage()!, `folder:${activeId}`); navigationPersistence.write(workspace.storage()!, workspace.store.getState()); }
@@ -248,7 +249,7 @@ async function openBrowserGuest(): Promise<void> {
   }
   let active = catalog?.entries.find(entry => entry.id === catalog.activeId);
   // A post's link opens in this browser's own workspace, never in a folder of the person's.
-  if (active?.location.kind === 'folder' && new URLSearchParams(location.search).has('post')) active = catalog?.entries.find(entry => entry.location.kind === 'browser');
+  if (active?.location.kind === 'folder' && arriving()) active = catalog?.entries.find(entry => entry.location.kind === 'browser');
   if (active?.location.kind === 'folder' && !(await hasPermission(active.location.handle))) {
     folder = active.location.handle;
     bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
@@ -289,6 +290,13 @@ export async function bootWorkspace(): Promise<void> {
       bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: remote.mcpUrl } });
       return;
     }
+    // An invite to someone else's workspace, valid or ended, is no account: a post's link opens in the person's own browser instead.
+    if (optional && arriving() && (remote?.kind === 'ended' || (remote?.kind === 'ready' && remote.session.owner === false))) {
+      const url = new URL(location.href);
+      url.searchParams.set('account', 'local'); url.searchParams.delete('workspace');
+      location.replace(url.href);
+      return;
+    }
     if (remote?.kind === 'ended') {
       bootStore.setState({ phase: { kind: 'failed', message: remote.message, remote: true, denied: true } });
       return;
@@ -298,13 +306,6 @@ export async function bootWorkspace(): Promise<void> {
       return;
     }
     if (remote?.kind === 'ready') {
-      // A guest of someone else's workspace has no account here: a post's link opens in their own browser instead.
-      if (optional && query.has('post') && remote.session.owner === false) {
-        const url = new URL(location.href);
-        url.searchParams.set('account', 'local'); url.searchParams.delete('workspace');
-        location.replace(url.href);
-        return;
-      }
       opening = remote.session;
       // For a reload after the session expired: this tab was signed in.
       writePlace('session', true);
