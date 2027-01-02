@@ -79,7 +79,8 @@ async function takeLock(directory:string,lock:string):Promise<()=>boolean> {
         // Where the disk has no links (FAT) it is born empty, as in older versions.
         await link(mine,lock).catch(error=>{if(errno(error)==='EEXIST')throw error;return writeFile(lock,pid,{mode:0o600,flag:'wx'});});
         const made=statSync(lock).mtimeMs;
-        return ()=>{try{return statSync(lock).mtimeMs===made;}catch{return false;}};
+        // Another lock of this same process is over ten minutes younger. Not to the millisecond: some disks round the time later on.
+        return ()=>{try{return readFileSync(lock,'utf8')===pid&&Math.abs(statSync(lock).mtimeMs-made)<300_000;}catch{return false;}};
       }catch(error){if(errno(error)!=='EEXIST')throw error;}
       const held=isHeld(lock);
       if(held)break;

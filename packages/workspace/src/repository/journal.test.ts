@@ -207,3 +207,13 @@ it.each([
   expect(await readdir(journals)).toHaveLength(2);
  });
 });
+
+it('a disk that rounds the time of the lock afterwards does not stop the batch, nor keep the folder locked',async()=>{
+ await inRepository(async(root,journals)=>{
+  await createFsAdapter(root).write('a','old');
+  const lock=join(journals,createHash('sha256').update(await realpath(root)).digest('hex')+'.lock');
+  await journaledBatch(createFsAdapter(root),root,async()=>{const rounded=new Date(Math.floor(statSync(lock).mtimeMs/2000)*2000-2000);await utimes(lock,rounded,rounded);})([{path:'a',text:'new',expected:'old'}]);
+  expect(await readFile(join(root,'a'),'utf8')).toBe('new');
+  expect(await readdir(journals)).toEqual([]);
+ });
+});
