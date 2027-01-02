@@ -37,13 +37,13 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 846,
+        "line": 847,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
       {
         "contains": "warns for the actual memory fallback",
-        "line": 438,
+        "line": 441,
         "path": "apps/web/src/workspace/boot.test.ts",
         "snippet": "50d58c2c"
       }
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 289,
+        "line": 290,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 300,
+        "line": 301,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "8379729b"
       },
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 133,
+        "line": 132,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2377,7 +2377,7 @@
       },
       {
         "contains": "test('rejects a delayed AI edit",
-        "line": 125,
+        "line": 128,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "9686ab47"
       },
@@ -2395,7 +2395,7 @@
       },
       {
         "contains": "test('waits for a completed analysis",
-        "line": 100,
+        "line": 103,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "5acdcc00"
       },
