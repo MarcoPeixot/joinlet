@@ -22,10 +22,10 @@ function titleOf(own: unknown, name: string): string {
 
 const late = (ms: number) => new Promise<null>((give) => { setTimeout(give, ms, null); });
 
-/** An element with no size, or a drawing larger than a phone shows at the canvas's smallest zoom (0.1): it could open on nothing. */
+/** An element with no size, or a drawing too far away for the browser to place or larger than a phone shows at the canvas's smallest zoom (0.1): it could open on nothing. */
 function outOfSight(rects: Rect[]): boolean {
-  const { w, h } = unionRect(rects)!;
-  return w > 3500 || h > 5500 || rects.some((rect) => rect.w <= 0 || rect.h <= 0);
+  const { x, y, w, h } = unionRect(rects)!;
+  return Math.max(Math.abs(x), Math.abs(y)) > 1e6 || w > 3500 || h > 5500 || rects.some((rect) => rect.w <= 0 || rect.h <= 0);
 }
 
 /**

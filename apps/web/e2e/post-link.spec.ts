@@ -138,7 +138,15 @@ test('without an account, it opens as a copy to edit, and the same link goes bac
   expect(diagrams(await inBrowser(page)).map((item) => item.title)).toEqual(['Exemplo', 'O meu GitHub']);
 });
 
-test('the diagram comes first, where its file says, and waits for a single answer of the server', async ({ page }) => {
+for (const back of [false, true]) test(`the diagram comes first, where its file says, and waits for a single answer of the server${back ? ' (for who comes back too)' : ''}`, async ({ page }) => {
+  if (back) {
+    await page.goto(`${origin}/app/`);
+    await nav(page).getByRole('button', { name: 'Novo documento', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Nome do documento' }).fill('Minhas notas');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => readFile(page, 'docs/minhas-notas.md')).not.toBeNull();
+    await saved(page);
+  }
   const { engine, drawn } = await watch(page);
   let last = false;
   await page.route('**/*', async (route) => {
@@ -389,7 +397,7 @@ test('what is changed while the link still opens in a second tab stays', async (
   const held = new Promise<void>((done) => { free = done; }), halfway = new Promise<void>((done) => { arrived = done; });
   // By the time it asks for this file, the second tab has read the workspace.
   await two.route('**/assets/PostLink-*.js', async (route) => { arrived(); await held; await route.continue(); });
-  await two.goto(link(NAME));
+  await two.goto(link(NAME), { waitUntil: 'commit' }); // WebKit holds the page's `load` until that file comes
   await halfway;
   await two.waitForTimeout(500);
   await addStored(one, 'Enquanto abria');
@@ -438,7 +446,7 @@ test('with the network stopped, the opening screen leaves by itself; what is beh
 for (const [part, files] of [['diagram', '**/posts/*.json'], ['code', '**/assets/PostLink-*.js']] as const) test(`a visitor to whom the ${part} of the link never comes is told, and can use the app`, async ({ page }) => {
   test.setTimeout(60_000);
   await page.route(files, () => {});
-  await page.goto(link(NAME));
+  await page.goto(link(NAME), { waitUntil: 'commit' });
   await expect(page.getByText(NOT_DOWNLOADED)).toBeVisible({ timeout: 20_000 });
   await nodes(page).first().click();
   await expect(nodes(page).first()).toHaveClass(/selected/);

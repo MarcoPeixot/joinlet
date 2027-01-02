@@ -59,6 +59,7 @@ describe('the diagram of a post', () => {
     ['leave a phone with nothing to see down', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, y: 9000 } } }))],
     ['make one huge', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 1e300 } } }))],
     ['give one no size', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 0 } } }))],
+    ['put the whole drawing too far away', () => new Response(JSON.stringify({ nodes: Object.fromEntries(Object.entries({ ...others, git: box, voce: box }).map(([id, at]) => [id, { ...at, x: 1e9 }])) }))],
     ['name what every object has', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, constructor: box } }))],
   ])('is laid out as always when its positions %s', async (_case, positions) => {
     answer(github, 200, positions);
@@ -74,6 +75,13 @@ describe('the diagram of a post', () => {
     const { model, layout } = (await opening).snapshot;
     expect(unplaced(model, layout)).toEqual([]);
     expect(layout.nodes).not.toEqual((JSON.parse(placed) as { nodes: object }).nodes);
+  });
+
+  it('opens with the simple positions when it has none and the layout engine cannot be had', async () => {
+    vi.mocked(autoLayout).mockRejectedValueOnce(new Error('Failed to fetch'));
+    answer(github);
+    const { model, layout } = (await readPost('como-funciona-o-github')).snapshot;
+    expect(unplaced(model, layout)).toEqual([]);
   });
 
   it('takes what the app asked for as it started, and asks again the next time', async () => {

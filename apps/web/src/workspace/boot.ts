@@ -274,7 +274,7 @@ export async function bootWorkspace(): Promise<void> {
   const post = query.get('post');
   if (post !== null) {
     askForPost(post);
-    void Promise.all([import('../app/PostLink'), import('./catalogStorage'), import('./repositoryEvents')]).catch(() => {});
+    void Promise.all([import('../app/PostLink'), import('./catalogStorage'), import('./repositoryEvents'), import('./projects')]).catch(() => {});
   }
   let opening: RemoteSession | null = null;
   // The server held a new invite back (`#join=`): what was typed under the current one is shown first.
