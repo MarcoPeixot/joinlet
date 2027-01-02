@@ -349,7 +349,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - marked — `apps/web/src/docs/markdown.ts:5`
 - motion — `apps/web/src/ui/motion.ts:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:6`
-- react — `apps/web/src/app/EmptyCanvas.tsx:5`
+- react — `apps/web/src/app/AppShell.tsx:10`
 - yjs — `apps/web/src/docs/DocView.tsx:30`
 
 #### Desenvolvimento
@@ -391,6 +391,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ../build/loadingBudget — `apps/web/e2e/production-loading.spec.ts:1`
 - ./analytics.css — `apps/web/src/analytics/ConsentView.tsx:5`
 - ../../public/posts/como-funciona-o-github.json?raw — `apps/web/src/app/postDiagram.test.ts:2`
+- ../../public/posts/como-funciona-o-github.layout.json?raw — `apps/web/src/app/postDiagram.test.ts:3`
 - ./board.css — `apps/web/src/board/BoardView.tsx:30`
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`

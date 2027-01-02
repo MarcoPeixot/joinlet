@@ -1,5 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
-import { afterFirstLook, arriving } from '../app/postVisit';
+import { afterFirstLook, arriving, askForPost } from '../app/postVisit';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore, hasSavedText } from './unsent';
@@ -269,6 +269,12 @@ export async function bootWorkspace(): Promise<void> {
   const hosted = isHostedApp();
   const optional = hosted && allowsOptionalLogin();
   const query = new URLSearchParams(location.search);
+  // All that a post's link needs, asked for together: one thing after the other is a round trip to the server each.
+  const post = query.get('post');
+  if (post !== null) {
+    askForPost(post);
+    void Promise.all([import('../app/PostLink'), import('./catalogStorage'), import('./repositoryEvents')]).catch(() => {});
+  }
   let opening: RemoteSession | null = null;
   // The server held a new invite back (`#join=`): what was typed under the current one is shown first.
   const held = new URLSearchParams(location.hash?.slice(1)).get('join');

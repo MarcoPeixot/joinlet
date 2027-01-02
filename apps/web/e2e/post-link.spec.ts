@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { itemAction } from './sidebarMenu';
@@ -12,7 +12,9 @@ import { listFiles, readFile } from './storage';
 test.describe.configure({ mode: 'parallel' });
 
 const NAME = 'como-funciona-o-github', TITLE = 'Como funciona o GitHub';
-const MISSING = 'O diagrama deste link não existe ou está com defeito.';
+const MISSING = 'O diagrama deste link não existe ou está com defeito.', NOT_DOWNLOADED = 'Não foi possível baixar o diagrama deste link. Abra o link de novo.';
+/** Where the elements of that post go: what the app itself would store for the copy. */
+const POSITIONS = readFileSync(new URL(`../public/posts/${NAME}.layout.json`, import.meta.url), 'utf8');
 
 let server: ChildProcess, origin: string, data: string;
 const start = async (env: Record<string, string>): Promise<[ChildProcess, string]> => {
@@ -33,7 +35,7 @@ test.afterAll(() => stop(server));
 
 test.use({ locale: 'pt-BR', storageState: { cookies: [], origins: [] } });
 
-/** What the owner does for a new post: copies a file beside the server's database. */
+/** What the owner does for a new post: copies a file beside the server's database (`<name>.layout`: its positions). */
 const publish = (name: string, text: string) => writeFileSync(join(data, 'posts', `${name}.json`), text);
 const link = (name: string) => `${origin}/app/?post=${encodeURIComponent(name)}`;
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Workspace', exact: true });
@@ -83,6 +85,18 @@ function expectOnlyAdded(before: Files, after: Files) {
   expect(is).toEqual({ ...was, cards: [...was!.cards, expect.anything()] });
 }
 
+/** Every element the canvas ever drew, even for an instant, and every file of the layout engine the page asked for. */
+const watch = async (page: Page) => {
+  const engine: string[] = [];
+  page.on('request', (request) => { if (/elk-(api|worker)/.test(request.url())) engine.push(request.url()); });
+  await page.addInitScript(() => {
+    const drawn = new Set<string>();
+    Object.assign(window, { drawn });
+    new MutationObserver(() => document.querySelectorAll('.react-flow__node').forEach((node) => drawn.add(node.getAttribute('data-id')!))).observe(document, { childList: true, subtree: true });
+  });
+  return { engine, drawn: () => page.evaluate(() => [...(window as unknown as { drawn: Set<string> }).drawn].sort()) };
+};
+
 /** What is off the canvas, or has something over its centre or a corner. */
 const hidden = (page: Page) => page.evaluate(() => {
   const canvas = document.querySelector('#canvas')!.getBoundingClientRect();
@@ -122,6 +136,37 @@ test('without an account, it opens as a copy to edit, and the same link goes bac
   await expect(node(page, 'Meu passo')).toBeVisible();
   await expect(nodes(page)).toHaveCount(9);
   expect(diagrams(await inBrowser(page)).map((item) => item.title)).toEqual(['Exemplo', 'O meu GitHub']);
+});
+
+test('the diagram comes first, where its file says, and waits for a single answer of the server', async ({ page }) => {
+  const { engine, drawn } = await watch(page);
+  let last = false;
+  await page.route('**/*', async (route) => {
+    if (last) return; // Nothing asked for after the session is ever answered: the diagram does not need it.
+    if (route.request().url().endsWith('/api/remote/session')) { await page.waitForTimeout(1000); last = true; }
+    await route.continue();
+  });
+  await page.goto(link(NAME));
+  await expect(nodes(page)).toHaveCount(8);
+  await expect.poll(() => readFile(page, `diagrams/${NAME}.layout.json`)).toBe(POSITIONS);
+  expect(await drawn()).toEqual(Object.keys((JSON.parse(POSITIONS) as { nodes: object }).nodes).sort());
+  expect(engine).toEqual([]);
+});
+
+test('without positions, or with those of another diagram, the app lays the post out as always', async ({ page }) => {
+  const { engine, drawn } = await watch(page);
+  const post = JSON.stringify({ version: 1, nodes: [{ id: 'Fila' }, { id: 'Worker' }], connections: [{ from: 'Fila', to: 'Worker' }] });
+  publish('sem-posicoes', post);
+  publish('posicoes-velhas', post);
+  publish('posicoes-velhas.layout', POSITIONS);
+  for (const name of ['sem-posicoes', 'posicoes-velhas']) {
+    await page.goto(link(name));
+    await expect(nodes(page)).toHaveCount(2);
+    expect(await drawn()).toEqual(['Fila', 'Worker']);
+    const { Fila, Worker } = (JSON.parse((await readFile(page, `diagrams/${name}.layout.json`))!) as { nodes: Record<string, { x: number; y: number }> }).nodes;
+    expect([Fila!.x, Fila!.y]).not.toEqual([Worker!.x, Worker!.y]);
+    expect(engine.splice(0).length, name).toBeGreaterThan(0);
+  }
 });
 
 test('the work already in this browser stays exactly as it was', async ({ page }) => {
@@ -369,14 +414,15 @@ test('a first tab stuck for longer than the second one waits takes the copy that
   await expectInAll([one, two], ['Sem esperar', 'Quando andou']);
 });
 
-test('while it opens, what is behind it cannot be changed', async ({ page }) => {
+test('with the network stopped, the opening screen leaves by itself; what is behind the link cannot be changed', async ({ page }) => {
   let arrive = () => {};
   const slow = new Promise<void>((done) => { arrive = done; });
   await page.route('**/posts/*.json', async (route) => { await slow; await route.continue(); });
   await page.goto(link(NAME));
-  // The editor is already there, with the example in it.
-  const add = (await page.getByRole('button', { name: 'Adicionar nó (N)', includeHidden: true }).boundingBox())!;
   await expect(page.getByText('Abrindo workspace…')).toBeVisible();
+  // Some seconds later the editor is there, with the example in it.
+  await expect(nodes(page).first()).toBeVisible({ timeout: 10_000 });
+  const add = (await page.getByRole('button', { name: 'Adicionar nó (N)', includeHidden: true }).boundingBox())!;
   const before = await readFile(page, 'diagrams/exemplo.strukt.json');
   await page.mouse.click(add.x + add.width / 2, add.y + add.height / 2);
   await page.keyboard.press('Tab');
@@ -387,6 +433,24 @@ test('while it opens, what is behind it cannot be changed', async ({ page }) => 
   arrive();
   await expect(nodes(page)).toHaveCount(8);
   await expect(page.getByText('Abrindo workspace…')).toHaveCount(0);
+});
+
+for (const [part, files] of [['diagram', '**/posts/*.json'], ['code', '**/assets/PostLink-*.js']] as const) test(`a visitor to whom the ${part} of the link never comes is told, and can use the app`, async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route(files, () => {});
+  await page.goto(link(NAME));
+  await expect(page.getByText(NOT_DOWNLOADED)).toBeVisible({ timeout: 20_000 });
+  await nodes(page).first().click();
+  await expect(nodes(page).first()).toHaveClass(/selected/);
+});
+
+test('a server that never answers as the app opens is said too, and trying again opens the link', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route('**/api/remote/session', () => {}, { times: 1 });
+  await page.goto(link(NAME));
+  await page.getByRole('button', { name: 'Tentar de novo' }).click({ timeout: 30_000 });
+  await expect(nodes(page)).toHaveCount(8);
+  await expect(page.getByText(TITLE, { exact: true }).first()).toBeVisible();
 });
 
 for (const [lang, notice, example] of [['pt-BR', MISSING, 'Exemplo'], ['en', 'The diagram in this link does not exist or is damaged.', 'Example']] as const)
@@ -423,10 +487,10 @@ test('the diagram only comes from our own address, under a plain name', async ({
   // An answer that sends the browser somewhere else is not followed.
   mkdirSync(join(data, 'posts', 'desvio.json'));
   await page.goto(link('desvio'));
-  await expect(page.getByText('Não foi possível baixar o diagrama deste link. Abra o link de novo.')).toBeVisible();
+  await expect(page.getByText(NOT_DOWNLOADED)).toBeVisible();
   await page.goto(link(NAME));
   await expect(nodes(page)).toHaveCount(8);
-  expect(asked).toEqual([`${origin}/posts/desvio.json`, `${origin}/posts/${NAME}.json`]);
+  expect(asked).toEqual(['desvio', NAME].flatMap((name) => [`${origin}/posts/${name}.json`, `${origin}/posts/${name}.layout.json`]));
 });
 
 // 664 is the same phone with the browser's bars up.

@@ -14,7 +14,7 @@ import { toggleRightPanel, toggleSidebar, useUi } from '../ui/uiStore';
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu';
 import { editorGeometry, groups, itemKey } from './layout';
 import type { EditorGroup, EditorItem, EditorRect, EditorSplit, EditorTab } from './layout';
-import { activateEditor, closeEditors, dropEditor, dropItem, editorStore, focusEditor, keepEditor, mergeEditors, moveEditor, pinEditor, reopenEditor, resizeEditor, splitEditor, startEditors, useEditors } from './session';
+import { activateEditor, closeEditors, dropEditor, dropItem, editorStore, focusEditor, keepEditor, mergeEditors, moveEditor, pinEditor, reopenEditor, resizeEditor, splitEditor, useEditors } from './session';
 import './editors.css';
 
 const DRAG = 'application/x-joinlet-editor-tab';
@@ -175,7 +175,6 @@ function Divider({ split, rect, position }: { split: EditorSplit; rect: EditorRe
 export function EditorWorkbench({ render }: { render: (item: EditorItem, active: boolean, group: string) => ReactNode }) {
   const root = useEditors(s => s.root), presenting = useUi(s => s.presenting);
   const focused = useEditors(s => s.focused);
-  useEffect(() => startEditors(), []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || catalogStore.getState().open || catalogStore.getState().busy || document.querySelector('[role="dialog"], [role="menu"]')) return;

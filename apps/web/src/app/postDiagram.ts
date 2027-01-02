@@ -1,16 +1,15 @@
-import { emptyModel } from '@strukt/core';
-import { autoLayout } from '@strukt/layout';
+import { emptyModel, own } from '@strukt/core';
+import { autoLayout, unplaced } from '@strukt/layout';
+import { parseLayout } from '@strukt/workspace';
 import type { DiagramSnapshot } from '@strukt/workspace';
 import { planTextEdit } from '../code/sync';
+import { loadIcon } from '../diagram/icons/registry';
 import { registerTranslations, uiText } from '../i18n';
+import { postFiles } from './postVisit';
 
 registerTranslations({
   'O diagrama deste link não existe ou está com defeito.': 'The diagram in this link does not exist or is damaged.',
-  'Não foi possível baixar o diagrama deste link. Abra o link de novo.': 'The diagram in this link could not be downloaded. Open the link again.',
 });
-
-/** Up to 50 characters, which keeps https://app.joinlet.co/?post=<name> under 80. */
-const NAME = /^[a-z0-9-]{1,50}$/;
 
 /** The title the file brings, as outside text: one short line, no HTML, nothing invisible. Otherwise the name in the link. */
 function titleOf(own: unknown, name: string): string {
@@ -20,23 +19,27 @@ function titleOf(own: unknown, name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The diagram of a post: `/posts/<name>.json`, only from our own address, held to what the code panel accepts. */
+/**
+ * The diagram of a post, held to what the code panel accepts. It opens where the file of positions says; without one that
+ * fits this diagram (every element placed, none it does not have), it is laid out here, which downloads the layout engine.
+ */
 export async function readPost(name: string): Promise<{ title: string; snapshot: DiagramSnapshot }> {
-  let text = '';
-  if (NAME.test(name)) {
-    try {
-      const response = await fetch(`/posts/${name}.json`, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
-      if (response.status >= 500) throw new Error(String(response.status));
-      if (response.ok) text = await response.text();
-    } catch { throw new Error(uiText('Não foi possível baixar o diagrama deste link. Abra o link de novo.')); }
-  }
-  let own: unknown;
+  const files = postFiles(name);
+  let text: string;
+  try { text = await files.diagram ?? ''; }
+  catch { throw new Error(uiText('Não foi possível baixar o diagrama deste link. Abra o link de novo.')); }
+  let ownTitle: unknown;
   try {
     const { title, ...diagram } = JSON.parse(text);
-    [own, text] = [title, JSON.stringify(diagram)];
+    [ownTitle, text] = [title, JSON.stringify(diagram)];
   } catch { /* Not JSON: the panel's parser refuses it below. */ }
   const plan = planTextEdit(emptyModel(), { nodes: {}, edges: {} }, text);
   if (plan.kind !== 'apply' || !plan.next.order.length) throw new Error(uiText('O diagrama deste link não existe ou está com defeito.'));
-  const nodes = await autoLayout(plan.next).catch(() => plan.positions);
-  return { title: titleOf(own, name), snapshot: { model: plan.next, layout: { nodes, edges: {} } } };
+  const model = plan.next;
+  // Asked for now, so that they arrive with the drawing and not after it.
+  for (const id of model.order) { const { icon } = model.elements[id]!; if (icon) void loadIcon(icon).catch(() => {}); }
+  // The two files were asked for together: positions this much later than the diagram are stuck on the way.
+  let nodes = parseLayout(await Promise.race([files.positions, new Promise<null>((give) => { setTimeout(give, 3000, null); })]));
+  if (unplaced(model, { nodes, edges: {} }).length || !Object.keys(nodes).every((id) => own(model.elements, id))) nodes = await autoLayout(model).catch(() => plan.positions);
+  return { title: titleOf(ownTitle, name), snapshot: { model, layout: { nodes, edges: {} } } };
 }

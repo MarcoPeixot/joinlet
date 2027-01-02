@@ -979,6 +979,7 @@
   "Não foi possível aplicar a proposta.": "Could not apply proposal.",
   "Não foi possível aplicar o código: {0}": "Could not apply code: {0}",
   "Não foi possível atualizar a lista de projetos. O workspace aberto foi preservado.": "Could not update project list. The open workspace was preserved.",
+  "Não foi possível baixar o diagrama deste link. Abra o link de novo.": "The diagram in this link could not be downloaded. Open the link again.",
   "Não foi possível calcular o diff.": "Could not calculate diff.",
   "Não foi possível carregar esta parte.": "Could not load this section.",
   "Não foi possível carregar este painel. Verifique a conexão e tente de novo.": "Could not load this panel. Check your connection and try again.",

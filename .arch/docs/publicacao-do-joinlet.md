@@ -38,12 +38,16 @@ Cada diagrama é um arquivo `<nome>.json`, no formato do painel Código, na past
 
 O título da cópia vem de um campo a mais na raiz do arquivo, opcional: `"title": "Como funciona o GitHub"`. É texto simples, em uma linha, de até 120 caracteres, sem `<`, `>` nem caracteres invisíveis. Sem o campo, ou fora dessa regra, o título sai do nome do link ("Como funciona o github"). O painel Código não aceita o campo: tire a linha antes de colar o arquivo lá.
 
-Para colocar um diagrama no ar, ou corrigir um que já está, copie o arquivo para o serviço em execução, sem publicar versão nem reiniciar:
+As posições dos elementos vêm de um segundo arquivo, opcional, `<nome>.layout.json`. Com ele, o diagrama abre sempre no mesmo arranjo, e antes: o app não precisa baixar o motor que calcula as posições. Para obtê-lo, abra o link só com o primeiro arquivo no ar, exporte o workspace (.zip) e copie com esse nome o `.layout.json` do diagrama, em `.arch/diagrams/`. Ele só vale se traz todos os elementos do diagrama e nenhum a mais (um grupo com conteúdo não precisa estar nele); fora disso, ou sem o arquivo, o app calcula as posições. Quando o diagrama mudar, refaça também as posições: um texto maior aumenta o elemento, que pode cobrir o de baixo.
+
+Para colocar um diagrama no ar, ou corrigir um que já está, copie os arquivos para o serviço em execução, sem publicar versão nem reiniciar:
 
 ```sh
-chmod 644 nome-do-post.json
-docker compose --env-file deploy/.env.production -f deploy/compose.yml cp nome-do-post.json joinlet:/data/posts/nome-do-post.json
-curl -f https://app.joinlet.co/posts/nome-do-post.json
+for arquivo in nome-do-post.json nome-do-post.layout.json; do
+  chmod 644 "$arquivo"
+  docker compose --env-file deploy/.env.production -f deploy/compose.yml cp "$arquivo" "joinlet:/data/posts/$arquivo"
+  curl -f "https://app.joinlet.co/posts/$arquivo"
+done
 ```
 
 Uma correção vale para quem abrir o link depois; quem já tem a cópia continua com ela. Os arquivos são públicos e não entram na cópia feita por `apps/remote/src/backup.ts`, que é só do banco: guarde os originais.

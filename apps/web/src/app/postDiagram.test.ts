@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import github from '../../public/posts/como-funciona-o-github.json?raw';
+import placed from '../../public/posts/como-funciona-o-github.layout.json?raw';
 import { readPost } from './postDiagram';
+import { askForPost } from './postVisit';
 
 const MISSING = /não existe ou está com defeito|does not exist or is damaged/, OFFLINE = /não foi possível baixar|could not be downloaded/i;
-const answer = (body: string, status = 200) => {
-  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(body, { status }));
+/** `positions`: the answer for `<name>.layout.json`, which most posts do not have. */
+const answer = (body: string, status = 200, positions: () => Response | Promise<Response> = () => new Response('Not found', { status: 404 })) => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => url.endsWith('.layout.json') ? positions() : new Response(body, { status }));
   vi.stubGlobal('fetch', fetch);
   return fetch;
 };
@@ -14,10 +17,53 @@ describe('the diagram of a post', () => {
   it('comes from our own address, with every element placed and the title its file brings', async () => {
     const fetch = answer(github);
     const { title, snapshot } = await readPost('como-funciona-o-github');
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('/posts/como-funciona-o-github.json', expect.objectContaining({ redirect: 'error' }));
+    const ours = expect.objectContaining({ redirect: 'error' });
+    expect(fetch.mock.calls).toEqual([['/posts/como-funciona-o-github.json', ours], ['/posts/como-funciona-o-github.layout.json', ours]]);
     expect(title).toBe('Como funciona o GitHub');
     expect(snapshot.model.order).toHaveLength(8);
     expect(Object.keys(snapshot.layout.nodes).sort()).toEqual([...snapshot.model.order].sort());
+  });
+
+  it('opens exactly where the file beside it says, and the one that comes with the app fits its diagram', async () => {
+    const { nodes } = JSON.parse(placed) as { nodes: Record<string, { x: number; y: number }> };
+    // Nowhere the layout would put it: these positions were read, not computed.
+    nodes.voce = { ...nodes.voce!, x: -5000 };
+    answer(github, 200, () => new Response(JSON.stringify({ version: 1, nodes })));
+    expect((await readPost('como-funciona-o-github')).snapshot.layout.nodes).toEqual(nodes);
+  });
+
+  it('needs no position for a group that has something inside', async () => {
+    const nodes = { Fila: { x: 7, y: 9 } };
+    answer(JSON.stringify({ version: 1, nodes: [{ id: 'Nuvem', type: 'group', children: [{ id: 'Fila' }] }] }), 200, () => new Response(JSON.stringify({ nodes })));
+    expect((await readPost('post')).snapshot.layout.nodes).toEqual(nodes);
+  });
+
+  const box = { x: -5000, y: -5000, w: 204, h: 88 }, { voce: _voce, ...others } = (JSON.parse(placed) as { nodes: Record<string, object> }).nodes;
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['are not there', () => new Response('Not found', { status: 404 })],
+    ['cannot be answered', () => new Response('{"error":"Joinlet is restarting."}', { status: 503 })],
+    ['do not download', () => { throw new TypeError('Failed to fetch'); }],
+    ['never come', () => new Promise(() => {})],
+    ['are a page', () => new Response('<!doctype html><title>Joinlet</title>')],
+    ['are cut', () => new Response(placed.slice(0, 300))],
+    ['are nothing in JSON', () => new Response('null')],
+    ['miss an element', () => new Response(JSON.stringify({ nodes: { ...others, git: box } }))],
+    ['have a broken one', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { x: '419', y: null } } }))],
+    ['are of another version of the diagram', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, redis: box } }))],
+    ['name what every object has', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, constructor: box } }))],
+  ])('is laid out as always when its positions %s', async (_case, positions) => {
+    answer(github, 200, positions);
+    expect((await readPost('como-funciona-o-github')).snapshot.layout.nodes).toEqual((JSON.parse(placed) as { nodes: object }).nodes);
+  });
+
+  it('takes what the app asked for as it started, and asks again the next time', async () => {
+    const fetch = answer(github, 200, () => new Response(placed));
+    askForPost('como-funciona-o-github');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await readPost('como-funciona-o-github');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await readPost('como-funciona-o-github');
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 
   it.each(['', 'GitHub', 'café', 'a_b', 'a.b', 'a b', 'a/b', '../remote', '..%2fremote', '//evil.test/x', 'https://evil.test/x', 'a\n', 'a'.repeat(51)])('never asks the server for the name %j', async (name) => {
