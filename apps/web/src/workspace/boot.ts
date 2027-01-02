@@ -656,9 +656,8 @@ async function importOnce(handle: DirHandleLike, onProgress: (progress: AnalyzeP
   const untouched = !Object.keys(data.docs).length && !Object.keys(data.sketches).length && Object.values(data.diagrams).every((diagram) => !Object.keys(diagram.model.elements).length);
   const seed = untouched ? await readFolderArch(createFolderAdapter(handle)) : null;
   const gitConfig = await handle.getDirectoryHandle('.git').then((git) => git.getFileHandle('config')).then(async (file) => (await file.getFile()).text(), () => '');
-  const { originUrl, remoteIdentity } = await import('@strukt/workspace/repository-remote');
-  const remote = await remoteIdentity(originUrl(gitConfig) ?? '');
-  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale(), remote }, onProgress);
+  // Everything it needs to download belongs to the worker: a script of the page that did not arrive is not asked for again until a reload.
+  const reply = await analyzeFolder({ folder: handle, current, seed, name: data.manifest.name, locale: getLocale(), gitConfig }, onProgress);
   if (!reply.files && !seed) throw new Error(uiText('Nenhum arquivo de código ou documento foi reconhecido nessa pasta.'));
   // Edits made while the analysis ran reach storage first, so the write below refuses to go over them.
   onProgress({ phase: 'save', completed: 0, total: 0 });
@@ -682,7 +681,7 @@ async function importOnce(handle: DirHandleLike, onProgress: (progress: AnalyzeP
 async function drawProject(handle: DirHandleLike, target: StorageAdapter): Promise<boolean | null> {
   if (typeof Worker === 'undefined') return null;
   showToast(uiText('Lendo e analisando a pasta…'));
-  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale(), remote: null });
+  const reply = await analyzeFolder({ folder: handle, current: {}, seed: null, name: handle.name, locale: getLocale(), gitConfig: '' });
   if (!reply.files) return null;
   const drawn = createMemoryAdapter(Object.fromEntries(reply.changes.flatMap(({ path, text }) => (text === null ? [] : [[path, text]]))), uiText('Prévia (nada gravado)'));
   const previous = { adapter, folder };

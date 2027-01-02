@@ -278,15 +278,27 @@ test('one unreadable subfolder is listed and the rest is analyzed', async () => 
   } finally { chmodSync(join(dir, 'privado'), 0o755); }
 });
 
-test('losing the internet during the analysis says so and carries on when it is back', async () => {
+test('losing the internet at each file of the analysis says so, and it carries on when it is back', async () => {
   const { context, page, pick } = await signedIn('offline');
   test.setTimeout(90_000);
   await choose(page, shop('offline'));
+  const offline = page.getByText(/Sem conexão com a internet/).first();
+  // One file at a time, each the first time it is asked for: cutting at any moment, it depended on the machine which one was lost.
+  const lost = new Set<string>();
+  await context.route(/\/assets\//, async (route) => {
+    const url = route.request().url();
+    if (lost.has(url)) return route.continue();
+    lost.add(url);
+    await context.setOffline(true);
+    await route.abort('internetdisconnected');
+    await expect(offline).toBeVisible();
+    await context.setOffline(false);
+  });
+  // What the page itself loads after the analysis is another matter.
+  await page.route('**/api/remote/workspace', async (route) => { await context.unroute(/\/assets\//); await route.continue(); });
   await pick.click();
-  await context.setOffline(true);
-  await expect(page.getByText(/Sem conexão com a internet/).first()).toBeVisible({ timeout: 40_000 });
-  await context.setOffline(false);
-  await expect(overview(page)).toBeVisible({ timeout: 40_000 });
+  await expect(overview(page)).toBeVisible({ timeout: 60_000 });
+  expect([...lost].some((url) => url.includes('analyzeFolder'))).toBe(true);
 });
 
 const editor = (page: Page) => page.getByLabel('Editor do documento').locator('.cm-content');
