@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -123,7 +123,7 @@ test('a guest on the local network who creates an item under a deleted name leav
   await own.close();
 });
 
-test('two tabs of the local app restoring the same item bring it back once', async ({ browser }) => {
+for (const first of ['restores it too', 'empties the trash']) test(`a restore in one tab of the local app while the other ${first} brings the item back once`, async ({ browser }) => {
   execFileSync('git', ['init', '--quiet'], { cwd: stack.root });
   const client = new Client({ name: 'e2e', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${stack.owner}/mcp`)));
@@ -149,11 +149,19 @@ test('two tabs of the local app restoring the same item bring it back once', asy
   });
   await restore[1]!.click();
   await asked;
-  await restore[0]!.click();
-  await expect.poll(async () => (await json('strukt.json')).docs.length).toBe(1);
+  const emptied = first === 'empties the trash';
+  if (emptied) {
+    await tabs[0]!.getByRole('button', { name: 'Esvaziar' }).click();
+    await tabs[0]!.getByRole('dialog').getByRole('button', { name: 'Apagar de vez' }).click();
+    await expect.poll(async () => (await readdir(file('.joinlet-trash'), { recursive: true })).filter((path) => path.endsWith('.json') || path.endsWith('.md'))).toEqual([]);
+  } else {
+    await restore[0]!.click();
+    await expect.poll(async () => (await json('strukt.json')).docs.length).toBe(1);
+  }
   await expect(restore[0]!).toHaveCount(0);
   release();
-  await expect(tabs[1]!.getByText('Este item já voltou.')).toBeVisible();
+  // Told that it is back only when someone else brought it.
+  if (!emptied) await expect(tabs[1]!.getByText('Este item já voltou ou foi apagado de vez.')).toBeVisible();
   for (const tab of tabs) await expect(tab.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Notas', exact: true })).toBeVisible();
   expect((await json('strukt.json')).docs.map((each: { slug: string }) => each.slug)).toEqual(['notas']);
 });

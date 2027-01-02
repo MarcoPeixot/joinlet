@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryAdapter, writeFiles } from './storage';
-import { listTrash, putInTrash } from './trash';
+import type { StorageAdapter } from './storage';
+import { emptyTrash, listTrash, putInTrash, restoreTrash } from './trash';
 import { loadWorkspace, newWorkspace, workspaceFiles } from './workspace';
 
 async function withDoc(text: string) {
@@ -10,6 +11,27 @@ async function withDoc(text: string) {
   data.docs.ata = text;
   await writeFiles(adapter, workspaceFiles(data));
   return { adapter, data: (await loadWorkspace(adapter))!.data };
+}
+
+const META = '.joinlet-trash/a/item.json', TEXT = '.joinlet-trash/a/docs/ata.md';
+/** A workspace whose only document an agent deleted. */
+async function trashed() {
+  const { adapter, data } = await withDoc('text');
+  await putInTrash(adapter, data, { id: 'a', kind: 'doc', slug: 'ata', deletedAt: new Date().toISOString() });
+  await adapter.remove('docs/ata.md');
+  await writeFiles(adapter, workspaceFiles(newWorkspace('t')));
+  return adapter;
+}
+/** Someone else acts once, right before or right after `path` is read for the `time`th time. */
+function crossing(adapter: StorageAdapter, when: 'before' | 'after', path: string, act: () => Promise<unknown>, time = 1): StorageAdapter {
+  let reads = 0;
+  return { ...adapter, async read(file) {
+    const now = file === path && ++reads === time;
+    if (now && when === 'before') await act();
+    const text = await adapter.read(file);
+    if (now && when === 'after') await act();
+    return text;
+  } };
 }
 
 describe('trash', () => {
@@ -24,5 +46,44 @@ describe('trash', () => {
     const { adapter, data } = await withDoc('old');
     await putInTrash(adapter, data, { id: 'a', kind: 'doc', slug: 'ata', deletedAt: new Date().toISOString() }, { 'docs/ata.md': 'typed' });
     expect(await adapter.read('.joinlet-trash/a/docs/ata.md')).toBe('typed');
+  });
+
+  it('an item stays back when its entry cannot be cleaned afterwards', async () => {
+    const adapter = await trashed();
+    expect((await restoreTrash({ ...adapter, remove: async () => { throw Error('offline'); } }, 'a'))?.slug).toBe('ata');
+    expect(await listTrash(adapter)).toEqual([]);
+  });
+
+  it('emptying removes an entry whole or leaves it whole, also one that is being restored', async () => {
+    const adapter = await trashed();
+    await expect(emptyTrash({ ...adapter, async remove(path) { if (path === META) throw Error('offline'); await adapter.remove(path); } })).rejects.toThrow('offline');
+    expect(await adapter.read(TEXT)).toBe('text');
+    await emptyTrash(crossing(adapter, 'after', META, () => adapter.write(META, ''), 2));
+    expect((await adapter.list()).filter((path) => path.startsWith('.joinlet-trash/a/'))).toEqual([]);
+  });
+
+  describe('a restore that crosses with another change', () => {
+    const add = async (adapter: StorageAdapter) => {
+      const { data } = (await loadWorkspace(adapter))!;
+      data.manifest.docs.push({ slug: 'plano', title: 'Plano' });
+      data.docs.plano = 'other';
+      await writeFiles(adapter, workspaceFiles(data));
+    };
+    it.each([
+      ['another restore, before it reads the list', 'before', 'strukt.json', (adapter: StorageAdapter) => restoreTrash(adapter, 'a'), null, { ata: 'text' }],
+      ['another restore, before it writes', 'after', TEXT, (adapter: StorageAdapter) => restoreTrash(adapter, 'a'), null, { ata: 'text' }],
+      ['the trash emptied before it reads the text', 'before', TEXT, emptyTrash, null, {}],
+      ['the trash being emptied', 'after', TEXT, emptyTrash, 'ata', { ata: 'text' }],
+      ['the trash being emptied and a new document', 'after', TEXT, async (adapter: StorageAdapter) => { await emptyTrash(adapter); await add(adapter); }, 'ata', { ata: 'text', plano: 'other' }],
+      ['a new document', 'after', TEXT, add, 'ata', { ata: 'text', plano: 'other' }],
+    ] as const)('%s: nothing is lost or doubled', async (_, when, path, change, slug, docs) => {
+      const adapter = await trashed();
+      const restored = await restoreTrash(crossing(adapter, when, path, () => change(adapter)), 'a');
+      expect(restored?.slug ?? null).toBe(slug);
+      const now = (await loadWorkspace(adapter))!.data;
+      expect(now.docs).toEqual(docs);
+      expect(now.manifest.docs.map((item) => item.slug).sort()).toEqual(Object.keys(docs).sort());
+      expect(await listTrash(adapter)).toEqual([]);
+    });
   });
 });
