@@ -49,7 +49,8 @@ import { DETAIL, errorText } from '../i18n/errors';
 catalogHooks.left = (id) => { if (!hasStash(id)) dropStash(id); };
 
 export type BootPhase =
-  | { kind: 'loading' }
+  /** `since`: see `Opening` in app/BootScreen.tsx. */
+  | { kind: 'loading'; since?: number }
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
@@ -60,7 +61,7 @@ export type BootPhase =
 /** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
 export interface BootExits { csrf: string; repo?: string }
 
-const bootStore = createStore<{ phase: BootPhase }>()(() => ({ phase: { kind: 'loading' } }));
+const bootStore = createStore<{ phase: BootPhase }>()(() => ({ phase: { kind: 'loading', since: 0 } }));
 
 export function useBootPhase(): BootPhase {
   return useStore(bootStore, (s) => s.phase);
@@ -272,6 +273,12 @@ async function openBrowserGuest(): Promise<void> {
     bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
   } else if (active?.location.kind === 'folder' || active?.location.kind === 'browser') await openRegisteredWorkspace(active.id);
   else await openBrowser();
+}
+
+/** "Tentar de novo": the opening screen comes back, so that the person sees it trying. */
+export function bootAgain(): Promise<void> {
+  bootStore.setState({ phase: { kind: 'loading' } });
+  return bootWorkspace();
 }
 
 /** Picks the storage remembered from the last session (spec §9: folder via File System Access, else IndexedDB). */

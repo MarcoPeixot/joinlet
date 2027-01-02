@@ -601,6 +601,7 @@
   "Esmaecer o resto": "Fade the rest",
   "Esquerda": "Left",
   "Esse elemento não existe mais no diagrama.": "This element no longer exists in the diagram.",
+  "Está demorando mais que o normal. Com internet lenta ou um projeto grande, espere mais um pouco. Se nada mudar, recarregue.": "This is taking longer than usual. With a slow connection or a large project, wait a little longer. If nothing changes, reload.",
   "Esta entidade ainda não aparece em um diagrama.": "This entity does not appear in a diagram yet.",
   "Esta versão tem erros no código (linha {0}: {1}) e não pode ser comparada.": "This version has code errors (line {0}: {1}) and cannot be compared.",
   "Estado de transição": "Transition state",
