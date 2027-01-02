@@ -612,7 +612,7 @@ test('the cursor of a doc left in a hidden tab goes away, and comes back with th
   await expect(caret).toHaveCount(1);
   await item(page, 'Mapa').click();
   // Until the server answers for the diagram (the app gives it 15 s), it may not have heard that the cursor left either.
-  await expect(page.getByText('1 pessoa')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Adicionar nó (N)' })).toBeEnabled({ timeout: 20_000 });
   await expect(caret).toHaveCount(0);
   await page.getByRole('tab', { name: /Plano/ }).click();
   await expect(caret).toHaveCount(1);

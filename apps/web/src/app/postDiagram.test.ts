@@ -59,7 +59,7 @@ describe('the diagram of a post', () => {
     ['leave a phone with nothing to see down', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, y: 9000 } } }))],
     ['make one huge', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 1e300 } } }))],
     ['give one no size', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 0 } } }))],
-    ['put the whole drawing too far away', () => new Response(JSON.stringify({ nodes: Object.fromEntries(Object.entries({ ...others, git: box, voce: box }).map(([id, at]) => [id, { ...at, x: 1e9 }])) }))],
+    ...[{ x: 1e9 }, { y: -1e9 }].map((far): [string, () => Response] => [`put the whole drawing too far away (${JSON.stringify(far)})`, () => new Response(JSON.stringify({ nodes: Object.fromEntries(Object.entries({ ...others, git: box, voce: box }).map(([id, at]) => [id, { ...at, ...far }])) }))]),
     ['name what every object has', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, constructor: box } }))],
   ])('is laid out as always when its positions %s', async (_case, positions) => {
     answer(github, 200, positions);

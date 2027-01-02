@@ -179,19 +179,26 @@ describe('presence relay', () => {
   it('announces the first of several updates less than 30 ms apart at once, and the last a moment later', async () => {
     vi.useFakeTimers();
     try {
-      const { rooms, a, last, lists } = await pair();
+      const { rooms, a, b, last, lists } = await pair();
       const go = (node: string) => rooms.receive('r', a, encode({ name: 'Ana', color: '#3972dc', state: { diagram: { nodes: [node] } } }));
       const where = () => (last('b').find((entry) => entry.id === 'a')!.state as { diagram: { nodes: string[] } }).diagram.nodes[0];
       const before = lists.b!.length;
-      for (const node of ['one', 'two', 'three']) await go(node);
-      expect(where()).toBe('one');
-      vi.advanceTimersByTime(40);
-      expect(where()).toBe('three');
-      expect(lists.b).toHaveLength(before + 2);
-      await go('four');
-      expect(where()).toBe('four');
+      // The second time as the first, and each time two announcements, however many updates came.
+      for (const time of [1, 2]) {
+        for (const node of ['one', 'two', 'three', 'four']) await go(node + time);
+        vi.advanceTimersByTime(20);
+        expect(where()).toBe(`one${time}`);
+        vi.advanceTimersByTime(20);
+        expect(where()).toBe(`four${time}`);
+        expect(lists.b).toHaveLength(before + 2 * time);
+      }
+      // What is waiting goes with the announcement of someone else, and not once more.
+      await go('five');
+      await go('six');
+      await rooms.receive('r', b, encode({ name: 'Bia', color: '#3972dc' }));
+      expect(where()).toBe('six');
       vi.advanceTimersByTime(1000);
-      expect(lists.b).toHaveLength(before + 3);
+      expect(lists.b).toHaveLength(before + 6);
     } finally { vi.useRealTimers(); }
   });
 });
