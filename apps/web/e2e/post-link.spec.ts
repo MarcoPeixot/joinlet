@@ -260,6 +260,99 @@ for (const stuck of [false, true]) test(`two clicks in a row on a first visit ma
   expect(Object.keys(files).filter((path) => path.startsWith('diagrams/') && path.endsWith('.strukt.json'))).toHaveLength(2);
 });
 
+/** Adds it and waits for it in the stored file: "Salvo" is still on screen from the save before. */
+const addStored = async (page: Page, name: string) => {
+  await addNode(page, name);
+  await expect.poll(() => readFile(page, `diagrams/${NAME}.strukt.json`)).toContain(name);
+};
+/** These tabs show these nodes of the copy, and so does whoever comes back through the link: still one copy. */
+const expectInAll = async (pages: Page[], names: string[]) => {
+  const back = await pages[0]!.context().newPage();
+  for (const page of pages) for (const name of names) await expect(node(page, name)).toBeVisible();
+  for (const page of pages) await saved(page);
+  await back.goto(link(NAME));
+  for (const name of names) await expect(node(back, name)).toBeVisible();
+  await expect(nodes(back)).toHaveCount(8 + names.length);
+  expect(diagrams(await inBrowser(back)).filter((item) => item.title === TITLE)).toHaveLength(1);
+  await back.close();
+};
+
+test('a tab that already had the app open does not take the copy away by creating or renaming something', async ({ context }) => {
+  const app = await context.newPage(), copy = await context.newPage();
+  await app.goto(`${origin}/app/`);
+  await expect(nodes(app).first()).toBeVisible();
+  await saved(app);
+  await copy.goto(link(NAME));
+  await expect(nodes(copy)).toHaveCount(8);
+  await addStored(copy, 'Na cópia');
+  await nav(app).getByRole('button', { name: 'Novo documento', exact: true }).click();
+  await app.getByRole('textbox', { name: 'Nome do documento' }).fill('Depois do link');
+  await app.keyboard.press('Enter');
+  await saved(app);
+  await itemAction(app, 'Exemplo', 'Renomear');
+  await app.keyboard.press('ControlOrMeta+a');
+  await app.keyboard.type('Outro nome');
+  await app.keyboard.press('Enter');
+  await saved(app);
+  for (const page of [app, copy]) for (const name of [TITLE, 'Depois do link', 'Outro nome']) await expect(nav(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await expectInAll([copy], ['Na cópia']); // still on the screen it opened on
+});
+
+test('the copy open in two tabs keeps what each of them changes, also after a reload', async ({ context }) => {
+  const app = await context.newPage(), copy = await context.newPage();
+  await copy.goto(link(NAME));
+  await expect(nodes(copy)).toHaveCount(8);
+  await saved(copy);
+  await app.goto(`${origin}/app/`);
+  await nav(app).getByRole('button', { name: TITLE, exact: true }).click();
+  await expect(nodes(app)).toHaveCount(8);
+  await addStored(copy, 'Pelo link');
+  await addStored(app, 'Na outra aba');
+  await expectInAll([app, copy], ['Pelo link', 'Na outra aba']);
+
+  await copy.reload(); // from here on it is a tab like any other
+  await expect(nodes(copy)).toHaveCount(10);
+  await addStored(app, 'De novo na outra');
+  await addStored(copy, 'Depois do F5');
+  await expectInAll([app, copy], ['Pelo link', 'Na outra aba', 'De novo na outra', 'Depois do F5']);
+});
+
+test('what is changed while the link still opens in a second tab stays', async ({ context }) => {
+  const one = await context.newPage(), two = await context.newPage();
+  await one.goto(link(NAME));
+  await expect(nodes(one)).toHaveCount(8);
+  await saved(one);
+  let free = () => {}, arrived = () => {};
+  const held = new Promise<void>((done) => { free = done; }), halfway = new Promise<void>((done) => { arrived = done; });
+  // By the time it asks for this file, the second tab has read the workspace.
+  await two.route('**/assets/PostLink-*.js', async (route) => { arrived(); await held; await route.continue(); });
+  await two.goto(link(NAME));
+  await halfway;
+  await two.waitForTimeout(500);
+  await addStored(one, 'Enquanto abria');
+  free();
+  await expect(node(two, 'Servidores Git')).toBeVisible();
+  await addStored(two, 'Assim que abriu');
+  await expectInAll([one, two], ['Enquanto abria', 'Assim que abriu']);
+});
+
+test('a first tab stuck for longer than the second one waits takes the copy that one made', async ({ context }) => {
+  const one = await context.newPage(), two = await context.newPage();
+  let free = () => {}, arrived = () => {};
+  const held = new Promise<void>((done) => { free = done; }), halfway = new Promise<void>((done) => { arrived = done; });
+  await one.route('**/assets/join-*.js', async (route) => { arrived(); await held; await route.continue(); });
+  const first = one.goto(link(NAME));
+  await halfway;
+  await two.goto(link(NAME));
+  await expect(nodes(two)).toHaveCount(8, { timeout: 15_000 });
+  await addStored(two, 'Sem esperar');
+  free();
+  await first;
+  await expect(node(one, 'Sem esperar')).toBeVisible();
+  await addStored(one, 'Quando andou');
+  await expectInAll([one, two], ['Sem esperar', 'Quando andou']);
+});
+
 test('while it opens, what is behind it cannot be changed', async ({ page }) => {
   let arrive = () => {};
   const slow = new Promise<void>((done) => { arrive = done; });
