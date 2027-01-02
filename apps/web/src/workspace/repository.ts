@@ -1,6 +1,6 @@
 import { identifyNavigation } from './navigation';
 import { fromServer, uiText } from '../i18n';
-import { StorageConflict } from '@strukt/workspace';
+import { StorageConflict, isTrashPath } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { isWatchedPath } from './external';
 import { Reference } from './reference';
@@ -51,6 +51,8 @@ export function createRepositoryAdapter(root: string): StorageAdapter {
       const disk = await read(path);
       disks.set(path, disk);
       if (disk === expected) return { change, next: text, copy: null, met: false };
+      // Restored or thrown away by someone else: nothing of this batch is merged over that.
+      if (isTrashPath(path)) throw refused;
       const result = text === null ? { next: null, copy: disk === null ? null : await keepCopy(path, disk) } : await settle(path, text, expected, disk);
       return { change, ...result, met: true };
     }));
