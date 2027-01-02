@@ -1,13 +1,12 @@
 import { uiText } from '../i18n';
 import type { DiffMark } from '../diagram/toFlow';
 import { Bot, Check, History, Save, Sparkles, User } from 'lucide-react';
-import { m } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Keys } from '../ui/Kbd';
 import { PanelHeader, SidePanel } from '../ui/Panel';
-import { GLIDE } from '../ui/motion';
+import { GLIDE, m } from '../ui/motion';
 import { createJustSaved } from '../versions/justSaved';
 import { formatVersionDate, versionTitle } from '../versions/labels';
 import { openSaveVersion, useVersions, versionStore } from '../versions/session';

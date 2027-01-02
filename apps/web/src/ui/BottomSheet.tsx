@@ -1,6 +1,5 @@
-import { m } from 'motion/react';
 import type { ReactNode } from 'react';
-import { slideFrom } from './motion';
+import { slideFrom, m } from './motion';
 
 /**
  * The mobile form of the canvas's right slot: a non-modal sheet docked to the bottom (at most 45 vh) with a

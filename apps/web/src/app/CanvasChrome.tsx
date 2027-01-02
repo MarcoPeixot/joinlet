@@ -1,6 +1,6 @@
 import { uiText } from '../i18n';
 import { useReactFlow } from '@xyflow/react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { PanelSkeleton } from '../ui/PanelSkeleton';

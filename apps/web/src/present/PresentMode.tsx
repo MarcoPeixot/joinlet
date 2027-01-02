@@ -2,12 +2,11 @@ import { uiText } from '../i18n';
 import { getViewportForBounds, useReactFlow } from '@xyflow/react';
 import type { ReactFlowInstance } from '@xyflow/react';
 import { ChevronLeft, ChevronRight, Pause, Play, Route, X } from 'lucide-react';
-import { m } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { diagramStore } from '../state/appStore';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
-import { slideFrom } from '../ui/motion';
+import { slideFrom, m } from '../ui/motion';
 import { uiStore, useUi } from '../ui/uiStore';
 import { exitPresentation, handlePresentKey, nextStep, prevStep, presentStore, setPresentationDirection, toggleFlowExploration, toggleFlowPlayback, usePresent } from './presentStore';
 

@@ -1,4 +1,28 @@
+import { m as moving } from 'motion/react';
 import type { Transition } from 'motion/react';
+import { createElement, useState } from 'react';
+import type { ComponentType } from 'react';
+
+let ready = false;
+/** What moves the parts is a file of its own (`motionFeatures`), asked for after the first paint: it says when it is here. */
+export const motionReady = () => ready;
+export const motionArrived = () => { ready = true; };
+
+/**
+ * A part that opens without that file is born where its entrance ends: nothing would take it out of the start, which is
+ * invisible. It is so for good, or the file arriving late would play the entrance of everything already open.
+ * shortcut: without the file it also keeps the size it opened with, so dragging the edge of the code panel or of the
+ * sidebar only shows once they open again; move that width to a plain element if it is ever noticed.
+ */
+function landed<P extends object>(Part: ComponentType<P>) {
+  return function Landed(props: P) {
+    const [early] = useState(!ready);
+    return createElement(Part, early ? { ...props, initial: false } : props);
+  };
+}
+
+/** The only `m` of the app: `motion/react`'s own shows nothing until that file is here. */
+export const m = { aside: landed(moving.aside), div: landed(moving.div), li: landed(moving.li), p: landed(moving.p), section: landed(moving.section), span: landed(moving.span) };
 
 /** The app's motion vocabulary (spec: redesign § Motion). `MotionConfig reducedMotion="user"` wraps the app. */
 export const EASE_OUT = [0.23, 1, 0.32, 1] as const;

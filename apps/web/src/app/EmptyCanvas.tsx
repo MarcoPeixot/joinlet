@@ -1,6 +1,6 @@
 import { uiText } from '../i18n';
 import { ArrowUp, CodeXml, FileInput, LayoutTemplate, Square } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { localizedTemplates as TEMPLATES } from '../i18n/templates';
@@ -9,7 +9,7 @@ import { applyTemplate, openTemplateGallery } from '../actions/templates';
 import { startCardShown } from '../onboarding/useFirstRun';
 import { useDiagram } from '../state/appStore';
 import { Keys } from '../ui/Kbd';
-import { POP } from '../ui/motion';
+import { POP, m } from '../ui/motion';
 import { uiStore } from '../ui/uiStore';
 import { pickStartTemplates, startFromPrompt } from './startTemplates';
 import { TemplatePreview } from './TemplatePreview';

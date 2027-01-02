@@ -10,7 +10,7 @@ import { LEVELS, LEVEL_LABELS, diagramLink, diagramSlugOf, docLink, docSlugOf, l
 import type { Concern, Evidence } from '@strukt/workspace';
 import type { ItemEntry } from '@strukt/workspace';
 import { Boxes, Check, ChevronDown, Copy, FileText, Layers, Palette, Settings2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
-import { m, useIsPresent } from 'motion/react';
+import { useIsPresent } from 'motion/react';
 import { Tabs } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -24,7 +24,7 @@ import { Button } from '../ui/Button';
 import { Field, FieldGroup, Segmented, TextArea, TextField, inputClass } from '../ui/controls';
 import { IconButton } from '../ui/IconButton';
 import { PanelHeader, PanelSection, SidePanel } from '../ui/Panel';
-import { GLIDE } from '../ui/motion';
+import { GLIDE, m } from '../ui/motion';
 import { showToast, uiStore, useUi } from '../ui/uiStore';
 import { copySelectionImage } from '../actions/export';
 import { Passport } from './Passport';

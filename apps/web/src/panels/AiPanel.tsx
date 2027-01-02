@@ -2,7 +2,7 @@ import { uiText } from '../i18n';
 import { ErrorText } from '../ui/ErrorText';
 import type { ModelChanges } from '@strukt/core';
 import { ArrowUp, Sparkles, X } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useEffect, useRef } from 'react';
 import { aiStore, toggleAi, useAi } from '../ai/session';
 import { openSettings } from '../settings/store';
@@ -12,7 +12,7 @@ import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
 import { Keys } from '../ui/Kbd';
 import { Segmented, inputClass } from '../ui/controls';
-import { EASE_OUT, SPRING } from '../ui/motion';
+import { EASE_OUT, SPRING, m } from '../ui/motion';
 import { uiStore } from '../ui/uiStore';
 import { DETAIL } from '../i18n/errors';
 

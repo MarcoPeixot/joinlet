@@ -1,6 +1,5 @@
 import { uiText } from '../i18n';
 import { X } from 'lucide-react';
-import { m } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,7 +7,7 @@ import { useStore } from 'zustand';
 import { IconButton } from './IconButton';
 import { BottomSheet } from './BottomSheet';
 import { dockStore, enterDock } from './dock';
-import { EASE_OUT, slideFrom } from './motion';
+import { EASE_OUT, slideFrom, m } from './motion';
 import { PANEL_WIDTH } from './room';
 import { useIsMobile } from './useBreakpoint';
 

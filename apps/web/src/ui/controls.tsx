@@ -1,7 +1,6 @@
-import { m } from 'motion/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { GLIDE } from './motion';
+import { GLIDE, m } from './motion';
 
 /** Field labels read as plain small text; the mono caps "stamp" is for section titles (`PanelSection`). */
 const fieldLabel = 'text-caption font-medium text-muted';
