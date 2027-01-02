@@ -3,7 +3,8 @@ import { COMPATIBLE_PROVIDERS, COMPATIBLE_PROVIDER_IDS, isCompatibleProvider } f
 import type { CompatibleProviderId } from '@strukt/core';
 import { ProviderLogo } from './ProviderLogo';
 import { Check, ChevronsUpDown, ExternalLink, KeyRound, LoaderCircle, Lock, RefreshCw, ServerOff, X } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import { m } from '../ui/motion';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../ui/Button';
 import { inputClass } from '../ui/controls';

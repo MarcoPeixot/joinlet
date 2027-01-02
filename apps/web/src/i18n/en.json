@@ -601,6 +601,7 @@
   "Esmaecer o resto": "Fade the rest",
   "Esquerda": "Left",
   "Esse elemento não existe mais no diagrama.": "This element no longer exists in the diagram.",
+  "Está demorando mais que o normal. Com internet lenta ou um projeto grande, espere mais um pouco. Se nada mudar, recarregue.": "This is taking longer than usual. With a slow connection or a large project, wait a little longer. If nothing changes, reload.",
   "Esta entidade ainda não aparece em um diagrama.": "This entity does not appear in a diagram yet.",
   "Esta versão tem erros no código (linha {0}: {1}) e não pode ser comparada.": "This version has code errors (line {0}: {1}) and cannot be compared.",
   "Estado de transição": "Transition state",
@@ -3218,5 +3219,10 @@
   "Sem conexão com o servidor. Tente de novo quando a internet voltar.": "No connection to the server. Try again when the internet is back.",
   "Outra pessoa mudou a mesma nota: a sua versão ficou numa cópia ao lado.": "Someone else changed the same note: your version is in a copy beside it.",
   "“{0}” mudou enquanto você excluía. Ele foi mantido com o conteúdo novo; exclua de novo se quiser.": "“{0}” changed while you were deleting it. It was kept with the new content; delete it again if you want.",
-  "O servidor demorou a responder. Nada foi perdido: o Joinlet tenta de novo.": "The server took too long to answer. Nothing was lost: Joinlet tries again."
+  "O servidor demorou a responder. Nada foi perdido: o Joinlet tenta de novo.": "The server took too long to answer. Nothing was lost: Joinlet tries again.",
+  "O Joinlet parou por causa de um erro. Recarregue para continuar de onde estava.": "An error stopped Joinlet. Reload to pick up where you left off.",
+  "O Joinlet parou de novo. Ao recarregar, ele abre com as abas fechadas, e você escolhe o que abrir.": "Joinlet stopped again. Reloading opens it with every tab closed, so you can choose what to open.",
+  "Baixar meu trabalho (.zip)": "Download my work (.zip)",
+  "Preparando o .zip…": "Preparing the .zip…",
+  "O .zip foi baixado sem as versões e os comentários. {0}": "The .zip was downloaded without the versions and the comments. {0}"
 }

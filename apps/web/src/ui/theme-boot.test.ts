@@ -39,3 +39,24 @@ describe('inline theme boot script (index.html)', () => {
     expect(() => new Function('localStorage', 'window', 'document', script)(undefined, {}, { documentElement: { dataset: {} } })).not.toThrow();
   });
 });
+
+describe('language of the page before the app arrives (index.html), as readLocale has it in src/i18n', () => {
+  const language = (search: string, saved: string | null | undefined, browser: string) => {
+    const root = { dataset: {}, lang: 'en' };
+    new Function('localStorage', 'window', 'document', 'location', 'navigator', script)(
+      saved === undefined ? undefined : { getItem: (key: string) => (key === 'joinlet:locale' ? saved : null) },
+      { matchMedia: () => ({ matches: false }) }, { documentElement: root }, { search }, { language: browser });
+    return root.lang;
+  };
+  it('follows the link, then the saved choice, then the browser', () => {
+    expect(language('?lang=en', 'pt-BR', 'pt-BR')).toBe('en');
+    expect(language('?lang=pt-BR', 'en', 'en-US')).toBe('pt-BR');
+    expect(language('?lang=fr', 'pt-BR', 'en-US')).toBe('pt-BR');
+    expect(language('', 'en', 'pt-BR')).toBe('en');
+    expect(language('', null, 'pt-PT')).toBe('pt-BR');
+    expect(language('', null, 'fr')).toBe('en');
+  });
+  it('still follows the browser when it blocks the storage', () => {
+    expect(language('', undefined, 'pt-BR')).toBe('pt-BR');
+  });
+});

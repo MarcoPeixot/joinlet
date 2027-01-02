@@ -2,9 +2,17 @@ import type { ColorMode } from '@strukt/core';
 import { describe, expect, it } from 'vitest';
 import type { Theme } from '../ui/theme';
 import { CANVAS } from '../ui/theme';
-import { edgeColor, edgeLabelColor, groupColors, hexToHsl, hslToHex, legibleBrandColor, nodeColors, resolveColor } from './palette';
+import { PALETTE, edgeColor, edgeLabelColor, groupColors, hexToHsl, hslToHex, legibleBrandColor, logoPlate, nodeColors, resolveColor } from './palette';
 
 const lightness = (hex: string) => Math.round(hexToHsl(hex).l);
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+const ratio = (a: string, b: string) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x! + 0.05) / (y! + 0.05);
+};
 
 describe('resolveColor', () => {
   it('resolves palette tokens, extended names and hex', () => {
@@ -64,6 +72,12 @@ describe('groupColors and edges', () => {
     expect(groupColors(undefined, 'pastel', 'light')).toMatchObject({ fill: '#f3f6fa', stroke: '#b8c5d6' });
     expect(groupColors(undefined, 'pastel', 'dark').stroke).toBe('#2b363e');
   });
+  it('paints a group icon so that it shows on the title, never like the hairline of the border', () => {
+    for (const theme of ['light', 'dark'] as const) for (const mode of ['pastel', 'bold'] as const) for (const token of [undefined, ...Object.keys(PALETTE)]) {
+      const c = groupColors(token, mode, theme);
+      expect(ratio(c.icon, c.titleSurface === 'transparent' ? c.fill : c.titleSurface), `${theme}/${mode}/${token}`).toBeGreaterThanOrEqual(3);
+    }
+  });
   it('colors edges', () => {
     expect(edgeColor(undefined, 'light')).toBe('#53657d');
     expect(edgeColor(undefined, 'dark')).toBe('#a5b4bb');
@@ -93,16 +107,33 @@ describe('legibleBrandColor', () => {
   });
 });
 
-describe('edgeLabelColor', () => {
-  const luminance = (hex: string) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-  };
-  const ratio = (a: string, b: string) => {
-    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
-    return (x! + 0.05) / (y! + 0.05);
-  };
+describe('logoPlate', () => {
+  const mark = (color: string, faint?: Theme) => ({ viewBox: '0 0 24 24', body: '<path/>', mode: 'fill' as const, color, faint });
+  const WHITE = '#ffffff', GRAPHITE = '#151d23', BLUE = nodeColors('blue', 'bold', 'light').fill;
 
+  it('puts the other theme’s card behind a mark this theme’s card would swallow, and nothing behind the others', () => {
+    expect(logoPlate(mark('#4479A1', 'dark'), 'dark')).toBe(WHITE);
+    expect(logoPlate(mark('#4479A1', 'dark'), 'light')).toBeNull();
+    expect(logoPlate(mark('#61DAFB', 'light'), 'light')).toBe(GRAPHITE);
+    expect(logoPlate(mark('#61DAFB', 'light'), 'dark')).toBeNull();
+    expect(logoPlate(mark('#2496ED'), 'dark')).toBeNull();
+  });
+  it('lifts a mark from a colored surface it would vanish on, with this theme’s own card', () => {
+    expect(logoPlate(mark('#4479A1', 'dark'), 'light', BLUE)).toBe(WHITE);
+    expect(logoPlate(mark('#2496ED'), 'dark', BLUE)).toBe(GRAPHITE);
+    expect(logoPlate(mark('#2496ED'), 'dark', GRAPHITE)).toBeNull();
+    expect(logoPlate(mark('#2496ED'), 'dark', 'transparent')).toBeNull();
+  });
+  it('leaves alone a mark with a color that stands out, and what is painted with the ink', () => {
+    const logo = { viewBox: '0 0 24 24', body: '<path fill="#4479A1"/><path fill="#fff"/>', mode: 'color' as const };
+    expect(logoPlate(logo, 'light', BLUE)).toBeNull();
+    expect(logoPlate({ ...logo, darkBody: '<path fill="#4479A1"/>' }, 'dark', BLUE)).toBe(GRAPHITE);
+    expect(logoPlate(mark('#181717'), 'dark', BLUE)).toBeNull();
+    expect(logoPlate({ viewBox: '0 0 24 24', body: '<path/>', mode: 'stroke' }, 'dark', BLUE)).toBeNull();
+  });
+});
+
+describe('edgeLabelColor', () => {
   it('is AA (4.5:1) on the canvas for every token, in both themes', () => {
     for (const theme of ['light', 'dark'] as Theme[]) {
       for (const token of [undefined, 'white', 'yellow', 'green', 'blue', 'purple', 'red', 'orange', 'black', 'gray', 'silver', 'cyan', 'pink', '#ffff00', '#ffffff', '#000000']) {

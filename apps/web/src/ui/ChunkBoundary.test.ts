@@ -12,8 +12,8 @@ beforeEach(() => {
 
 describe('ChunkBoundary', () => {
   it('turns a thrown error into the failed state, classifying chunk failures apart from render bugs', () => {
-    expect(ChunkBoundary.getDerivedStateFromError(new TypeError('Failed to fetch dynamically imported module: /x.js'))).toEqual({ failed: true, chunk: true });
-    expect(ChunkBoundary.getDerivedStateFromError(new TypeError('refs.map is not a function'))).toEqual({ failed: true, chunk: false });
+    expect(ChunkBoundary.getDerivedStateFromError(new TypeError('Failed to fetch dynamically imported module: /x.js'))).toEqual({ failed: true, chunk: true, error: expect.any(TypeError) });
+    expect(ChunkBoundary.getDerivedStateFromError(new TypeError('refs.map is not a function'))).toEqual({ failed: true, chunk: false, error: expect.any(TypeError) });
   });
 
   it('isChunkError recognises the browsers\' dynamic-import failures only', () => {

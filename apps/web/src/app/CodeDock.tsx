@@ -1,5 +1,5 @@
 import { uiText } from '../i18n';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { Suspense, useEffect, useState } from 'react';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
@@ -8,7 +8,7 @@ import { CODE_WIDTH } from '../ui/codeWidth';
 import { useDockOpen } from '../ui/dock';
 import { CANVAS_MIN, codeShouldFloat, dockPanelWidth } from '../ui/room';
 import { useIsMobile } from '../ui/useBreakpoint';
-import { SPRING } from '../ui/motion';
+import { SPRING, m } from '../ui/motion';
 import { setCodeWidth, useUi } from '../ui/uiStore';
 
 const CodePanel = lazyWithRetry(() => import('../panels/CodePanel').then((m) => ({ default: m.CodePanel })));

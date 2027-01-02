@@ -19,9 +19,12 @@
           a === 'lime' || a === 'cobalt' || a === 'signal' || a === 'iris' || a === 'emerald' || a === 'amber' || a === 'graphite' ? a : 'lime';
       } catch (e) { document.documentElement.dataset.theme = document.documentElement.dataset.theme || 'dark'; }
       // Language of the placeholder below (mirrors readLocale in src/i18n/index.ts).
+      var l;
+      try { l = localStorage.getItem('joinlet:locale'); } catch (e) {}
       try {
         var q = new URLSearchParams(location.search).get('lang');
-        document.documentElement.lang = q === 'en' || q === 'pt-BR' ? q : localStorage.getItem('joinlet:locale') === 'pt-BR' ? 'pt-BR' : 'en';
+        l = q === 'en' || q === 'pt-BR' ? q : l;
+        document.documentElement.lang = l === 'en' || l === 'pt-BR' ? l : /^pt\b/i.test(navigator.language) ? 'pt-BR' : 'en';
       } catch (e) {}
     </script>
     <script>
@@ -32,12 +35,23 @@
           location.replace(j + (j.indexOf('?') < 0 ? '?' : '&') + 'go=1');
       } catch (e) {}
     </script>
+    <script>
+      // The opening's one deadline, counted from the page's start (mirrors OPENING_MS in src/app/BootScreen.tsx, which goes on
+      // from here): what never arrives may be the app itself. It only says so; nothing is cancelled.
+      setTimeout(function () {
+        var late = document.getElementById('late');
+        if (late) late.hidden = false;
+      }, 10000 - performance.now());
+    </script>
     <!-- On screen while the app downloads; React replaces it with BootScreen, which looks the same. -->
     <style>
       #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: #fbfcfe; color: #4d5b6d; font: 500 14px system-ui, sans-serif; --dark: #111827; --joint: #fbfcfe; }
       html[data-theme='dark'] #boot, html[data-theme='contrast'] #boot { background: #0d1318; color: #b5bfc4; --dark: #f5f7f2; --joint: #111827; }
       #boot [lang='pt-BR'], html[lang='pt-BR'] #boot [lang='en'] { display: none; }
       html[lang='pt-BR'] #boot [lang='pt-BR'] { display: inline; }
+      #late { max-width: 28rem; margin: 0 20px; text-align: center; font-size: 13px; line-height: 1.6; }
+      #late p { margin: 0 0 20px; font-weight: 400; }
+      #late button { height: 32px; padding: 0 12px; border: 1px solid; border-radius: 7px; background: none; color: inherit; font: inherit; line-height: 1; }
     </style>
   </head>
   <body>
@@ -45,6 +59,10 @@
       <div id="boot" role="status">
         <svg width="58" height="40" viewBox="0 0 42 29" aria-hidden="true"><rect x="1" y="2" width="19" height="25" rx="6.5" fill="var(--dark)" /><rect x="23" y="2" width="18" height="25" rx="6.5" fill="#a3ff3d" /><circle cx="21.5" cy="14.5" r="6.3" fill="var(--joint)" /></svg>
         <span lang="en">Opening workspace…</span><span lang="pt-BR">Abrindo workspace…</span>
+        <div id="late" hidden>
+          <p><span lang="en">This is taking longer than usual. With a slow connection or a large project, wait a little longer. If nothing changes, reload.</span><span lang="pt-BR">Está demorando mais que o normal. Com internet lenta ou um projeto grande, espere mais um pouco. Se nada mudar, recarregue.</span></p>
+          <button type="button" onclick="location.reload()"><span lang="en">Reload</span><span lang="pt-BR">Recarregar</span></button>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

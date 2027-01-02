@@ -49,7 +49,8 @@ import { DETAIL, errorText } from '../i18n/errors';
 catalogHooks.left = (id) => { if (!hasStash(id)) dropStash(id); };
 
 export type BootPhase =
-  | { kind: 'loading' }
+  /** `since`: see `Opening` in app/BootScreen.tsx. */
+  | { kind: 'loading'; since?: number }
   | { kind: 'ready' }
   | { kind: 'needs-permission'; folder: string }
   | { kind: 'needs-remote-auth'; mcpUrl: string }
@@ -60,7 +61,7 @@ export type BootPhase =
 /** How to leave a hosted session that failed to open: its CSRF, and the GitHub repository when it was one. */
 export interface BootExits { csrf: string; repo?: string }
 
-const bootStore = createStore<{ phase: BootPhase }>()(() => ({ phase: { kind: 'loading' } }));
+const bootStore = createStore<{ phase: BootPhase }>()(() => ({ phase: { kind: 'loading', since: 0 } }));
 
 export function useBootPhase(): BootPhase {
   return useStore(bootStore, (s) => s.phase);
@@ -73,6 +74,8 @@ export function getBootPhase(): BootPhase {
 let adapter: StorageAdapter | null = null;
 let sharedSession: RemoteSession | null = null;
 export const collaborationSession = () => sharedSession;
+/** The project list is this person's own; someone else's shared workspace has none to show. */
+export const ownsProjects = () => !sharedSession || (sharedSession.mode === 'cloud' && sharedSession.owner === true);
 /** The session came from a read-only link: nothing here can be edited (the host would refuse it anyway). */
 export const isViewOnly = () => sharedSession?.readOnly === true;
 /** A read-only link that cannot comment either: for this person the document is only read (a commenter still selects text in the editor). */
@@ -270,6 +273,12 @@ async function openBrowserGuest(): Promise<void> {
     bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
   } else if (active?.location.kind === 'folder' || active?.location.kind === 'browser') await openRegisteredWorkspace(active.id);
   else await openBrowser();
+}
+
+/** "Tentar de novo": the opening screen comes back, so that the person sees it trying. */
+export function bootAgain(): Promise<void> {
+  bootStore.setState({ phase: { kind: 'loading' } });
+  return bootWorkspace();
 }
 
 /** Picks the storage remembered from the last session (spec §9: folder via File System Access, else IndexedDB). */
@@ -771,9 +780,12 @@ export async function exportZip(): Promise<void> {
     const data = workspace.store.getState().data;
     if (!data) return;
     await workspace.flush();
-    const extra = adapter ? await extraFiles(adapter) : {};
+    // A storage that does not answer leaves out what is only there: a copy of what is on screen is better than none.
+    let missing = '';
+    const extra = adapter ? await extraFiles(adapter).catch((error: unknown) => { missing = reason(error); return {}; }) : {};
     const { zipFiles } = await import('@strukt/workspace/zip'); // fflate loads on the first zip
     downloadBlob(new Blob([zipFiles({ ...extra, ...workspace.files() })], { type: 'application/zip' }), `${slugify(data.manifest.name)}.zip`);
+    if (missing) { showToast(uiText('O .zip foi baixado sem as versões e os comentários. {0}', [missing])); return; }
     journey.complete('backup',captured);
     trackAnalytics('export_generated', false, { format: 'zip' });
   } catch (err) {

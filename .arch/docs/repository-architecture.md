@@ -74,7 +74,7 @@ Identificadas por manifestos, imports e tipos de arquivo no próprio módulo. O 
 - **TypeScript**: `apps/web/scripts/build-icon-subset.ts:1`, `apps/web/scripts/build-logos-subset.ts:1`, `apps/web/scripts/build-lucide-categories.ts:1`, `apps/web/src/actions/canvasDiagrams.ts:1`, `apps/web/src/actions/clipboard.ts:1`
 - **JavaScript**: `apps/web/docs/client.js:1`, `apps/web/docs/site.mjs:1`
 - **Python**: `apps/web/scripts/build-cloud-icons.py:1`
-- **Node.js**: `apps/web/docs/site.mjs:1`, `apps/web/scripts/build-icon-subset.ts:15`, `apps/web/scripts/build-icon-subset.ts:16`, `apps/web/scripts/build-logos-subset.ts:8`, `apps/web/scripts/build-lucide-categories.ts:11`
+- **Node.js**: `apps/web/docs/site.mjs:1`, `apps/web/scripts/build-icon-subset.ts:18`, `apps/web/scripts/build-icon-subset.ts:19`, `apps/web/scripts/build-logos-subset.ts:8`, `apps/web/scripts/build-lucide-categories.ts:11`
 - **Tailwind CSS**: `apps/web/package.json:62`
 - **Vite**: `apps/web/package.json:6`
 
@@ -308,6 +308,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @iconify-json/logos — `apps/web/scripts/build-logos-subset.ts:9`
 - @lezer/highlight — `apps/web/src/docs/livePreview.ts:16`
 - @noble/hashes — `apps/web/src/shims/nodeCrypto.ts:1`
+- @playwright/test — `apps/web/scripts/build-icon-subset.ts:20`
 - @strukt/core — `packages/core` — `apps/web/src/actions/canvasDiagrams.ts:3`
 - @strukt/dsl — `packages/dsl` — `apps/web/src/actions/export.ts:41`
 - @strukt/json — `packages/json` — `apps/web/src/ai/aiStore.ts:3`
@@ -317,7 +318,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - dompurify — `apps/web/src/docs/markdown.ts:47`
 - ignore — `apps/web/src/workspace/folderReader.ts:1`
 - lucide — `apps/web/scripts/build-lucide-categories.ts:12`
-- lucide-react — `apps/web/src/app/BootScreen.tsx:6`
+- lucide-react — `apps/web/src/app/BootScreen.tsx:7`
 - marked — `apps/web/docs/site.mjs:2`
 - motion — `apps/web/src/App.tsx:1`
 - pdfmake — `apps/web/src/docs/pdf.ts:10`
@@ -347,7 +348,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - dompurify — `apps/web/src/docs/markdown.ts:4`
 - lucide-react — `apps/web/src/landing/Diagram.tsx:4`
 - marked — `apps/web/src/docs/markdown.ts:5`
-- motion — `apps/web/src/ui/motion.ts:1`
+- motion — `apps/web/src/ui/motion.ts:2`
 - pdfmake — `apps/web/src/docs/pdf.ts:6`
 - react — `apps/web/src/app/AppShell.tsx:10`
 - yjs — `apps/web/src/docs/DocView.tsx:30`
@@ -372,7 +373,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - @strukt/remote — `apps/remote` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:5`
 - @strukt/server — `apps/server` — `apps/web/src/integrations/svgCompat.test.ts:7`
 - @strukt/workspace — `packages/workspace` — `apps/web/e2e/overview-persistence.spec.ts:3`
-- @strukt/workspace — `packages/workspace` — `apps/web/e2e/fixtures/cloudAgentBackend.ts:3`
+- @strukt/workspace — `packages/workspace` — `apps/web/e2e/crash-screen.spec.ts:4`
 - @tailwindcss/vite — `apps/web/vite.config.ts:1`
 - @vitejs/plugin-react — `apps/web/vite.config.ts:2`
 - marked — `apps/web/src/context/contextMarkdown.test.ts:3`
@@ -396,16 +397,16 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`
 - ./a2ui.css — `apps/web/src/chat/a2ui/A2uiView.tsx:9`
-- ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:110`
-- ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:111`
-- ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:112`
+- ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:112`
+- ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:113`
+- ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:114`
 - ./documents.css — `apps/web/src/docs/DocView.tsx:11`
 - ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:21`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
 - ./language.css — `apps/web/src/i18n/LanguagePicker.tsx:6`
 - ./landing.css — `apps/web/src/landing/main.tsx:23`
-- ./styles/app.css — `apps/web/src/main.tsx:8`
-- ./styles/diagram.css — `apps/web/src/main.tsx:9`
+- ./styles/app.css — `apps/web/src/main.tsx:9`
+- ./styles/diagram.css — `apps/web/src/main.tsx:10`
 - ./inspector.css — `apps/web/src/panels/Inspector.tsx:6`
 - ./settings.css — `apps/web/src/settings/SettingsModal.tsx:21`
 - ../build/sourceStamp.mjs — `apps/web/src/sourceStamp.test.ts:5`
@@ -423,7 +424,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 17.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 22.
-- apps/web/src/diagram/icons/registry.ts: Dynamic or unresolved reference at line 89, column 12.
+- apps/web/src/diagram/icons/registry.ts: Dynamic or unresolved reference at line 91, column 12.
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.

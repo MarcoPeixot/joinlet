@@ -1,10 +1,10 @@
 import { uiText } from '../i18n';
 import { X } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { Dialog } from 'radix-ui';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { EASE_OUT } from './motion';
+import { EASE_OUT, m } from './motion';
 import { IconButton } from './IconButton';
 
 interface ModalProps {

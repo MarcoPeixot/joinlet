@@ -37,13 +37,13 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 856,
+        "line": 868,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
       {
         "contains": "warns for the actual memory fallback",
-        "line": 451,
+        "line": 466,
         "path": "apps/web/src/workspace/boot.test.ts",
         "snippet": "50d58c2c"
       }
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 299,
+        "line": 308,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 310,
+        "line": 319,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "8379729b"
       },
@@ -961,15 +961,15 @@
       },
       {
         "contains": "'node:fs'",
-        "line": 15,
+        "line": 18,
         "path": "apps/web/scripts/build-icon-subset.ts",
         "snippet": "2cbc1e50"
       },
       {
         "contains": "'node:path'",
-        "line": 16,
+        "line": 19,
         "path": "apps/web/scripts/build-icon-subset.ts",
-        "snippet": "8805b5d8"
+        "snippet": "09aa00dd"
       },
       {
         "contains": "/**",
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 132,
+        "line": 133,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },
@@ -2353,7 +2353,7 @@
       },
       {
         "contains": "test('opens a compact monorepo overview",
-        "line": 59,
+        "line": 62,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "2bd379e3"
       },
@@ -2371,13 +2371,13 @@
       },
       {
         "contains": "test('offers source-backed enrichment",
-        "line": 81,
+        "line": 84,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "2c59fc37"
       },
       {
         "contains": "test('rejects a delayed AI edit",
-        "line": 128,
+        "line": 131,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "9686ab47"
       },
@@ -2395,7 +2395,7 @@
       },
       {
         "contains": "test('waits for a completed analysis",
-        "line": 103,
+        "line": 106,
         "path": "apps/web/e2e/repository-real.spec.ts",
         "snippet": "5acdcc00"
       },

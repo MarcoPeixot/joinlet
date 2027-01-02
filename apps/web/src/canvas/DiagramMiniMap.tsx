@@ -6,7 +6,7 @@ import type { IconDef } from '../diagram/icons/registry';
 import { untilDrawn } from '../diagram/icons/registry';
 import { useCanvasScope } from './scope';
 import { Panel, useReactFlow, useStore, useStoreApi } from '@xyflow/react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import type { ReactFlowState } from '@xyflow/react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
@@ -15,7 +15,7 @@ import type { ElementData, EdgeData } from '../diagram/toFlow';
 import { boundsFitViewport } from './fitView';
 import type { Box } from './fitView';
 import { MINIMAP_SIZE, miniMapTransform } from './minimap';
-import { EASE_OUT, SPRING } from '../ui/motion';
+import { EASE_OUT, SPRING, m } from '../ui/motion';
 
 interface MapNode extends Box { id: string; group: boolean; selected: boolean; data: ElementData }
 const mapNodes = (state: ReactFlowState): MapNode[] => [...state.nodeLookup.values()].flatMap((node) => {

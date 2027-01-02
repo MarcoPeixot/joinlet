@@ -49,17 +49,21 @@ interface Props {
   quiet?: boolean;
   /** Shows the failure as a modal-shaped overlay instead of inline (for modals that render nothing while loading). */
   overlay?: boolean;
+  /** What takes the place of the failed part, when the message and "Tentar de novo" are not it. */
+  instead?: (error: unknown) => ReactNode;
 }
+
+interface State { failed: boolean; chunk: boolean; attempts: number; error?: unknown }
 
 /**
  * Keeps one failing part from blanking the whole app. A rejected lazy import keeps the connection message
  * (toast + retry); any other error is a render bug: it is logged and shown as a generic "algo deu errado" with retry.
  */
-export class ChunkBoundary extends Component<Props, { failed: boolean; chunk: boolean; attempts: number }> {
-  state = { failed: false, chunk: true, attempts: 0 };
+export class ChunkBoundary extends Component<Props, State> {
+  state: State = { failed: false, chunk: true, attempts: 0 };
 
   static getDerivedStateFromError(error: unknown) {
-    return { failed: true, chunk: isChunkError(error) };
+    return { failed: true, chunk: isChunkError(error), error };
   }
 
   componentDidCatch(error: unknown) {
@@ -71,6 +75,7 @@ export class ChunkBoundary extends Component<Props, { failed: boolean; chunk: bo
   render() {
     if (!this.state.failed) return this.props.children;
     if (this.props.quiet) return null;
+    if (this.props.instead) return this.props.instead(this.state.error);
     const alert = (
       <div role="alert" className={`flex flex-col items-center justify-center gap-3 p-4 text-center text-body text-muted ${this.props.fill && !this.props.overlay ? 'h-full' : ''}`}>
         <p>{this.state.chunk ? uiText("Não foi possível carregar esta parte.") : GENERIC_ERROR_MESSAGE}</p>

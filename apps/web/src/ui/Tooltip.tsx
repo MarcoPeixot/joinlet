@@ -1,11 +1,11 @@
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { Slot } from 'radix-ui';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { Keys } from './Kbd';
-import { EASE_OUT } from './motion';
+import { EASE_OUT, m, motionReady } from './motion';
 import { placeTooltip } from './tooltipPlacement';
 import type { TooltipSide } from './tooltipPlacement';
 import { useUi } from './uiStore';
@@ -151,7 +151,8 @@ export function TooltipLayer() {
       <AnimatePresence>
         {shown && (
           <m.div
-            key="bubble"
+            // Without the file of the animations nothing would take it anywhere else: each place gets its own.
+            key={motionReady() ? 'bubble' : Object.values(shown.placed).join()}
             className="sk-tooltip pointer-events-none fixed left-0 top-0 z-[70] overflow-hidden rounded-[7px]"
             style={{ transformOrigin: ORIGIN[shown.placed.side] }}
             initial={shown.tip.warm ? false : { x: shown.placed.x + rise.x, y: shown.placed.y + rise.y, width: shown.placed.w, height: shown.placed.h, opacity: 0, scale: reduce ? 1 : 0.94, filter: blur(4) }}

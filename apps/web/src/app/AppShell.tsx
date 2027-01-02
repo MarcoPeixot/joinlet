@@ -5,7 +5,7 @@ import { CommentsMount } from '../comments/lazy';
 import { ReactFlowProvider } from '@xyflow/react';
 import { closeTemplateGallery, useTemplateGallery } from '../actions/templates';
 import { useLibraryEditor } from '../actions/library';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PanelSkeleton } from '../ui/PanelSkeleton';
@@ -20,7 +20,7 @@ import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
 import { diagramStore } from '../state/appStore';
 import { seedPositions } from '../state/seedPositions';
-import { SPRING } from '../ui/motion';
+import { SPRING, m } from '../ui/motion';
 import { pristineExamples } from '../workspace/boot';
 import { startAnnouncements } from '../ui/announcements';
 import { LiveRegion } from '../ui/LiveRegion';
@@ -33,6 +33,7 @@ import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
+import { NewVersionNotice } from './NewVersionNotice';
 import { useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
@@ -61,7 +62,7 @@ const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) 
 const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
-const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
+export const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const CreateWorkspaceDialog = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.CreateWorkspaceDialog })));
 const ProjectSdkModal = lazyWithRetry(() => import('../workspace/ProjectSdkModal').then((m) => ({ default: m.ProjectSdkModal })));
 const TemplateGallery = lazyWithRetry(() => import('./TemplateGallery').then((m) => ({ default: m.TemplateGallery })));
@@ -69,7 +70,7 @@ const WorkspaceLibraryEditor = lazyWithRetry(() => import('../panels/WorkspaceLi
 
 /** The global workspace targets tools at the focused group; each pane owns its visible content. */
 function EditorContent({ item, active, group }: { item: EditorItem; active: boolean; group: string }) {
-  if (item.kind === 'diagram') return <DiagramEditor slug={item.slug} active={active} group={group} />;
+  if (item.kind === 'diagram') return <ChunkBoundary fill><DiagramEditor slug={item.slug} active={active} group={group} /></ChunkBoundary>;
   return <div className="relative h-full w-full overflow-hidden bg-panel" data-editor-content={item.kind} data-active-canvas={active && item.kind === 'board' || undefined}>
     <div className={item.kind === 'board' ? 'absolute inset-0' : 'absolute inset-0 overflow-hidden'}>
       <ChunkBoundary fill><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o editor…")}</div>}>
@@ -289,6 +290,7 @@ export function AppShell() {
       <div inert={projectsOpen || opening || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
+        <NewVersionNotice />
         {postOffer && <ChunkBoundary quiet onError={() => setPost(null)}>{postOffer}</ChunkBoundary>}
         {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
@@ -314,7 +316,7 @@ export function AppShell() {
         {settingsSeen && <ChunkBoundary overlay onError={closeSettings}><Suspense fallback={null}><SettingsModal /></Suspense></ChunkBoundary>}
       </div>
       {creating && !projectsOpen && <ChunkBoundary overlay><Suspense fallback={null}><CreateWorkspaceDialog /></Suspense></ChunkBoundary>}
-      {opening && <div role="status" aria-live="polite" data-cover className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
+      {opening && <div role="status" aria-live="polite" className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
     </ReactFlowProvider>
   );
 }

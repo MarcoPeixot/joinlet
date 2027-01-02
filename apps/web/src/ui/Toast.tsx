@@ -1,10 +1,10 @@
 import { DETAIL } from '../i18n/errors';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { X } from 'lucide-react';
 import { uiText } from '../i18n';
 import { ErrorText } from './ErrorText';
 import { useEffect, useRef } from 'react';
-import { SPRING } from './motion';
+import { SPRING, m } from './motion';
 import type { ToastAction } from './uiStore';
 import { dismissToast, pauseToast, resumeToast, runToastAction, staysOpen, uiStore, useUi } from './uiStore';
 

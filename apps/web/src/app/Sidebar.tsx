@@ -8,7 +8,6 @@ import { uiText } from '../i18n';
 import { ITEM_LIST } from '@strukt/workspace';
 import type { ItemEntry, ItemKind } from '@strukt/workspace';
 import { Bot, Settings2, ChevronDown, ChevronsUpDown, Ellipsis, Download, FolderOpen, GitPullRequest, HardDrive, History, LayoutDashboard, MessageCircle, PanelLeft, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
-import { m } from 'motion/react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
@@ -17,14 +16,13 @@ import { openGithub } from '../github/session';
 import { IconButton } from '../ui/IconButton';
 import { Logo } from '../ui/Logo';
 import { Menu, MenuCheckItem, MenuItem, MenuLabel, MenuSeparator } from '../ui/Menu';
-import { GLIDE } from '../ui/motion';
 import { closeSidebarOnMobile, showToast, toggleRightPanel, toggleSection, toggleSidebar, uiStore, useUi } from '../ui/uiStore';
 import { SaveIndicator } from './SaveIndicator';
 import { toggleVersions } from '../versions/session';
 import { createItem, deleteItem, openItem, renameItem } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { openProjectSdk } from '../workspace/sdkSession';
-import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicker, openRegisteredWorkspace } from '../workspace/boot';
+import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicker, openRegisteredWorkspace, ownsProjects } from '../workspace/boot';
 import { locationLabel, showCreateWorkspace, showProjects, useCatalog } from '../workspace/catalog';
 import { ITEM_ICONS, ITEM_LABELS } from '../workspace/labels';
 import { Checklist } from '../onboarding/Checklist';
@@ -88,7 +86,7 @@ function WorkspaceHeader() {
           </button>
         }
       >
-        {(!collaborationSession() || (collaborationSession()?.mode==='cloud'&&collaborationSession()?.owner)) && <>
+        {ownsProjects() && <>
           <MenuItem icon={<LayoutDashboard size={15} />} disabled={busy} onSelect={showProjects}>{uiText("Meus projetos")}</MenuItem>
           <MenuItem icon={<Plus size={15} />} disabled={busy || !available} onSelect={showCreateWorkspace}>{uiText("Novo workspace")}</MenuItem>
           <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>

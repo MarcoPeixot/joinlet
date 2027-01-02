@@ -84,6 +84,14 @@ describe('icon registry', () => {
     expect(await loadIcon('Kafka')).toMatchObject({ mode: 'fill' });
   });
 
+  it('knows on which card a logo hardly shows, whichever file it comes from', async () => {
+    const faint = (names: string[]) => Promise.all(names.map(async (name) => (await loadIcon(name))!.faint));
+    // In the initial files, in the subset, only in the whole package, and painted with several colors.
+    expect(await faint(['postgresql', 'mysql', 'openssl', 'aws'])).toEqual(['dark', 'dark', 'dark', 'dark']);
+    expect(await faint(['react', 'whatsapp', 'tanstack'])).toEqual(['light', 'light', 'light']);
+    expect(await faint(['nodedotjs', 'docker', 'zotero', 'aws-ec2', 'server'])).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+
   it('falls back to provider icons for Eraser cloud names', async () => {
     expect(await loadIcon('k8s-api')).toMatchObject({ mode: 'fill', color: '#326CE5' });
     expect(await loadIcon('aws-auto-scaling')).toEqual(await loadIcon('aws'));
