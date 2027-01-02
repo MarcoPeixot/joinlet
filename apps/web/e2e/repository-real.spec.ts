@@ -27,7 +27,8 @@ test.beforeAll(async()=>{
 test.afterEach(async({page})=>{await page.unrouteAll({behavior:'ignoreErrors'});});
 test.afterAll(async()=>{child?.kill('SIGTERM');await rm(root,{recursive:true,force:true});await rm(monorepoRoot,{recursive:true,force:true});});
 test('initializes a real Git folder and follows a code edit into the running editor',async({page})=>{
- await page.route('**/api/**',async route=>{const request=route.request(),url=new URL(request.url());if(url.pathname.endsWith('/events'))return route.fulfill({status:503,body:'Event stream fallback exercised.'});const response=await fetch(api+url.pathname+url.search,{method:request.method(),headers:{'content-type':'application/json'},body:request.method()==='GET'?undefined:request.postData()??'{}'});await route.fulfill({status:response.status,headers:{'content-type':response.headers.get('content-type')??'application/json'},body:await response.text()});});
+ let letSave=()=>{};const saves=new Promise<void>(resolve=>{letSave=resolve;});
+ await page.route('**/api/**',async route=>{const request=route.request(),url=new URL(request.url());if(url.pathname.endsWith('/events'))return route.fulfill({status:503,body:'Event stream fallback exercised.'});if(request.method()!=='GET'&&url.pathname.startsWith('/api/workspace'))await saves;const response=await fetch(api+url.pathname+url.search,{method:request.method(),headers:{'content-type':'application/json'},body:request.method()==='GET'?undefined:request.postData()??'{}'});await route.fulfill({status:response.status,headers:{'content-type':response.headers.get('content-type')??'application/json'},body:await response.text()});});
  await page.goto('/app/');
  await togglePanel(page,'GitHub');
  await page.getByRole('textbox',{name:'Pasta local',exact:true}).fill(root);
@@ -44,6 +45,8 @@ test('initializes a real Git folder and follows a code edit into the running edi
  await steps.getByRole('button',{name:'Abrir evidência',exact:true}).click();
  await page.getByText('Evidência ancorada',{exact:true}).click();
  await expect(page.locator('details[open]').filter({has:page.getByText('Evidência ancorada',{exact:true})})).toContainText(/package.json|src\/api.ts/);
+ // Opened while a save is on its way, it counts once the save ends.
+ await expect(steps.getByRole('button',{name:'Abrir evidência',exact:true})).toHaveAttribute('aria-pressed','false');letSave();
  await expect(steps.getByRole('button',{name:'Abrir evidência',exact:true})).toHaveAttribute('aria-pressed','true');
  await steps.getByRole('button',{name:'Revisar análise',exact:true}).click();
  await steps.getByRole('button',{name:'Revisei esta análise',exact:true}).click();

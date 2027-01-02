@@ -69,7 +69,9 @@ function AnchoredEvidence({id}:{id:string}){
  const revision=useStore(journey.store,s=>s.revision);
  const opened=useRef<ReturnType<typeof journey.token>>(null);
  useEffect(()=>{setOpen(false);},[id,revision]);
- useEffect(()=>{if(open&&readable.length&&!workspace.hasUnsaved()&&!workspace.store.getState().external)journey.complete('evidence',opened.current);},[open,id,refs,revision]);
+ // Opened while a save or someone else's change is on its way, it counts once that is over.
+ const save=useWorkspace(s=>s.save),external=useWorkspace(s=>s.external);
+ useEffect(()=>{if(open&&readable.length&&!workspace.hasUnsaved()&&!external)journey.complete('evidence',opened.current);},[open,id,refs,revision,save,external]);
  if(!refs.length)return null;
  return <details className="m-3 rounded-control border border-line p-2 text-caption" open={open} onToggle={event=>{opened.current=event.currentTarget.open?journey.token():null;setOpen(event.currentTarget.open);}}><summary>{uiText('Evidência ancorada')}</summary><code className="block text-meta">{revision?.slice(0,12)}</code>{readable.length?readable.map(ref=><div key={ref.path+ref.line} className="mt-2"><code>{ref.path}:{ref.line}</code><pre className="overflow-auto whitespace-pre-wrap">{ref.contains}</pre></div>):<p>{uiText('Sem trecho ancorado disponível.')}</p>}</details>;
 }
