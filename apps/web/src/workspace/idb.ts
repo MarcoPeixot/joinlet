@@ -1,10 +1,7 @@
 import { identifyNavigation } from './navigation';
 import { uiText } from '../i18n';
-import { MANIFEST_PATH } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import type { DirHandleLike } from './folder';
-import type { join as joinFiles } from './join';
-import type { mergeManifestTexts } from './manifestMerge';
 
 /**
  * Plain IndexedDB (no wrapper library): database `strukt` with two key-value stores —
@@ -56,79 +53,93 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, action: (s: ID
   });
 }
 
-/** What joins the files of two tabs. Set by `appWorkspace`, which has both already: a second way in would weigh on every visit. */
-export const joining: { list?: typeof mergeManifestTexts; load?: () => Promise<typeof joinFiles | null> } = {};
+/**
+ * What joins the files of two tabs. Set by `appWorkspace`: it comes with the app, so that a save never waits for the
+ * network, but not with the other pages that read this storage.
+ */
+export const joining = {} as Pick<typeof import('./join'), 'AROUND' | 'together'>;
 
-type Change = Parameters<NonNullable<StorageAdapter['batch']>>[0][number];
+/** How many times each mark was changed by another tab: of two set in the same instant, this tab may only see its own. */
+const told = new Map<string | null, number>();
+globalThis.addEventListener?.('storage', ({ key }) => told.set(key, (told.get(key) ?? 0) + 1));
+
+type Batch = Parameters<NonNullable<StorageAdapter['batch']>>;
 
 export function createIdbAdapter(namespace: string | null = null): StorageAdapter {
   const key = (path: string): IDBValidKey => namespace === null ? path : [namespace, path];
-  const read = async (path: string) => ((await run('files', 'readonly', (s) => s.get(key(path)))) as string | undefined) ?? null;
+  const get = async (path: string) => ((await run('files', 'readonly', (s) => s.get(key(path)))) as string | undefined) ?? null;
+  /** Each file as this tab last read or wrote it, and one it deleted as it was: any other text in there is another tab's. */
+  const seen = new Map<string, string | null>();
   // When the work in this browser was last changed: shown before it is copied to an account, and how its tabs notice each other.
   const touched = `joinlet:touched:${namespace ?? ''}`;
-  const last = () => { try { return localStorage.getItem(touched); } catch { return null; } };
+  const last = () => { try { return `${localStorage.getItem(touched)} ${told.get(touched)}`; } catch { return null; } };
   /** The last change this tab has on screen: its own, or another tab's. */
   let held = last();
-  /** Written by each tab from what it shows: no news for the others. */
-  const generated = (path: string) => path.startsWith('context/');
   /**
    * `alone`: this tab has on screen all that is stored, so everything queued goes in one transaction, committed at once:
    * a save still running as the page closes (no "leave site?" prompt waits for it) is whole, never cut after its first
-   * file. Otherwise each file is joined with the stored one inside the transaction; where both changed the same words,
-   * the last save stays.
+   * file. Otherwise it is joined with what is stored inside the transaction (`together`).
    */
-  const save = async (changes: Change[], alone: boolean): Promise<void> => {
-    const join = alone ? null : await joining.load!();
-    const db = await openDb();
-    const replaced: Change[] = [];
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('files', 'readwrite');
-      const files = tx.objectStore('files');
-      for (const { path, text, expected } of changes) {
-        const put = (text: string | null) => {
-          if (text === null) files.delete(key(path));
-          else files.put(text, key(path));
+  const save = async (changes: Batch[0], alone: boolean, { exact, putBack }: NonNullable<Batch[1]> = {}): Promise<void> => {
+    const paths = [...new Set([...(alone ? [] : joining.AROUND), ...changes.map(({ path }) => path)])];
+    /** What was there as the transaction began. */
+    const stored = new Map<string, string | null>();
+    // `context/` is written by each tab from what it shows: no news for the others.
+    const news = changes.filter(({ path }) => !path.startsWith('context/'));
+    await run('files', 'readwrite', (files) => {
+      const put = (text: string | null, path: string) => { if (text === null) files.delete(key(path)); else files.put(text, key(path)); };
+      const asked = paths.map((path) => {
+        const request = files.get(key(path));
+        request.onsuccess = () => {
+          stored.set(path, (request.result as string | undefined) ?? null);
+          if (!alone && stored.size === paths.length) joining.together(changes, stored, seen, putBack).forEach(put);
         };
-        // Two tabs saving in the same instant do not know of each other yet: what was just replaced was the other's.
-        // shortcut: told for the list and the documents, known here exactly as stored; of a diagram both changed in that
-        // instant the last save stays. Keep each file as it was read, to tell them all, if it ever shows.
-        const stored = alone && path !== MANIFEST_PATH && !path.startsWith('docs/') ? null : files.get(key(path));
-        if (stored) stored.onsuccess = () => {
-          const theirs = (stored.result as string | undefined) ?? null;
-          if (alone) { if (theirs !== null && expected !== null && theirs !== expected) replaced.push({ path, text: theirs, expected }); }
-          else if (text === null || theirs === null || theirs === expected || generated(path)) put(text === expected ? theirs : text);
-          else put(path === MANIFEST_PATH ? joining.list!(expected, text, theirs) : join ? join(path, expected, text, theirs, 'cloud').text : text);
-        };
-        if (alone) put(text);
+        return request;
+      });
+      if (alone) {
+        for (const { path, text } of changes) put(text, path);
+        // Commit now rather than when the event loop idles: the page may be on its way out.
+        files.transaction.commit?.();
       }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error(uiText("Transação do IndexedDB abortada.")));
-      // Commit now rather than when the event loop idles: the page may be on its way out.
-      if (alone) tx.commit?.();
-      if (changes.every(({ path }) => generated(path))) return;
       // Said now for the same reason: what the other tabs read from here on waits for this transaction.
-      try {
-        const now = String(Date.now() + Math.random());
-        localStorage.setItem(touched, now);
-        if (alone) held = now;
+      if (news.length) try {
+        localStorage.setItem(touched, String(Date.now() + Math.random()));
+        if (alone) held = last();
       } catch { /* They are not told, and no date is shown. */ }
+      return asked[0]!;
     });
-    if (replaced.length) await save(replaced, false);
+    if (!alone || exact) return;
+    // Two tabs saving in the same instant do not know of each other yet, and each writes alone: what this one just
+    // replaced, or wrote where the other had just deleted, is saved again knowing of it.
+    const again = news.flatMap((change) => {
+      const { path, text, expected } = change, theirs = stored.get(path)!, was = seen.get(path) ?? null;
+      // Of an item, a file never seen is what an older one of the same name left behind.
+      if (theirs === was || theirs === text || (path.includes('/') && !seen.has(path))) return [];
+      return theirs !== null ? [{ path, text: theirs, expected: was }] : expected !== null ? [change] : [];
+    });
+    if (again.length) await save(again, false, { putBack });
   };
   return identifyNavigation({
     kind: 'indexeddb',
     label: uiText("Navegador"),
-    read,
-    write: async (path, text) => { await run('files', 'readwrite', (s) => s.put(text, key(path))); },
-    remove: async (path) => { await run('files', 'readwrite', (s) => s.delete(key(path))); },
-    batch: (changes, options) => save(changes, options?.exact || last() === held),
+    read: async (path) => { const text = await get(path); seen.set(path, text); return text; },
+    write: async (path, text) => { await run('files', 'readwrite', (s) => s.put(text, key(path))); seen.set(path, text); },
+    remove: async (path) => { await run('files', 'readwrite', (s) => s.delete(key(path))); seen.set(path, null); },
+    async batch(changes, options) {
+      if (!changes.length) return;
+      await save(changes, options?.exact || last() === held, options);
+      for (const { path, text } of changes) if (text !== null) seen.set(path, text);
+    },
     // To the watcher of outside changes, there is something new for as long as this tab is behind another.
     stamps: async () => ({ [touched]: last() === held ? 0 : Math.random() }),
-    outside: async (paths) => paths,
+    outside: async (paths) => last() === held ? [] : paths,
     reread: async () => {
-      const seen = last();
-      return { read, stale: () => last() !== seen, accept: () => { held = seen; } };
+      const at = last(), found = new Map<string, string | null>();
+      return {
+        read: async (path) => { const text = await get(path); found.set(path, text); return text; },
+        stale: () => last() !== at,
+        accept: () => { held = at; found.forEach((text, path) => seen.set(path, text)); },
+      };
     },
     list: async () => (await run('files', 'readonly', (s) => s.getAllKeys())).flatMap((entry) => {
       if (namespace === null) return typeof entry === 'string' ? [entry] : [];

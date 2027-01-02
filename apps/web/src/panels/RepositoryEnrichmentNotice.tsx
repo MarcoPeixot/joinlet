@@ -1,4 +1,3 @@
-import './repositoryMessages';
 import { ErrorText } from '../ui/ErrorText';
 import { errorText } from '../i18n/errors';
 import {useEffect,useState} from 'react';
@@ -22,7 +21,9 @@ export function RepositoryEnrichmentNotice(){
  const source=useWorkspace(s=>s.source),cloud=useCatalog(s=>s.cloud),workspaceId=useCatalog(s=>s.activeId),configured=useSettings(s=>!!s.view?.active);
  const [connection,setConnection]=useState<Connection|null>(null),[expanded,setExpanded]=useState(false),[hidden,setHidden]=useState(false),[agent,setAgent]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
  useEffect(()=>{let alive=true;setConnection(null);setHidden(false);setAgent(false);void refreshSettings();
-  const poll=async()=>{try{const res=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(!res.ok)return;const data=await res.json();if(!alive)return;const c=(data.connections as Connection[]).find(c=>cloud||source?.label===c.root+'/.arch');setConnection(c??null);if(c&&canDeepenRepository(c)&&!announced.has(c.id)){announced.add(c.id);showToast(uiText('A base do repositório está pronta. Aprofunde os diagramas e documentos com IA ou seu agente.'));}}catch{/* A browser-only workspace has no repository API. */}};
+  const poll=async()=>{try{const res=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(!res.ok)return;const data=await res.json(),c=(data.connections as Connection[]).find(c=>cloud||source?.label===c.root+'/.arch');
+   // Its texts in English come only when there is a notice to show: every visit opens this, and few have a repository.
+   if(c&&canDeepenRepository(c))await import('./repositoryMessages');if(!alive)return;setConnection(c??null);if(c&&canDeepenRepository(c)&&!announced.has(c.id)){announced.add(c.id);showToast(uiText('A base do repositório está pronta. Aprofunde os diagramas e documentos com IA ou seu agente.'));}}catch{/* A browser-only workspace has no repository API. */}};
   void poll();const timer=setInterval(()=>void poll(),3000);return()=>{alive=false;clearInterval(timer);};
  },[source?.label,cloud,workspaceId]);
  if(!connection||!canDeepenRepository(connection)||hidden)return null;

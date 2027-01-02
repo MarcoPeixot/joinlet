@@ -23,7 +23,7 @@
     "Browser": [
       {
         "contains": "createIdbAdapter",
-        "line": 64,
+        "line": 68,
         "path": "apps/web/src/workspace/idb.ts",
         "snippet": "791105a1"
       },
@@ -215,7 +215,7 @@
     "Web": [
       {
         "contains": "export interface WorkspaceState {",
-        "line": 33,
+        "line": 34,
         "path": "apps/web/src/workspace/workspace.ts",
         "snippet": "14ff4c74"
       },
@@ -393,7 +393,7 @@
     "Workspace": [
       {
         "contains": "export interface WorkspaceData",
-        "line": 32,
+        "line": 34,
         "path": "packages/workspace/src/workspace.ts",
         "snippet": "5cd52aee"
       },
@@ -2317,7 +2317,7 @@
       },
       {
         "contains": "'Joinlet Cloud'])('loads",
-        "line": 1052,
+        "line": 1125,
         "path": "apps/web/src/workspace/workspace.test.ts",
         "snippet": "d8e8366e"
       },
@@ -2359,7 +2359,7 @@
       },
       {
         "contains": "export function RepositoryEnrichmentNotice",
-        "line": 21,
+        "line": 20,
         "path": "apps/web/src/panels/RepositoryEnrichmentNotice.tsx",
         "snippet": "20f9aa33"
       },

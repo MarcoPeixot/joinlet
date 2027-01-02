@@ -424,8 +424,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 109.
-- apps/web/src/workspace/workspace.ts: Invalid syntax at line 213.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 112.
+- apps/web/src/workspace/workspace.ts: Invalid syntax at line 219.
 
 ### @strukt/core
 

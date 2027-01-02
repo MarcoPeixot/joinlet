@@ -230,6 +230,26 @@ describe('deleteItem', () => {
     expect(await storage.read(`versions/${b}/x.json`)).toBe('{}');
   });
 
+  it('tells that a deleted item is back, written elsewhere meanwhile, only while it can still be undone', async () => {
+    const f = await bootedWorkspace(await freshActions());
+    const ws = f.appWorkspace.workspace, storage = ws.storage()!;
+    const slug = await ws.create('doc', 'Notas');
+    await ws.flush();
+    const list = (await storage.read('strukt.json'))!;
+    vi.useFakeTimers();
+    for (const [elapsed, told] of [[0, true], [8100, false]] as const) {
+      await f.actions.deleteItem('doc', slug);
+      await ws.flush();
+      await vi.advanceTimersByTimeAsync(elapsed);
+      await storage.write('strukt.json', list);
+      await storage.write(`docs/${slug}.md`, 'De outra aba');
+      await ws.reload();
+      expect(ws.store.getState().data!.docs[slug]).toBe('De outra aba');
+      expect(f.ui.uiStore.getState().toast?.includes('mudou enquanto você excluía') ?? false).toBe(told);
+      await vi.advanceTimersByTimeAsync(20_000);
+    }
+  });
+
   it('when the window closes, every pending delete is finalized', async () => {
     const f = await bootedWorkspace(await freshActions());
     const ws = f.appWorkspace.workspace;

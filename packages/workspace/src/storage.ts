@@ -1,4 +1,6 @@
 import { MANIFEST_PATH } from './manifest';
+import type { ItemKind } from './manifest';
+import type { WorkspaceData } from './workspace';
 
 /**
  * Where a workspace lives: paths are relative to `.arch/` (`strukt.json`, `diagrams/x.strukt`, …).
@@ -44,8 +46,11 @@ export interface StorageAdapter {
   stamps?(): Promise<Record<string, number>>;
   /** Of these paths, those holding text this app neither read nor wrote: someone else's. */
   outside?(paths: string[]): Promise<string[]>;
-  /** All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. */
-  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean }): Promise<void>;
+  /**
+   * All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. `putBack` returns
+   * `data` with an item as this screen shows it, or showed it until it was deleted here.
+   */
+  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean; putBack?: (data: WorkspaceData, kind: ItemKind, slug: string) => WorkspaceData | null }): Promise<void>;
 }
 
 /** A write refused because the file changed since it was read (an adapter that checks, like the host's REST surface). */

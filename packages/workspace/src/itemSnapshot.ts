@@ -68,9 +68,12 @@ export function snapshotItem(data: WorkspaceData, kind: ItemKind, slug: string):
   return snap;
 }
 
-/** Puts a snapshotted item back where it was. `null` when its slug is taken again (nothing is overwritten). */
-export function restoreItem(data: WorkspaceData, snap: ItemSnapshot): WorkspaceData | null {
-  if (snap.kind === 'diagram' && !data.manifest.diagrams.some(item => item.slug === snap.slug)) assertBetaGrowth('diagrams', data.manifest.diagrams.length, data.manifest.diagrams.length + 1);
+/**
+ * Puts a snapshotted item back where it was. `null` when its slug is taken again (nothing is overwritten). `always`: even
+ * past the limit of diagrams, for one someone was still writing in.
+ */
+export function restoreItem(data: WorkspaceData, snap: ItemSnapshot, always = false): WorkspaceData | null {
+  if (!always && snap.kind === 'diagram' && !data.manifest.diagrams.some(item => item.slug === snap.slug)) assertBetaGrowth('diagrams', data.manifest.diagrams.length, data.manifest.diagrams.length + 1);
   const key = ITEM_LIST[snap.kind];
   if (data.manifest[key].some((entry) => entry.slug === snap.slug)) return null;
   const list = [...data.manifest[key]];

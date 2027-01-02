@@ -12,15 +12,14 @@ import type { StorageAdapter } from '@strukt/workspace';
 import { mergeManifestTexts } from './manifestMerge';
 import { folderNotices, retellKept } from './folder';
 import { joining } from './idb';
+import { AROUND, together } from './join';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
 import { errorText } from '../i18n/errors';
 
 export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence });
-joining.list = mergeManifestTexts;
-// A tab left open across a publish can load nothing more: of the other files, the last save stays.
-joining.load = () => import('./join').then((m) => m.join, () => null);
+Object.assign(joining, { AROUND, together });
 const liveSource = () => isCollaborativeSource(workspace.store.getState().source?.label);
 
 // Typing in the Código panel belongs to the diagram it was typed in: commit it before anything switches.
@@ -64,9 +63,9 @@ export const externalWatcher = createExternalWatcher({
 workspace.store.subscribe((state, prev) => {
   if (state.source !== prev.source) void externalWatcher.resync();
   if (state.save === 'saved' && prev.save !== 'saved') {
-    // A banner that was only waiting for this save.
+    // A banner that was only waiting for this save: taking it in ends with a look at what came after.
     if (state.external && !liveSource() && !busy()) takeIn(state.external.files);
-    void externalWatcher.check();
+    else void externalWatcher.check();
   }
   if (state.external === null && prev.external !== null) void externalWatcher.check();
 });
@@ -124,7 +123,7 @@ export async function reloadWorkspace(): Promise<void> {
   }
   if (workspace.hasUnsaved() && !globalThis.confirm?.(uiText("Há mudanças ainda não salvas; recarregar descarta essas mudanças. Continuar?"))) return;
   try {
-    const warnings = await workspace.reload();
+    const warnings = await workspace.reload({ discard: true });
     showToast(warnings.length ? uiText("Workspace recarregado com avisos: {0}", [warnings[0]]) : uiText("Workspace recarregado do disco."));
   } catch (err) {
     showToast(errorText(err));

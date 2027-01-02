@@ -2,8 +2,8 @@ import { applyOps, emptyModel, own } from '@strukt/core';
 import type { DiagramOp } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
 import type { EdgeRouter } from '@strukt/layout';
-import { createMemoryAdapter, listTrash, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles } from '@strukt/workspace';
-import type { Manifest, StorageAdapter } from '@strukt/workspace';
+import { BETA_PLAN, SELF_HOSTED_PLAN, createMemoryAdapter, listTrash, newWorkspace, parseBoard, parseManifest, printManifest, replaceFiles, setAccessPlanResolver } from '@strukt/workspace';
+import type { Manifest, StorageAdapter, WorkspaceData } from '@strukt/workspace';
 import { readCollaborativeDiagram, seedCollaborativeDiagram } from '@strukt/workspace/collaboration';
 import type { Saver } from '@strukt/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest';
@@ -17,6 +17,7 @@ import { createRemoteAdapter } from './remote';
 import { createRepositoryAdapter } from './repository';
 import { keptStore } from './unsent';
 import { createWorkspace, flushAndDispose } from './workspace';
+import type { Workspace } from './workspace';
 import { loadServerMessages } from '../i18n';
 
 // A server's error words are fetched on first use; fake timers must not be what waits for that download.
@@ -37,6 +38,28 @@ async function setup(files: Record<string, string> = {}) {
   const adapter = createMemoryAdapter(files);
   const warnings = await workspace.open(adapter, () => newWorkspace('Loja', { title: 'Visão geral', snapshot: diagram.getState() }));
   return { diagram, workspace, adapter, warnings };
+}
+
+/** The host of the three shared storages, enough of it: reads, and writes checked against `expected`. */
+function host() {
+  const files = new Map<string, string>();
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const query = new URL(url, 'http://host').searchParams;
+    if (!init?.body) {
+      if (query.has('all')) return reply({ files: [...files.keys()], contents: Object.fromEntries(files), revision: 1 });
+      if (query.has('copies')) return reply({ files: [...files.keys()].filter((name) => name.startsWith('.joinlet-disco/')) });
+      const path = query.get('path');
+      return reply(path === null ? { files: [...files.keys()], stamps: {} } : { text: files.get(path) ?? null });
+    }
+    type Change = { path: string; text?: string | null; expected?: string | null; remove?: boolean };
+    const body = JSON.parse(String(init.body)) as Change & { changes?: Change[]; writes?: Change[] };
+    const changes = body.changes ?? body.writes ?? [body];
+    if (changes.some((c) => c.expected !== undefined && c.expected !== (files.get(c.path) ?? null))) return reply({ error: 'conflito' }, 409);
+    for (const c of changes) if (c.remove || c.text === null) files.delete(c.path); else files.set(c.path, c.text!);
+    return reply({ revision: 2 });
+  });
+  return files;
 }
 
 describe('chat workspace item creation', () => {
@@ -404,19 +427,23 @@ describe('workspace', () => {
     expect(workspace.store.getState()).toMatchObject({ diagram: 'visao-geral', view: { kind: 'diagram' }, external: null });
   });
 
-  it('reload drops pending writes instead of overwriting what is on disk', async () => {
-    const { diagram, workspace, adapter } = await setup();
-    // An edit still inside the debounce (nothing written yet)...
-    diagram.getState().apply([{ op: 'add_node', id: 'Local' }], { Local: { x: 0, y: 0 } });
-    expect(workspace.hasUnsaved()).toBe(true);
-    // ...while the agent already wrote its own version.
-    const agent = jsonOf({ op: 'add_node', id: 'DoAgente' });
-    adapter.files.set('diagrams/visao-geral.strukt.json', agent);
+  it('reload joins what was not written yet with what is on disk, or drops it when the person chose to', async () => {
+    for (const discard of [false, true]) {
+      const { diagram, workspace, adapter } = await setup();
+      // An edit still inside the debounce (nothing written yet)...
+      diagram.getState().apply([{ op: 'add_node', id: 'Local' }], { Local: { x: 0, y: 0 } });
+      expect(workspace.hasUnsaved()).toBe(true);
+      // ...while the agent already wrote its own version.
+      const agent = jsonOf({ op: 'add_node', id: 'DoAgente' });
+      adapter.files.set('diagrams/visao-geral.strukt.json', agent);
 
-    await workspace.reload();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(adapter.files.get('diagrams/visao-geral.strukt.json')).toBe(agent);
-    expect(diagram.getState().model.order).toEqual(['DoAgente']);
+      await workspace.reload({ discard });
+      await vi.advanceTimersByTimeAsync(10_000);
+      const both = [...(discard ? [] : ['Local']), 'DoAgente'];
+      expect([...diagram.getState().model.order].sort()).toEqual([...both].sort());
+      expect(Object.keys(JSON.parse(adapter.files.get('diagrams/visao-geral.strukt.json')!).nodes)).toHaveLength(both.length);
+      if (discard) expect(adapter.files.get('diagrams/visao-geral.strukt.json')).toBe(agent);
+    }
   });
 
   it('reload keeps what is typed while the disk is being read, joined with what changed there', async () => {
@@ -455,28 +482,6 @@ describe('workspace', () => {
 
   describe('a reload that finds the same place changed in shared storage', () => {
     const colleagues = jsonOf({ op: 'add_node', id: 'API' }, { op: 'add_node', id: 'Fila' }, { op: 'add_node', id: 'Um' }, { op: 'add_node', id: 'Dois' }, { op: 'connect', from: 'API', to: 'Fila' });
-
-    /** The host of the three shared storages, enough of it: reads, and writes checked against `expected`. */
-    function host() {
-      const files = new Map<string, string>();
-      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-        const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-        const query = new URL(url, 'http://host').searchParams;
-        if (!init?.body) {
-          if (query.has('all')) return reply({ files: [...files.keys()], contents: Object.fromEntries(files), revision: 1 });
-          if (query.has('copies')) return reply({ files: [...files.keys()].filter((name) => name.startsWith('.joinlet-disco/')) });
-          const path = query.get('path');
-          return reply(path === null ? { files: [...files.keys()], stamps: {} } : { text: files.get(path) ?? null });
-        }
-        type Change = { path: string; text?: string | null; expected?: string | null; remove?: boolean };
-        const body = JSON.parse(String(init.body)) as Change & { changes?: Change[]; writes?: Change[] };
-        const changes = body.changes ?? body.writes ?? [body];
-        if (changes.some((c) => c.expected !== undefined && c.expected !== (files.get(c.path) ?? null))) return reply({ error: 'conflito' }, 409);
-        for (const c of changes) if (c.remove || c.text === null) files.delete(c.path); else files.set(c.path, c.text!);
-        return reply({ revision: 2 });
-      });
-      return files;
-    }
 
     async function meet(adapter: StorageAdapter, files: Map<string, string>) {
       const diagram = createDiagramStore();
@@ -544,6 +549,74 @@ describe('workspace', () => {
       await workspace.flush();
       expect(box).toEqual([['docs/notas.md', 'um digitado\n']]);
       expect(adapter.files.has('docs/notas.md')).toBe(false);
+    });
+  });
+
+  it('gives the storage back a diagram just deleted, which another tab was writing in, even at the limit of diagrams', async () => {
+    const { workspace, adapter } = await setup();
+    await workspace.create('diagram', 'Mapa');
+    await workspace.flush();
+    let back: WorkspaceData | null = null;
+    (adapter as StorageAdapter).batch = async (_changes, options) => { back = options!.putBack!(workspace.store.getState().data!, 'diagram', 'mapa'); };
+    await workspace.remove('diagram', 'mapa');
+    setAccessPlanResolver(() => ({ ...BETA_PLAN, limits: { ...BETA_PLAN.limits, diagrams: 1 } }));
+    try { await workspace.flush(); } finally { setAccessPlanResolver(() => SELF_HOSTED_PLAN); }
+    expect(back!.manifest.diagrams.map(({ slug }) => slug)).toEqual(['visao-geral', 'mapa']);
+  });
+
+  describe('what the person does while the disk is read again', () => {
+    beforeEach(() => void vi.useRealTimers());
+    afterEach(() => vi.unstubAllGlobals());
+
+    const asked: Record<string, (workspace: Workspace) => Promise<unknown>[]> = {
+      'one reload': (workspace) => [workspace.reload()],
+      // The second waits for the first, whose result is not written yet.
+      'three in a row': (workspace) => [workspace.reload(), workspace.reload(), workspace.reload()],
+      'the return of what an agent deleted': (workspace) => [workspace.restoreDeleted('uma')],
+    };
+    it.each(['memory', 'local engine', 'GitHub', 'cloud'].flatMap((storage) => Object.keys(asked).map((what) => [storage, what] as const)))('%s: is not lost in %s', async (storage, what) => {
+      // One round for each call to the storage, in which they write a word, add a node and move another.
+      for (let at = 0, acted = true; acted; at++) {
+        const memory = createMemoryAdapter(), files = storage === 'memory' ? memory.files : host();
+        const adapter = storage === 'memory' ? memory : storage === 'local engine' ? createRepositoryAdapter(`/repo-${what}-${at}`)
+          : createRemoteAdapter({ repo: `${what}/${at}`, csrf: 'x', ...(storage === 'cloud' && { mode: 'cloud' }) } as never);
+        const diagram = createDiagramStore(), workspace = createWorkspace(diagram, { saveDelay: 5 });
+        await workspace.open(adapter, () => newWorkspace('Loja', { title: 'Mapa', snapshot: diagram.getState() }));
+        const doc = await workspace.create('doc', 'Notas');
+        workspace.setDoc(doc, 'um\n\ndois\n\ntrês\n');
+        await workspace.openDiagram('mapa');
+        diagram.getState().apply([{ op: 'add_node', id: 'API' }], { API: { x: 0, y: 0 } });
+        await workspace.flush();
+        files.set('docs/notas.md', 'um de fora\n\ndois\n\ntrês\n');
+        const write = (line: string) => workspace.setDoc(doc, workspace.store.getState().data!.docs[doc]!.replace(line, `${line} daqui`));
+        let calls = 0, typed = false;
+        const act = () => {
+          if (calls++ !== at) return;
+          write('três');
+          diagram.getState().apply([{ op: 'add_node', id: 'Novo' }], { Novo: { x: 400, y: 0 } });
+          diagram.getState().apply([], { API: { x: 0, y: 300 } });
+        };
+        if (storage === 'memory') for (const call of ['read', 'write', 'remove'] as const) {
+          const run = memory[call] as (...args: unknown[]) => Promise<never>;
+          memory[call] = (...args: unknown[]) => { act(); return run(...args); };
+        } else {
+          const served = globalThis.fetch;
+          vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => { const answer = await served(...args); act(); return answer; });
+        }
+        workspace.onBeforeSwitch(() => { if (!typed) write('dois'); typed = true; });
+        await Promise.all(asked[what]!(workspace));
+        acted = calls > at;
+        if (!acted) { expect(at).toBeGreaterThan(0); break; }
+        await workspace.flush();
+        const { docs, diagrams } = workspace.store.getState().data!, both = 'um de fora\n\ndois daqui\n\ntrês daqui\n';
+        expect([docs[doc], files.get('docs/notas.md')], `call ${at}`).toEqual([both, both]);
+        // Shared, the open diagram belongs to its room, not to this tab.
+        if (storage === 'GitHub' || storage === 'cloud') continue;
+        expect(diagrams.mapa!.model.order, `call ${at}`).toEqual(['API', 'Novo']);
+        expect(diagrams.mapa!.layout.nodes.API, `call ${at}`).toMatchObject({ x: 0, y: 300 });
+        expect(files.get('diagrams/mapa.strukt.json'), `call ${at}`).toContain('"Novo"');
+        expect(JSON.parse(files.get('diagrams/mapa.layout.json')!).nodes.API, `call ${at}`).toMatchObject({ x: 0, y: 300 });
+      }
     });
   });
 

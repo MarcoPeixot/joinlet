@@ -78,7 +78,9 @@ Uma sessão válida continua abrindo o workspace Cloud. URLs de workspace remoto
 
 Gravações concluídas em IndexedDB, pasta ou outro adaptador persistente permitem sair sem confirmação. Memória volátil, gravações pendentes/falhas e código pendente ou não aplicado mantêm a proteção de saída. `pagehide` e `visibilitychange` tentam concluir gravações; o ciclo de vida do navegador não espera essas promessas e não comprova durabilidade.
 
-Sem conta, duas abas abertas no mesmo projeto do navegador juntam o que cada uma grava, e cada uma passa a mostrar o que a outra gravou. Quando as duas mudam o mesmo trecho, fica a última gravação.
+Sem conta, duas abas abertas no mesmo projeto do navegador juntam o que cada uma grava, e cada uma passa a mostrar o que a outra gravou. Quando as duas mudam o mesmo trecho, fica a última gravação. Quando uma remove um nó e a outra ligou algo a ele, sai só essa conexão. Quando uma exclui um item em que a outra continua escrevendo, ele fica na lista com o texto novo. Gravar não depende da rede.
+
+Há limites. Uma aba que ainda roda uma versão anterior do Joinlet grava por cima o que tem na tela: a lista, o texto inteiro de um documento ou um diagrama. Sair para outro endereço logo depois de escrever, com a outra aba acabando de gravar, pode perder o que se escreveu por último. No canvas, o Desfazer recomeça do zero quando a outra aba muda o mesmo diagrama.
 
 ## Orientação e composição do diagrama
 

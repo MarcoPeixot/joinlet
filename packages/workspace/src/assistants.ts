@@ -24,8 +24,3 @@ export const MAX_INSTRUCTION = 4_000;
 export function printAssistants(assistants: readonly Assistant[]): string {
   return stableStringify({ version: 1, assistants });
 }
-
-/** `validateAssistants` without loading it up front (only an edit needs it): a pt-BR reason when the list must not be saved, else `null`. */
-export async function checkAssistants(assistants: readonly Assistant[]): Promise<string | null> {
-  return (await import('./assistantsParse')).validateAssistants(assistants);
-}
