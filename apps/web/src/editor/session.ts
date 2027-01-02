@@ -3,12 +3,12 @@ import { errorText } from '../i18n/errors';
 import { createStore } from 'zustand/vanilla';
 import { ITEM_HASH, openHash } from '../workspace/actions';
 import { workspace } from '../workspace/appWorkspace';
-import { navigationIdentity } from '../workspace/navigation';
+import { navigationIdentity, navigationPersistence } from '../workspace/navigation';
 import type { WorkspaceState } from '../workspace/workspace';
 import { diagramStore } from '../state/appStore';
 import type { DiagramState } from '../state/diagramStore';
 import { showToast } from '../ui/uiStore';
-import { activeTab, closeTabs, groups, initialLayout, itemKey, keepTab, mapGroup, mergeGroups, moveTab, openTab, restoreLayout, setRatio, splitGroup } from './layout';
+import { activeTab, closeTabs, group, groups, initialLayout, itemKey, keepTab, mapGroup, mergeGroups, moveTab, openTab, restoreLayout, setRatio, splitGroup } from './layout';
 import type { EditorItem, EditorLayout, EditorSplit } from './layout';
 
 export const editorStore = createStore<EditorLayout>(() => initialLayout());
@@ -32,6 +32,9 @@ const rememberHistory = () => {
 const restoreHistory = () => {
   const slug = workspace.store.getState().diagram, state = diagramStore.getState(), saved = slug && histories.get(slug);
   if (saved && !state.readOnly && state.model === saved.model && state.layout.nodes === saved.layout.nodes) diagramStore.setState({ past:saved.past, future:saved.future, selection:saved.selection });
+};
+const stored = (): EditorLayout | null => {
+  try { const key = storageKey(), text = key && localStorage.getItem(key); return text ? restoreLayout(JSON.parse(text), exists) : null; } catch { return null; /* Invalid or unavailable storage. */ }
 };
 const persist = () => { try { const key = storageKey(); if (key) localStorage.setItem(key, JSON.stringify(editorStore.getState())); } catch { /* Personal layout must not block editing. */ } };
 async function navigate(tab: EditorItem | undefined) {
@@ -61,8 +64,7 @@ export const tabsSettled = () => queue;
 export function startEditors(): () => void {
   let source = workspace.store.getState().source;
   const restore = () => {
-    let saved: EditorLayout | null = null;
-    try { const key = storageKey(), text = key && localStorage.getItem(key); if (text) saved = restoreLayout(JSON.parse(text), exists); } catch { /* Invalid or unavailable storage. */ }
+    const saved = stored();
     let state = saved ?? initialLayout(currentItem(workspace.store.getState()));
     // With nothing saved, keep the group on screen: a new id would remount it and drop open panels' state.
     const shown = editorStore.getState().focused;
@@ -124,6 +126,12 @@ export function resizeEditor(id: string, ratio: number) { editorStore.setState(s
 export const pinEditor = (id: string, key: string) => {
   editorStore.setState(s => ({ root: mapGroup(s.root, id, g => ({ ...g, tabs: g.tabs.map(t => itemKey(t) === key ? { ...t, pinned: !t.pinned, preview: undefined } : t) })) })); persist();
 };
+/** The next opening shows no item: for an error that comes back with what was open. ⌘⇧T still reopens each tab. */
+export function closeEverything(): void {
+  const adapter = workspace.storage(), { root, closed } = stored() ?? initialLayout(currentItem(workspace.store.getState())), empty = group();
+  editorStore.setState({ root: empty, focused: empty.id, closed: [...closed, ...groups(root).flatMap(g => g.tabs)].slice(-30) }); persist();
+  if (adapter) navigationPersistence.write(adapter, { view: { kind: 'board' }, diagram: null });
+}
 export const reopenEditor = () => command(layout => {
   const closed = [...layout.closed]; let item = closed.pop();
   while (item && !exists(item)) item = closed.pop();

@@ -73,6 +73,8 @@ export function getBootPhase(): BootPhase {
 let adapter: StorageAdapter | null = null;
 let sharedSession: RemoteSession | null = null;
 export const collaborationSession = () => sharedSession;
+/** The project list is this person's own; someone else's shared workspace has none to show. */
+export const ownsProjects = () => !sharedSession || (sharedSession.mode === 'cloud' && sharedSession.owner === true);
 /** The session came from a read-only link: nothing here can be edited (the host would refuse it anyway). */
 export const isViewOnly = () => sharedSession?.readOnly === true;
 /** A read-only link that cannot comment either: for this person the document is only read (a commenter still selects text in the editor). */
@@ -771,9 +773,12 @@ export async function exportZip(): Promise<void> {
     const data = workspace.store.getState().data;
     if (!data) return;
     await workspace.flush();
-    const extra = adapter ? await extraFiles(adapter) : {};
+    // A storage that does not answer leaves out what is only there: a copy of what is on screen is better than none.
+    let missing = '';
+    const extra = adapter ? await extraFiles(adapter).catch((error: unknown) => { missing = reason(error); return {}; }) : {};
     const { zipFiles } = await import('@strukt/workspace/zip'); // fflate loads on the first zip
     downloadBlob(new Blob([zipFiles({ ...extra, ...workspace.files() })], { type: 'application/zip' }), `${slugify(data.manifest.name)}.zip`);
+    if (missing) { showToast(uiText('O .zip foi baixado sem as versões e os comentários. {0}', [missing])); return; }
     journey.complete('backup',captured);
     trackAnalytics('export_generated', false, { format: 'zip' });
   } catch (err) {

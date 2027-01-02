@@ -1,6 +1,6 @@
 import { applyOps, emptyModel } from '@strukt/core';
 import { printDiagramJson } from '@strukt/json';
-import { CONTEXT_DIR, VERSIONS_DIR, newWorkspace, printManifest, workspaceFiles, zipFiles } from '@strukt/workspace';
+import { CONTEXT_DIR, VERSIONS_DIR, newWorkspace, printManifest, unzipFiles, workspaceFiles, zipFiles } from '@strukt/workspace';
 import type { DiagramSnapshot, StorageAdapter } from '@strukt/workspace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMPARE_LOCK } from '../versions/versionStore';
@@ -182,6 +182,21 @@ describe('retrySave / exportZip (item 9): never reject unhandled', () => {
     });
     await expect(f.boot.exportZip()).resolves.toBeUndefined();
     expect(f.ui.uiStore.getState().toast).toBe('Falha ao baixar.');
+  });
+
+  it('a storage that stopped answering still leaves what is on screen in the .zip, and says what is not there', async () => {
+    const f = await freshBoot();
+    const adapter = fakeAdapter('indexeddb', 'Navegador');
+    vi.mocked(f.idb.loadBackendChoice).mockResolvedValue({ kind: 'indexeddb' });
+    vi.mocked(f.idb.createIdbAdapter).mockReturnValue(adapter);
+    await f.boot.bootWorkspace();
+    adapter.list = () => Promise.reject(new Error('O banco do navegador fechou.'));
+    const download = vi.mocked(f.png.downloadBlob).mockReset();
+    await f.boot.exportZip();
+    const blob = download.mock.calls[0]![0] as Blob;
+    const files = unzipFiles(new Uint8Array(await blob.arrayBuffer()));
+    expect(files).toEqual(f.appWorkspace.workspace.files());
+    expect(f.ui.uiStore.getState().toast).toBe('O .zip foi baixado sem as versões e os comentários. O banco do navegador fechou.');
   });
 });
 

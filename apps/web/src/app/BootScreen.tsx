@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { uiText } from '../i18n';
@@ -21,6 +22,20 @@ import { ErrorText } from '../ui/ErrorText';
 
 const AuthForm = lazyWithRetry(() => import('../auth/AuthForm').then(module => ({ default: module.AuthForm })));
 
+/** The mark in the middle of an empty page, and what there is to say under it. */
+export function BootFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center">
+      <div className="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">
+        {/* No entrance: the same mark is already on screen from app/index.html, and fading it in would blink. */}
+        <Logo size={40} />
+        {children}
+      </div>
+      <ChunkBoundary quiet><Toast /></ChunkBoundary>
+    </div>
+  );
+}
+
 /** Shown until the workspace is open: loading, the "Reabrir pasta" banner (spec §11) or a failure. */
 export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready' }> }) {
   // How many kept texts are on screen; null until the server says who is asking.
@@ -39,10 +54,7 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
     if (kept === 0 || !hasSavedText() || window.confirm(uiText("Ir para o seu workspace? Copie antes o texto não enviado: depois de sair deste compartilhamento ele não aparece mais aqui."))) go();
   };
   return (
-    <div className="relative flex h-full items-start justify-center overflow-y-auto bg-canvas px-5 py-10 sm:items-center">
-      <div className="my-auto flex w-full max-w-md flex-col items-center gap-5 text-center">
-        {/* No entrance: the same mark is already on screen from app/index.html, and fading it in would blink. */}
-        <Logo size={40} />
+    <BootFrame>
         {phase.kind === 'loading' && <p className="sk-shimmer font-medium">{uiText("Abrindo workspace…")}</p>}
         {phase.kind === 'needs-remote-auth' && <ChunkBoundary><Suspense fallback={<p>{uiText('Carregando…')}</p>}><AuthForm mcpUrl={phase.mcpUrl} /></Suspense></ChunkBoundary>}
         {/* Nobody is signed in: say that text is waiting, show none of it. */}
@@ -82,9 +94,7 @@ export function BootScreen({ phase }: { phase: Exclude<BootPhase, { kind: 'ready
             </div>
           </m.div>
         )}
-      </div>
-      <Toast />
-    </div>
+    </BootFrame>
   );
 }
 

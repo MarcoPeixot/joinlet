@@ -61,7 +61,7 @@ const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) 
 const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
-const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
+export const ProjectsView = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.ProjectsView })));
 const CreateWorkspaceDialog = lazyWithRetry(() => import('../workspace/ProjectsView').then((m) => ({ default: m.CreateWorkspaceDialog })));
 const ProjectSdkModal = lazyWithRetry(() => import('../workspace/ProjectSdkModal').then((m) => ({ default: m.ProjectSdkModal })));
 const TemplateGallery = lazyWithRetry(() => import('./TemplateGallery').then((m) => ({ default: m.TemplateGallery })));
@@ -69,7 +69,7 @@ const WorkspaceLibraryEditor = lazyWithRetry(() => import('../panels/WorkspaceLi
 
 /** The global workspace targets tools at the focused group; each pane owns its visible content. */
 function EditorContent({ item, active, group }: { item: EditorItem; active: boolean; group: string }) {
-  if (item.kind === 'diagram') return <DiagramEditor slug={item.slug} active={active} group={group} />;
+  if (item.kind === 'diagram') return <ChunkBoundary fill><DiagramEditor slug={item.slug} active={active} group={group} /></ChunkBoundary>;
   return <div className="relative h-full w-full overflow-hidden bg-panel" data-editor-content={item.kind} data-active-canvas={active && item.kind === 'board' || undefined}>
     <div className={item.kind === 'board' ? 'absolute inset-0' : 'absolute inset-0 overflow-hidden'}>
       <ChunkBoundary fill><Suspense fallback={<div className="flex h-full items-center justify-center text-muted">{uiText("Carregando o editor…")}</div>}>

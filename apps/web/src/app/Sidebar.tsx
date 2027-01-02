@@ -24,7 +24,7 @@ import { toggleVersions } from '../versions/session';
 import { createItem, deleteItem, openItem, renameItem } from '../workspace/actions';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { openProjectSdk } from '../workspace/sdkSession';
-import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicker, openRegisteredWorkspace } from '../workspace/boot';
+import { collaborationSession, exportZip, isViewOnly, importZip, openFolderPicker, openRegisteredWorkspace, ownsProjects } from '../workspace/boot';
 import { locationLabel, showCreateWorkspace, showProjects, useCatalog } from '../workspace/catalog';
 import { ITEM_ICONS, ITEM_LABELS } from '../workspace/labels';
 import { Checklist } from '../onboarding/Checklist';
@@ -88,7 +88,7 @@ function WorkspaceHeader() {
           </button>
         }
       >
-        {(!collaborationSession() || (collaborationSession()?.mode==='cloud'&&collaborationSession()?.owner)) && <>
+        {ownsProjects() && <>
           <MenuItem icon={<LayoutDashboard size={15} />} disabled={busy} onSelect={showProjects}>{uiText("Meus projetos")}</MenuItem>
           <MenuItem icon={<Plus size={15} />} disabled={busy || !available} onSelect={showCreateWorkspace}>{uiText("Novo workspace")}</MenuItem>
           <MenuLabel>{uiText("Workspaces recentes")}</MenuLabel>
