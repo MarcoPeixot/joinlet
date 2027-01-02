@@ -1,6 +1,7 @@
 import { uiText } from '../../i18n';
 import type { Theme } from '../../ui/theme';
 import { legibleBrandColor } from '../palette';
+import { UNKNOWN_ICON } from './registry';
 import { useIcon } from './useIcon';
 
 interface IconGlyphProps {
@@ -13,18 +14,12 @@ interface IconGlyphProps {
 
 /** Icon bodies come from bundled icon data, never from user input. */
 export function IconGlyph({ name, size, color = 'currentColor', legibleOn }: IconGlyphProps) {
-  const icon = useIcon(name);
-  if (icon === undefined) return <span style={{ width: size, height: size, flex: 'none' }} />;
-  if (icon === null) {
-    return (
-      <span className="strukt-icon-missing" style={{ width: size, height: size }} title={uiText("Ícone desconhecido: {0}", [name])}>
-        ?
-      </span>
-    );
-  }
+  const found = useIcon(name);
+  if (found === undefined) return <span style={{ width: size, height: size, flex: 'none' }} />;
+  const icon = found ?? UNKNOWN_ICON;
   const stroke = icon.mode === 'stroke';
   const brand = icon.color && legibleOn ? legibleBrandColor(icon.color, legibleOn) : icon.color;
-  return (
+  const glyph = (
     <svg
       width={size}
       height={size}
@@ -39,4 +34,5 @@ export function IconGlyph({ name, size, color = 'currentColor', legibleOn }: Ico
       dangerouslySetInnerHTML={{ __html: legibleOn === 'dark' && icon.darkBody ? icon.darkBody : icon.body }}
     />
   );
+  return found ? glyph : <span className="strukt-icon-missing" title={uiText("Ícone desconhecido: {0}", [name])}>{glyph}</span>;
 }

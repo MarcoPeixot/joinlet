@@ -137,6 +137,7 @@ describe('icon catalog', () => {
     for (const e of catalog.entries) {
       const icon = await loadIcon(e.name);
       if (icon?.mode !== mode[e.source]) wrong.push(`${e.name} (${e.source} → ${icon?.mode ?? 'null'})`);
+      else if (!/<(path|circle|ellipse|line|polygon|polyline|rect)\b/.test(icon.body)) wrong.push(`${e.name} (empty)`);
     }
     expect(wrong).toEqual([]);
   });
@@ -202,6 +203,8 @@ describe('icon catalog', () => {
     expect(findIcon(catalog, 'gcp')?.name).toBe('google-cloud');
     expect(findIcon(catalog, 'aws-simple-storage-service')?.name).toBe('aws-s3');
     expect(findIcon(catalog, 'nodejs')?.name).toBe('nodedotjs');
+    expect(findIcon(catalog, 'rails')?.name).toBe('rubyonrails');
+    expect(findIcon(catalog, 'Cloud Run')?.name).toBe('gcp:cloud-run');
     expect(searchIcons(catalog, 'postgres')[0]?.name).toBe('postgresql');
     expect(searchIcons(catalog, 'kafka')[0]?.name).toBe('apachekafka');
     expect(searchIcons(catalog, 'redis')[0]?.name).toBe('redis');

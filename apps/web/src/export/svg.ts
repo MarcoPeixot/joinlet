@@ -1,9 +1,9 @@
 import { uiText } from '../i18n';
-import { ICON_LABEL, cardinalityGlyph, cardCaption, computeRects, connectorStyle, depthOf, drawingShape, iconCaption, iconLabelSize, labelLines, labelTextWidth, nodeVariant, participantSize, tableSize, unionRect, visualBox } from '@strukt/core';
+import { ICON_LABEL, cardinalityGlyph, cardCaption, computeRects, connectorStyle, depthOf, drawingShape, iconCaption, iconLabelSize, labelLines, labelTextWidth, nodeVariant, own, participantSize, tableSize, unionRect, visualBox } from '@strukt/core';
 import type { DiagramModel, EdgeEl, GroupEl, LayoutState, NodeEl, Rect } from '@strukt/core';
 import { arrowHead, cachedLabel, cachedRoute, edgeLabelSize, roundedPath, sequenceMessages, textWidth, trimEnd, trimStart } from '@strukt/layout';
 import type { EdgeRouter, Point } from '@strukt/layout';
-import { iconKey, iconSvg, loadIcon } from '../diagram/icons/registry';
+import { UNKNOWN_ICON, iconKey, iconSvg, loadIcon } from '../diagram/icons/registry';
 import type { IconDef } from '../diagram/icons/registry';
 import { cardColors, captionColor, edgeColor, groupColors, nodeColors } from '../diagram/palette';
 import { labelBox, shapeGeometry } from '../diagram/shapes';
@@ -39,7 +39,11 @@ interface Ctx {
   icons: Record<string, IconDef | null>;
 }
 
-const iconFor = (ctx: Ctx, name?: string) => (name ? (ctx.icons[iconKey(name)] ?? null) : null);
+/** An unknown icon (`null`) gets the mark the canvas shows; one that is not loaded gets nothing. */
+const iconFor = (ctx: Ctx, name?: string) => {
+  const icon = name ? own(ctx.icons, iconKey(name)) : undefined;
+  return icon === null ? UNKNOWN_ICON : icon;
+};
 const watercolorAttr = (on: boolean) => (on ? ` filter="url(#${WATERCOLOR_FILTER_ID})"` : '');
 const shadowAttr = ` filter="url(#${SHADOW_FILTER_ID})"`;
 
