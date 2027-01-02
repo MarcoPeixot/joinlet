@@ -364,12 +364,6 @@
 .strukt-icon-missing {
   display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed currentColor;
-  border-radius: 4px;
-  font-size: 10px;
-  opacity: 0.5;
 }
 
 /* React Flow chrome in the app's tokens. */

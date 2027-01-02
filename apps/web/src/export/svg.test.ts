@@ -3,7 +3,7 @@ import { routeKey } from '@strukt/layout';
 import { describe, expect, it, vi } from 'vitest';
 import { groupColors, nodeColors } from '../diagram/palette';
 import { CANVAS } from '../ui/theme';
-import { renderDiagramSvg } from './svg';
+import { loadDiagramIcons, renderDiagramSvg } from './svg';
 
 describe('renderDiagramSvg', () => {
   it('exports table rows, typed keys and crow’s foot endpoints in light and dark themes', () => {
@@ -115,6 +115,14 @@ describe('renderDiagramSvg', () => {
     expect(route).toHaveBeenCalledTimes(1);
     expect(rerouted).toContain('d="M 0 700');
     expect(rerouted).not.toContain('d="M 0 500');
+  });
+
+  it.each(['card', 'icon', 'table', 'participant', undefined] as const)('draws something in the space of every icon, known or not (%s)', async (presentation) => {
+    const node = { op: 'add_node' as const, parentId: 'G', presentation, shape: presentation ? undefined : ('rectangle' as const) };
+    const result = applyOps(emptyModel(), [{ op: 'add_group', id: 'G', icon: 'no-such-icon' }, { ...node, id: 'A', icon: 'rails' }, { ...node, id: 'B', icon: 'no-such-icon' }]);
+    if (!result.ok) throw new Error(result.error.message);
+    const svg = renderDiagramSvg(result.model, { nodes: { A: { x: 0, y: 0 }, B: { x: 400, y: 0 } }, edges: {} }, { theme: 'light', icons: await loadDiagramIcons(result.model) });
+    expect(svg.match(/<svg x=[^>]*><(path|circle)/g)).toHaveLength(3);
   });
 
   it('keeps a dark single-color brand mark legible in a dark export (group chip, shape node and icon node)', () => {

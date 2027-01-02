@@ -94,6 +94,9 @@ const cloudLoaders: Record<string, () => Promise<CloudIconSet>> = {
 };
 
 export const iconKey = (name: string) => name.trim().toLowerCase();
+/** A name as simple-icons writes a slug: `C++` → `cplusplus`, `Météo-France` → `meteofrance`. */
+export const plainName = (name: string) =>
+  name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\+/g, 'plus').replace(/#/g, 'sharp').replace(/[^a-z0-9]/g, '');
 
 function lucide(): Promise<Record<string, IconNode>> {
   lucideIcons ??= import('lucide').then((mod) => mod.icons as unknown as Record<string, IconNode>);
@@ -140,18 +143,26 @@ const pascal = (name: string) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('');
 
-async function fromLucide(name: string): Promise<IconDef | null> {
-  if(!knownGeneric.has(pascal(name)))return null;
-  const node = own(coreGeneric as unknown as Record<string,IconNode>,pascal(name)) ?? own(await lucide(), pascal(name));
-  if (!node) return null;
+function lineIcon(node: IconNode): IconDef {
   const body = node
     .map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${escapeAttr(v)}"`).join(' ')}/>`)
     .join('');
   return { viewBox: '0 0 24 24', body, mode: 'stroke' };
 }
 
+/** Drawn for a name the library does not have: the space of an icon is never left empty. */
+export const UNKNOWN_ICON = lineIcon(coreGeneric.CircleHelp as unknown as IconNode);
+
+async function fromLucide(name: string): Promise<IconDef | null> {
+  if(!knownGeneric.has(pascal(name)))return null;
+  const node = own(coreGeneric as unknown as Record<string,IconNode>,pascal(name)) ?? own(await lucide(), pascal(name));
+  return node ? lineIcon(node) : null;
+}
+
+const iconNames = () => import('./iconNames');
+
 async function fromSimple(slug: string): Promise<IconDef | null> {
-  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? (await simple()).get(slug);
+  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? ((await iconNames()).isBrand(slug) ? (await simple()).get(slug) : undefined);
   if (!icon) return null;
   return { viewBox: '0 0 24 24', body: `<path d="${escapeAttr(icon.path)}"/>`, mode: 'fill', color: `#${icon.hex}` };
 }
@@ -210,10 +221,10 @@ async function resolve(key: string): Promise<IconDef | null> {
   if (target.startsWith('logos:')) return fromLogos(target.slice('logos:'.length));
   const cloud = /^(aws|azure|gcp):(.+)$/.exec(target);
   if (cloud) return fromCloud(cloud[1]!, cloud[2]!);
-  const direct = (await fromLucide(key)) ?? (await fromSimple(key.replace(/[^a-z0-9]/g, ''))) ?? (await fromLogos(key));
+  const direct = (await fromLucide(key)) ?? (await fromSimple(plainName(key))) ?? (await fromLogos(key));
   if (direct) return direct;
-  const fallback = PROVIDER_FALLBACK.find(([prefix]) => key.startsWith(prefix));
-  return fallback ? resolve(fallback[1]) : null;
+  const other = PROVIDER_FALLBACK.find(([prefix]) => key.startsWith(prefix))?.[1] ?? (await iconNames()).iconNamed(key);
+  return other ? resolve(other) : null;
 }
 
 export async function loadIcon(name: string): Promise<IconDef | null> {
@@ -227,7 +238,8 @@ export async function loadIcon(name: string): Promise<IconDef | null> {
 
 /** Synchronous cache read: undefined = not loaded yet, null = unknown icon. */
 export function peekIcon(name: string): IconDef | null | undefined {
-  return cache.get(iconKey(name));
+  const key = iconKey(name);
+  return key ? cache.get(key) : null;
 }
 
 /** An icon as a nested `<svg>`; with `theme`, a brand mark that would vanish on it is painted with `color` instead. */
