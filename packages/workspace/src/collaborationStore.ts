@@ -223,6 +223,9 @@ export function createCollaborationStore(options: {
     }
     const files = projectedCollaborationFiles(entry.doc, item, report(name));
     for (const [path, text] of Object.entries(files)) if (text !== null && text !== copy[path]) await adapter.write(root + path, text);
+    // The copy left the trash meanwhile (the deletion was refused, or someone restored it): what the room has is still
+    // to be written to the item itself.
+    if (!await adapter.read(`${root}item.json`)) return;
     entry.baseline = files;
     entry.base = Y.encodeStateAsUpdate(entry.doc);
     await options.persistence.baseline(name, files);

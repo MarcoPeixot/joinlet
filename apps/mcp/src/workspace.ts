@@ -73,15 +73,16 @@ export async function writeContext(ws: McpWorkspace, before: WorkspaceData, comm
 
 /**
  * Saves `before` → `ws.data` the way the app does (only changed files), and refreshes `.arch/context/`
- * when it already existed before the write. Returns the touched paths.
+ * when it already existed before the write. Returns the touched paths. Calls `stored` once no later error undoes it.
  */
-export async function save(ws: McpWorkspace, before: WorkspaceData): Promise<string[]> {
+export async function save(ws: McpWorkspace, before: WorkspaceData, stored?: () => void): Promise<string[]> {
   const previous = workspaceFiles(before);
   const current = workspaceFiles(ws.data);
   const paths = [...new Set([...Object.keys(previous), ...Object.keys(current)])].filter(path => previous[path] !== current[path]);
   const hadContext = (await ws.adapter.read('context/ARCHITECTURE.md')) !== null;
   await writeBatch(ws.adapter, paths.map(path => ({path, text:current[path] ?? null, expected:ws.disk[path] ?? null})));
   const touched = [...paths];
+  stored?.();
   // The change above is stored: a context that cannot be generated must not turn it into an error the agent retries.
   if (hadContext) touched.push(...(await writeContext(ws, before, false).catch(() => [])));
   await flush(ws);

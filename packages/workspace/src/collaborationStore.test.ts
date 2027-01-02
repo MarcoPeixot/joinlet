@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { emptyModel } from '@strukt/core';
 import { createMemoryAdapter } from './storage';
+import type { StorageAdapter } from './storage';
 import { deserializeDiagram, serializeDiagram } from './diagram';
 import { COLLAB_MAX_EDGES, COLLAB_MAX_ELEMENTS, COLLAB_MAX_FIELD } from './collaborationSanitize';
 import type { CollaborativeRepair } from './collaborationSanitize';
@@ -652,7 +653,7 @@ describe('a diagram with no positions', () => {
 });
 
 describe('an item an agent deleted without sealing its room', () => {
-  const open = async (options: { deletedAt?: string; copy?: (room: { written: string; before: string }) => string }) => {
+  const open = async (options: { deletedAt?: string; copy?: (room: { written: string; before: string }) => string; leaves?: (adapter: StorageAdapter, meta: string) => Promise<void> }) => {
     vi.useFakeTimers();
     let data = addItem(newWorkspace('Team'), 'doc', 'Notes').data;
     data.docs.notes = '# Ata\n';
@@ -668,19 +669,35 @@ describe('an item an agent deleted without sealing its room', () => {
       store.project(room, doc);
       await vi.advanceTimersByTimeAsync(10);
     };
-    await type('one');
+    // With `leaves` the room has written nothing yet: a file it wrote itself it would know again.
+    if (!options.leaves) await type('one');
     doc.getText('content').insert(doc.getText('content').length, ' two');
     const copy = options.copy?.({ written: '# Ata\none', before: '# Ata\n' }) ?? '# Ata\none';
     await adapter.write('.joinlet-trash/abc/docs/notes.md', copy);
     await adapter.write('.joinlet-trash/abc/item.json', JSON.stringify({ kind: 'doc', slug: 'notes', title: 'Notes', deletedAt: options.deletedAt ?? new Date().toISOString() }));
     await adapter.remove('docs/notes.md');
+    const { write } = adapter;
+    // The copy leaves the trash, and the item is back, while the room writes into the copy.
+    if (options.leaves) adapter.write = async (path, text) => {
+      adapter.write = write;
+      await options.leaves!(adapter, '.joinlet-trash/abc/item.json');
+      await write('docs/notes.md', copy);
+      await write(path, text);
+    };
     await type('');
-    return adapter.read('.joinlet-trash/abc/docs/notes.md');
+    if (options.leaves) await type('');
+    return adapter.read(options.leaves ? 'docs/notes.md' : '.joinlet-trash/abc/docs/notes.md');
   };
 
   it('puts what the room has into the trash copy, keeping what the agent wrote last', async () => {
     expect(await open({})).toBe('# Ata\none two');
     expect(await open({ copy: () => '# Ata do agente\none' })).toBe('# Ata do agente\none two');
+  });
+
+  it('writes what the room has into the item when the copy left the trash in the middle', async () => {
+    const copy = ({ before }: { before: string }) => before;
+    expect(await open({ copy, leaves: (adapter, meta) => adapter.remove(meta) })).toBe('# Ata\n two');
+    expect(await open({ copy, leaves: (adapter, meta) => adapter.write(meta, '') })).toBe('# Ata\n two');
   });
 
   it('does not double a copy that already holds what the room has', async () => {
