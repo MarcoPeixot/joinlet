@@ -261,6 +261,12 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
 
   test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('joinlet:locale', 'pt-BR')));
 
+  /** Its buttons move while the drawer slides in: pressed on one and let go on the next, a click is lost. */
+  const openDrawer = async (page: Page) => {
+    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await expect(nav(page)).toHaveCSS('width', '260px');
+  };
+
   // 420 px of height is a phone with the keyboard or the browser bars up.
   for (const height of [780, 420]) test(`the first-visit note covers no button, ${height}px tall`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -282,10 +288,10 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
 
   test('in the account, the sidebar button covers no tab and the offer covers no control', async ({ page }) => {
     await page.goto(origin + '/app/');
-    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await openDrawer(page);
     await newItem(page, 'documento', 'Um documento com nome bem comprido');
     await page.waitForTimeout(1000);
-    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await openDrawer(page);
     await nav(page).getByRole('button', { name: /Entrar/ }).first().tap();
     await signUp(page);
     const offer = page.getByRole('complementary', { name: 'Trazer o que você fez sem conta' });
@@ -299,7 +305,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
   // No account needed: the button and the tabs are the same with or without one.
   test('on the Overview, the button that reopens the sidebar covers no tab', async ({ page }) => {
     await page.goto(origin + '/app/');
-    await page.getByRole('button', { name: /barra lateral/ }).first().tap();
+    await openDrawer(page);
     await nav(page).getByRole('button', { name: 'Overview', exact: true }).tap();
     const reopen = page.locator('.sk-sidebar-reopen button'), tab = page.getByRole('tab').first();
     await expect(reopen).toBeVisible();
@@ -312,8 +318,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
 
   test('shows the diagram after a reload, with every button on screen', async ({ page }) => {
     await page.goto(origin + '/app/');
-    const toggle = page.getByRole('button', { name: /barra lateral/ }).first();
-    await toggle.tap();
+    await openDrawer(page);
     await newItem(page, 'diagrama', 'Toque');
     const scrim = page.getByRole('button', { name: 'Fechar barra lateral' });
     await expect(scrim).toHaveCount(0);
@@ -324,7 +329,7 @@ for (const width of [360, 390]) test.describe(`a ${width}px phone`, () => {
     await expect(page.locator('.react-flow__node').filter({ hasText: 'Dedo' })).toBeVisible();
     expect(await offScreen(page)).toEqual([]);
     // Open the drawer and leave it open: a reload must still show the diagram.
-    await toggle.tap();
+    await openDrawer(page);
     await expect(scrim).toBeVisible();
     await expect(page.getByRole('status', { name: /^Salvo/ }).first()).toBeAttached();
     await page.waitForTimeout(1500);
