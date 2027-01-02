@@ -1,3 +1,4 @@
+import { autoLayout, unplaced } from '@strukt/layout';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import github from '../../public/posts/como-funciona-o-github.json?raw';
 import placed from '../../public/posts/como-funciona-o-github.layout.json?raw';
@@ -11,7 +12,11 @@ const answer = (body: string, status = 200, positions: () => Response | Promise<
   vi.stubGlobal('fetch', fetch);
   return fetch;
 };
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+vi.mock('@strukt/layout', async (original) => {
+  const layout = await original<typeof import('@strukt/layout')>();
+  return { ...layout, autoLayout: vi.fn(layout.autoLayout) };
+});
 
 describe('the diagram of a post', () => {
   it('comes from our own address, with every element placed and the title its file brings', async () => {
@@ -27,7 +32,7 @@ describe('the diagram of a post', () => {
   it('opens exactly where the file beside it says, and the one that comes with the app fits its diagram', async () => {
     const { nodes } = JSON.parse(placed) as { nodes: Record<string, { x: number; y: number }> };
     // Nowhere the layout would put it: these positions were read, not computed.
-    nodes.voce = { ...nodes.voce!, x: -5000 };
+    for (const box of Object.values(nodes)) box.x += 12_000;
     answer(github, 200, () => new Response(JSON.stringify({ version: 1, nodes })));
     expect((await readPost('como-funciona-o-github')).snapshot.layout.nodes).toEqual(nodes);
   });
@@ -38,7 +43,7 @@ describe('the diagram of a post', () => {
     expect((await readPost('post')).snapshot.layout.nodes).toEqual(nodes);
   });
 
-  const box = { x: -5000, y: -5000, w: 204, h: 88 }, { voce: _voce, ...others } = (JSON.parse(placed) as { nodes: Record<string, object> }).nodes;
+  const box = { x: -2000, y: -2000, w: 204, h: 88 }, { voce: _voce, ...others } = (JSON.parse(placed) as { nodes: Record<string, object> }).nodes;
   it.each<[string, () => Response | Promise<Response>]>([
     ['are not there', () => new Response('Not found', { status: 404 })],
     ['cannot be answered', () => new Response('{"error":"Joinlet is restarting."}', { status: 503 })],
@@ -50,10 +55,25 @@ describe('the diagram of a post', () => {
     ['miss an element', () => new Response(JSON.stringify({ nodes: { ...others, git: box } }))],
     ['have a broken one', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { x: '419', y: null } } }))],
     ['are of another version of the diagram', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, redis: box } }))],
+    ['leave a phone with nothing to see across', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, x: 6000 } } }))],
+    ['leave a phone with nothing to see down', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, y: 9000 } } }))],
+    ['make one huge', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 1e300 } } }))],
+    ['give one no size', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: { ...box, w: 0 } } }))],
     ['name what every object has', () => new Response(JSON.stringify({ nodes: { ...others, git: box, voce: box, constructor: box } }))],
   ])('is laid out as always when its positions %s', async (_case, positions) => {
     answer(github, 200, positions);
     expect((await readPost('como-funciona-o-github')).snapshot.layout.nodes).toEqual((JSON.parse(placed) as { nodes: object }).nodes);
+  });
+
+  it('opens with the simple positions when it has none and the layout engine never comes', async () => {
+    vi.useFakeTimers();
+    vi.mocked(autoLayout).mockReturnValueOnce(new Promise(() => {}));
+    answer(github);
+    const opening = readPost('como-funciona-o-github');
+    await vi.advanceTimersByTimeAsync(15_000);
+    const { model, layout } = (await opening).snapshot;
+    expect(unplaced(model, layout)).toEqual([]);
+    expect(layout.nodes).not.toEqual((JSON.parse(placed) as { nodes: object }).nodes);
   });
 
   it('takes what the app asked for as it started, and asks again the next time', async () => {
