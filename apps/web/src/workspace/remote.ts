@@ -35,7 +35,8 @@ export async function remoteSession(): Promise<RemoteConnection> {
   setRequestWorkspace(undefined);
   const requested=typeof location==='undefined'?null:new URLSearchParams(location.search).get('workspace');
   // A new account's first workspace is named in this language.
-  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):''), { headers: { 'x-joinlet-locale': getLocale() } }).catch(() => null);
+  // With a deadline: on a network that stopped, the opening screen would stay for as long as the browser waits.
+  const response = await fetch('/api/remote/session'+(requested?'?workspace='+encodeURIComponent(requested):''), { headers: { 'x-joinlet-locale': getLocale() }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   if (!response) return null;
   if (response.status === 401) {
     const body = await response.json().catch(() => ({})) as { mcpUrl?: string; code?: string; error?: string };

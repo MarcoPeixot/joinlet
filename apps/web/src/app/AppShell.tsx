@@ -6,13 +6,15 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { closeTemplateGallery, useTemplateGallery } from '../actions/templates';
 import { useLibraryEditor } from '../actions/library';
 import { AnimatePresence, m } from 'motion/react';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { PanelSkeleton } from '../ui/PanelSkeleton';
 import { ChunkBoundary } from '../ui/ChunkBoundary';
 import { lazyWithRetry } from '../ui/lazyWithRetry';
 import { docSession, useDoc } from '../ai/session';
 import { ContextModalMount } from '../context/ContextModalMount';
 import { EditorWorkbench } from '../editor/EditorWorkbench';
+import { startEditors } from '../editor/session';
 import { DiagramEditor } from '../editor/DiagramEditor';
 import type { EditorItem } from '../editor/layout';
 import { closeSettings, openSettings, useSettings } from '../settings/store';
@@ -57,7 +59,6 @@ const ExternalChangesBanner = lazyWithRetry(() => import('./ExternalChangesBanne
 const RepositoryWatch = lazyWithRetry(() => import('../panels/repositoryWatch').then(m=>({default:m.RepositoryWatch})));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
-const PostLink = lazyWithRetry(() => import('./PostLink').then((m) => ({ default: m.PostLink })));
 const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
@@ -219,8 +220,27 @@ export function AppShell() {
   const inBrowser = useWorkspace((s) => s.source?.kind === 'indexeddb');
   const ready = phase.kind === 'ready';
   const [post, setPost] = useState(() => new URLSearchParams(location.search).get('post'));
-  // The first diagram a visitor of a post's link can touch is the one they came for.
-  const opening = changingProject || (ready && post !== null && isBrowserGuest());
+  const [postOffer, setPostOffer] = useState<ReactNode>(null);
+  const [postLate, setPostLate] = useState(false);
+  // The first diagram a visitor of a post's link sees, and can touch, is the one they came for.
+  const visiting = ready && post !== null && isBrowserGuest();
+  const opening = changingProject || visiting;
+  useEffect(() => ready ? startEditors() : undefined, [ready]);
+  const postStarted = useRef(false);
+  useEffect(() => {
+    if (!ready || post === null || postStarted.current) return; // Strict mode runs effects twice.
+    postStarted.current = true;
+    // A stopped network holds nobody here: after 5 s the app shows what it has, and after 15 s it goes on without the link.
+    const late = setTimeout(() => setPostLate(true), 5000);
+    const done = () => { clearTimeout(late); setPostOffer(null); setPost(null); };
+    // Not a lazy component: React keeps what those draw waiting for up to 0.3 s.
+    void Promise.race([import('./PostLink'), new Promise<never>((_, stop) => { setTimeout(stop, 15_000); })])
+      .then(({ openPost }) => openPost(post, done))
+      .then((offer) => { if (offer) setPostOffer(offer); else done(); }, () => {
+        showToast(uiText('Não foi possível baixar o diagrama deste link. Abra o link de novo.'));
+        done();
+      });
+  }, [ready, post]);
   useEffect(() => ready ? keepSelection() : undefined, [ready]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -263,6 +283,7 @@ export function AppShell() {
     return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('click', onClick); };
   }, []);
   if (phase.kind !== 'ready' && !projectsOpen) return <BootScreen phase={phase} />;
+  if (visiting && !postLate && !projectsOpen) return <BootScreen phase={{ kind: 'loading' }} />;
   return (
     <ReactFlowProvider>
       {projectsOpen && <ChunkBoundary fill><Suspense fallback={<BootScreen phase={{ kind: 'loading' }} />}><ProjectsView /></Suspense></ChunkBoundary>}
@@ -270,7 +291,7 @@ export function AppShell() {
         <SkipLink />
         <LiveRegion />
         <NewVersionNotice />
-        {ready && post !== null && <ChunkBoundary quiet onError={() => setPost(null)}><Suspense fallback={null}><PostLink name={post} onDone={() => setPost(null)} /></Suspense></ChunkBoundary>}
+        {postOffer && <ChunkBoundary quiet onError={() => setPost(null)}>{postOffer}</ChunkBoundary>}
         {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>

@@ -56,6 +56,8 @@ function command(change: (layout: EditorLayout) => EditorLayout): Promise<void> 
   });
   return queue;
 }
+/** Once the tabs asked for so far are on screen. */
+export const tabsSettled = () => queue;
 export function startEditors(): () => void {
   let source = workspace.store.getState().source;
   const restore = () => {

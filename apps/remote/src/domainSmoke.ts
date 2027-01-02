@@ -45,10 +45,11 @@ try {
   // The diagram of a post: the build brings the first one, and a file beside the database goes live, or corrects it, at once.
   const post = '/posts/como-funciona-o-github.json';
   assert.match((await get(post, 'app.joinlet.co')).body, /Servidores Git/);
+  assert.match((await get('/posts/como-funciona-o-github.layout.json', 'app.joinlet.co')).body, /"voce"/);
   assert.equal((await get('/posts/novo.json', 'app.joinlet.co')).status, 404);
   await mkdir(join(dir, 'posts'));
-  for (const name of ['novo', 'como-funciona-o-github']) await writeFile(join(dir, 'posts', `${name}.json`), '{"nodes":[{"id":"Novo"}]}');
-  for (const path of [post, '/posts/novo.json']) assert.match((await get(path, 'app.joinlet.co')).body, /Novo/);
+  for (const name of ['novo', 'novo.layout', 'como-funciona-o-github']) await writeFile(join(dir, 'posts', `${name}.json`), '{"nodes":[{"id":"Novo"}]}');
+  for (const path of [post, '/posts/novo.json', '/posts/novo.layout.json']) assert.match((await get(path, 'app.joinlet.co')).body, /Novo/);
   for (const path of ['/posts/', '/posts/../test.sqlite', '/posts/%2e%2e/test.sqlite', '/posts/..%2ftest.sqlite']) assert([301, 400, 403, 404].includes((await get(path, 'app.joinlet.co')).status), path);
   assert.equal((await get(post, 'joinlet.co')).status, 404);
   const login = await get('/auth/login', 'app.joinlet.co');
