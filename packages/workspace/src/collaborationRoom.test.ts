@@ -157,7 +157,7 @@ describe('presence relay', () => {
     await rooms.join('r', a);
     await rooms.join('r', b);
     const last = (id: string) => lists[id]!.at(-1) as { id: string; name: string; cid?: string; state?: unknown }[];
-    return { rooms, a, b, last };
+    return { rooms, a, b, last, lists };
   }
 
   it('relays a peer\'s name, color, client id and sanitized state to everyone', async () => {
@@ -176,16 +176,22 @@ describe('presence relay', () => {
     expect(last('b').find((entry) => entry.id === 'a')?.name).toBe('Ana');
   });
 
-  it('ignores updates from one peer arriving less than 30 ms apart, but never the first', async () => {
+  it('announces the first of several updates less than 30 ms apart at once, and the last a moment later', async () => {
     vi.useFakeTimers();
     try {
-      const { rooms, a, last } = await pair();
-      await rooms.receive('r', a, encode({ name: 'Ana', color: '#3972dc', state: { diagram: { nodes: ['one'] } } }));
-      await rooms.receive('r', a, encode({ name: 'Ana', color: '#3972dc', state: { diagram: { nodes: ['two'] } } }));
-      expect((last('b').find((entry) => entry.id === 'a')!.state as { diagram: { nodes: string[] } }).diagram.nodes).toEqual(['one']);
+      const { rooms, a, last, lists } = await pair();
+      const go = (node: string) => rooms.receive('r', a, encode({ name: 'Ana', color: '#3972dc', state: { diagram: { nodes: [node] } } }));
+      const where = () => (last('b').find((entry) => entry.id === 'a')!.state as { diagram: { nodes: string[] } }).diagram.nodes[0];
+      const before = lists.b!.length;
+      for (const node of ['one', 'two', 'three']) await go(node);
+      expect(where()).toBe('one');
       vi.advanceTimersByTime(40);
-      await rooms.receive('r', a, encode({ name: 'Ana', color: '#3972dc', state: { diagram: { nodes: ['three'] } } }));
-      expect((last('b').find((entry) => entry.id === 'a')!.state as { diagram: { nodes: string[] } }).diagram.nodes).toEqual(['three']);
+      expect(where()).toBe('three');
+      expect(lists.b).toHaveLength(before + 2);
+      await go('four');
+      expect(where()).toBe('four');
+      vi.advanceTimersByTime(1000);
+      expect(lists.b).toHaveLength(before + 3);
     } finally { vi.useRealTimers(); }
   });
 });

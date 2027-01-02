@@ -81,6 +81,8 @@ interface Room {
   peers: Map<CollaborationPeer, PresenceInfo & { at?: number }>;
   queue: Promise<void>;
   eviction?: ReturnType<typeof setTimeout>;
+  /** Announces what came too soon after the announcement before. */
+  late?: ReturnType<typeof setTimeout>;
   /** The projection failure peers were told about: whoever joins before it is solved is told too. */
   failure?: Uint8Array;
   /** Its item is being deleted: updates are not taken (nor acknowledged, so their authors keep them). */
@@ -152,6 +154,8 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
   };
 
   const announce = (room: Room) => {
+    clearTimeout(room.late);
+    room.late = undefined;
     const packet = collaborationPacket(COLLAB_PRESENCE, encoder.encode(JSON.stringify([...room.peers].map(([peer, { at: _at, ...user }]) => ({ id: peer.id, ...user })))));
     for (const peer of room.peers.keys()) peer.send(packet);
   };
@@ -301,10 +305,12 @@ export function createCollaborationRooms(store: CollaborationRoomStore, report: 
         const info = sanitizePresence(raw);
         if (!info) return;
         const now = Date.now();
-        const previous = room.peers.get(peer);
-        if (previous?.at !== undefined && now - previous.at < PRESENCE_MIN_GAP_MS) return;
-        room.peers.set(peer, { ...info, at: now });
-        announce(room);
+        const at = room.peers.get(peer)?.at;
+        const soon = at !== undefined && now - at < PRESENCE_MIN_GAP_MS;
+        room.peers.set(peer, { ...info, at: soon ? at : now });
+        // Of several that arrive together the last one is never dropped: it is where the person is from now on.
+        if (!soon) announce(room);
+        else room.late ??= setTimeout(() => announce(room), PRESENCE_MIN_GAP_MS);
       }
     },
     /**
