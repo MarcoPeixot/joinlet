@@ -19,8 +19,8 @@ describe('fitOptionsFor', () => {
     expect(fitOptionsFor(false, 0, 560)).toEqual({ padding: { top: 0.2, left: '76px', right: 0.2, bottom: 0.2 }, maxZoom: 1 });
     expect(fitOptionsFor(false, 120, 560)).toEqual({ padding: { top: 0.2, left: '76px', right: 0.2, bottom: '120px' }, maxZoom: 1 });
   });
-  it('on a phone the palette is a row under the bar: the top margin clears it', () => {
-    expect(fitOptionsFor(true, 0)).toEqual({ padding: { top: '116px', left: 0.08, right: 0.08, bottom: 0.08 }, maxZoom: 1 });
+  it('on a phone the palette is a row under the bar and the zoom control sits at the bottom: both margins clear them', () => {
+    expect(fitOptionsFor(true, 0)).toEqual({ padding: { top: '116px', left: 0.08, right: 0.08, bottom: '72px' }, maxZoom: 1 });
     expect(fitOptionsFor(true, 120)).toEqual({ padding: { top: '116px', left: 0.08, right: 0.08, bottom: '120px' }, maxZoom: 1 });
   });
 });

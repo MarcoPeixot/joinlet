@@ -1,0 +1,25 @@
+{
+  "title": "Como funciona o GitHub",
+  "version": 1,
+  "style": { "direction": "down" },
+  "nodes": [
+    {"id": "voce", "label": "Você", "tech": "dá push ou abre o site", "icon": "laptop", "presentation": "card"},
+    {"id": "git", "label": "Servidores Git", "tech": "5 cópias de cada repositório", "icon": "git", "presentation": "card"},
+    {"id": "rails", "label": "Monólito Rails", "tech": "site, API e regras", "icon": "ruby", "presentation": "card"},
+    {"id": "mysql", "label": "MySQL", "tech": "issues, PRs e usuários", "icon": "mysql", "presentation": "card"},
+    {"id": "kafka", "label": "Kafka", "tech": "dispara 60+ tarefas", "icon": "kafka", "presentation": "card"},
+    {"id": "pr", "label": "PR e webhooks", "tech": "atualiza e avisa", "icon": "webhook", "presentation": "card"},
+    {"id": "actions", "label": "Actions", "tech": "roda os workflows", "icon": "github-actions", "presentation": "card"},
+    {"id": "busca", "label": "Busca", "tech": "feita do zero em Rust", "icon": "rust", "presentation": "card"}
+  ],
+  "connections": [
+    {"from": "voce", "to": "git", "label": "git push"},
+    {"from": "voce", "to": "rails", "label": "site"},
+    {"from": "git", "to": "rails"},
+    {"from": "rails", "to": "mysql"},
+    {"from": "rails", "to": "kafka"},
+    {"from": "kafka", "to": "pr"},
+    {"from": "kafka", "to": "actions"},
+    {"from": "kafka", "to": "busca"}
+  ]
+}

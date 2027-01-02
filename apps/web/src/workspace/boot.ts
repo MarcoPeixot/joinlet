@@ -1,4 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
+import { afterFirstLook, arriving } from '../app/postVisit';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore, hasSavedText } from './unsent';
@@ -102,7 +103,8 @@ export async function rememberOpened(location: WorkspaceLocation, id?: string): 
   const name = workspace.store.getState().data?.manifest.name;
   if (!name) return;
   try {
-    await rememberWorkspace(location, name, id);
+    // What a post's link opens is a visit: the person's last project stays the one to come back to.
+    await rememberWorkspace(location, name, id, arriving());
     const logo = workspace.store.getState().data?.manifest.logo;
     const activeId = catalogStore.getState().activeId;
     if (location.kind === 'folder' && activeId && workspace.storage()) { identifyNavigation(workspace.storage()!, `folder:${activeId}`); navigationPersistence.write(workspace.storage()!, workspace.store.getState()); }
@@ -135,7 +137,7 @@ export async function openRegisteredWorkspace(id: string): Promise<void> {
 /** One toast for everything said after opening a workspace, so a later message never hides a load warning. */
 function announce(messages: string[], warnings: string[]): void {
   const text = [...messages, ...warnings.slice(0, 1)].join(' ');
-  if (text) showToast(warnings.length > 1 ? uiText("{0} (+{1} avisos)", [text, warnings.length - 1]) : text);
+  if (text) afterFirstLook(() => showToast(warnings.length > 1 ? uiText("{0} (+{1} avisos)", [text, warnings.length - 1]) : text));
 }
 
 /** First run: the M1–M3 scratch diagram (if any) becomes the first diagram; otherwise the example. */
@@ -228,11 +230,16 @@ export async function signInToCloud(): Promise<void> {
   location.assign(url.href);
 }
 
-export function continueWithoutAccount(): void {
+/** This same address, in this browser's own workspace. */
+function localAddress(): string {
   const url = new URL(location.href);
   url.searchParams.set('account', 'local');
   url.searchParams.delete('workspace');
-  location.assign(url.href);
+  return url.href;
+}
+
+export function continueWithoutAccount(): void {
+  location.assign(localAddress());
 }
 
 async function openBrowserGuest(): Promise<void> {
@@ -245,7 +252,9 @@ async function openBrowserGuest(): Promise<void> {
     catalogStore.setState({ available: false });
     if (reason(error).includes(uiText("lista de projetos está inválida"))) throw error;
   }
-  const active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  let active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  // A post's link opens in this browser's own workspace, never in a folder of the person's.
+  if (active?.location.kind === 'folder' && arriving()) active = catalog?.entries.find(entry => entry.location.kind === 'browser');
   if (active?.location.kind === 'folder' && !(await hasPermission(active.location.handle))) {
     folder = active.location.handle;
     bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
@@ -284,6 +293,11 @@ export async function bootWorkspace(): Promise<void> {
       // A tab that was signed in until now (the session expired) asks to sign in again, never a blank local workspace.
       if (optional && query.get('account') !== 'login' && !query.has('workspace') && !readPlace('session')) return await openBrowserGuest();
       bootStore.setState({ phase: { kind: 'needs-remote-auth', mcpUrl: remote.mcpUrl } });
+      return;
+    }
+    // An invite to someone else's workspace, valid or ended, is no account: a post's link opens in the person's own browser instead.
+    if (optional && arriving() && (remote?.kind === 'ended' || (remote?.kind === 'ready' && remote.session.owner === false))) {
+      location.replace(localAddress());
       return;
     }
     if (remote?.kind === 'ended') {

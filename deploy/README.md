@@ -28,6 +28,24 @@ Confirme a landing em `https://joinlet.co/`, os guias em `https://joinlet.co/doc
 
 O serviço remoto escreve uma linha JSON por resposta 5xx, por conflito 409 ao salvar, por pedido acima de 1 s e por conexão ao vivo encerrada com erro (`docker logs`). A linha traz a rota-modelo, o status, a duração e o identificador do pedido (o mesmo do cabeçalho `X-Request-Id`) e, nas falhas, o tipo e o arquivo:linha do erro. Não traz conteúdo, nomes, e-mails, IPs, cookies nem tokens. Há um teto de linhas por minuto, separado e maior para falhas do servidor (5xx e salvamento), para que erros provocados por clientes não as escondam; `log_dropped` informa quantas ficaram de fora.
 
+## Diagramas dos posts
+
+`https://app.joinlet.co/?post=como-funciona-o-github` abre um diagrama pronto como cópia editável. Sem conta, ela entra direto no workspace do navegador; com conta, só depois de a pessoa confirmar. O mesmo link volta para a cópia que a pessoa já tem.
+
+Cada diagrama é um arquivo `<nome>.json`, no formato do painel Código, na pasta `posts` ao lado do banco. O nome aceita letras minúsculas, números e hífen, até 50 caracteres.
+
+O título da cópia vem de um campo a mais na raiz do arquivo, opcional: `"title": "Como funciona o GitHub"`. É texto simples, em uma linha, de até 120 caracteres, sem `<`, `>` nem caracteres invisíveis. Sem o campo, ou fora dessa regra, o título sai do nome do link ("Como funciona o github"). O painel Código não aceita o campo: tire a linha antes de colar o arquivo lá.
+
+Para colocar um diagrama no ar, ou corrigir um que já está, copie o arquivo para o serviço em execução, sem publicar versão nem reiniciar:
+
+```sh
+chmod 644 nome-do-post.json
+docker compose --env-file deploy/.env.production -f deploy/compose.yml cp nome-do-post.json joinlet:/data/posts/nome-do-post.json
+curl -f https://app.joinlet.co/posts/nome-do-post.json
+```
+
+Uma correção vale para quem abrir o link depois; quem já tem a cópia continua com ela. Os arquivos são públicos e não entram na cópia feita por `apps/remote/src/backup.ts`, que é só do banco: guarde os originais.
+
 ## Contas com senha
 
 Cada pessoa pode editar o nome de exibição e enviar/remover foto em Configurações → Seu perfil. O arquivo PNG/JPG/WebP de até 2 MB é recortado e convertido no navegador para PNG de 128 px; o servidor aceita apenas PNG limitado, sem URLs externas ou SVG. Nome e foto ficam na conta SQLite, preservados em reinícios e backups. Isso não altera o e-mail de login, os métodos de entrada, a propriedade dos workspaces ou privilégios.

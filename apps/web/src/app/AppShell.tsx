@@ -32,7 +32,7 @@ import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
 import { NewVersionNotice } from './NewVersionNotice';
-import { catalogStore, useCatalog } from '../workspace/catalog';
+import { useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
 import { CodeDock } from './CodeDock';
@@ -43,6 +43,8 @@ import { PageHeading } from './PageHeading';
 import { Sidebar, SidebarToggle } from './Sidebar';
 import { TopBar } from './TopBar';
 import { useSaveKeyGuard } from './useSaveKeyGuard';
+import { editorCovered } from './useShortcuts';
+import { isBrowserGuest } from '../settings/publicAccess';
 
 /** The Markdown editor (CodeMirror's markdown/html/css/js grammars) only loads when a doc is opened. */
 const DocumentEditor = lazyWithRetry(() => import('../editor/DocumentEditor'));
@@ -55,6 +57,7 @@ const ExternalChangesBanner = lazyWithRetry(() => import('./ExternalChangesBanne
 const RepositoryWatch = lazyWithRetry(() => import('../panels/repositoryWatch').then(m=>({default:m.RepositoryWatch})));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
+const PostLink = lazyWithRetry(() => import('./PostLink').then((m) => ({ default: m.PostLink })));
 const DraftOffer = lazyWithRetry(() => import('../auth/DraftOffer').then((m) => ({ default: m.DraftOffer })));
 const SettingsModal = lazyWithRetry(() => import('../settings/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CollaborationBridge = lazyWithRetry(() => import('./CollaborationBridge').then((m) => ({ default: m.CollaborationBridge })));
@@ -215,12 +218,13 @@ export function AppShell() {
   // Work kept in this browser only changes from another tab of it, which has nothing to ask: what it saved comes in by itself.
   const inBrowser = useWorkspace((s) => s.source?.kind === 'indexeddb');
   const ready = phase.kind === 'ready';
+  const [post, setPost] = useState(() => new URLSearchParams(location.search).get('post'));
+  // The first diagram a visitor of a post's link can touch is the one they came for.
+  const opening = changingProject || (ready && post !== null && isBrowserGuest());
   useEffect(() => ready ? keepSelection() : undefined, [ready]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const projects = catalogStore.getState();
-      if (projects.open || projects.creating || projects.busy) return;
+      if (event.defaultPrevented || editorCovered()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         toggleSidebar();
@@ -262,10 +266,11 @@ export function AppShell() {
   return (
     <ReactFlowProvider>
       {projectsOpen && <ChunkBoundary fill><Suspense fallback={<BootScreen phase={{ kind: 'loading' }} />}><ProjectsView /></Suspense></ChunkBoundary>}
-      <div inert={projectsOpen || changingProject || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
+      <div inert={projectsOpen || opening || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
         <NewVersionNotice />
+        {ready && post !== null && <ChunkBoundary quiet onError={() => setPost(null)}><Suspense fallback={null}><PostLink name={post} onDone={() => setPost(null)} /></Suspense></ChunkBoundary>}
         {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
         <div className="sk-workspace-surface relative flex min-h-0 min-w-0 flex-1" data-surface={documentOpen ? 'document' : 'canvas'} data-sidebar-open={sidebarOpen} data-code-open={codeOpen}>
@@ -290,7 +295,7 @@ export function AppShell() {
         {settingsSeen && <ChunkBoundary overlay onError={closeSettings}><Suspense fallback={null}><SettingsModal /></Suspense></ChunkBoundary>}
       </div>
       {creating && !projectsOpen && <ChunkBoundary overlay><Suspense fallback={null}><CreateWorkspaceDialog /></Suspense></ChunkBoundary>}
-      {changingProject && <div role="status" aria-live="polite" className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
+      {opening && <div role="status" aria-live="polite" className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
     </ReactFlowProvider>
   );
 }

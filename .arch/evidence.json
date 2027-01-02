@@ -37,7 +37,7 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 826,
+        "line": 840,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
@@ -107,7 +107,7 @@
     "Remote": [
       {
         "contains": "export function createRemoteApp",
-        "line": 39,
+        "line": 40,
         "path": "apps/remote/src/app.ts",
         "snippet": "34134826"
       },
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 274,
+        "line": 283,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 285,
+        "line": 294,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "8379729b"
       },
@@ -655,7 +655,7 @@
     "edge:repo_86104d06094ed0→repo_4c5a34d0f0b789": [
       {
         "contains": "'@strukt/mcp'",
-        "line": 13,
+        "line": 14,
         "path": "apps/remote/src/app.ts",
         "snippet": "337f97b8"
       }
@@ -671,7 +671,7 @@
     "edge:repo_86104d06094ed0→repo_d4ff4b28356bed": [
       {
         "contains": "'@strukt/workspace'",
-        "line": 15,
+        "line": 16,
         "path": "apps/remote/src/app.ts",
         "snippet": "695de5dd"
       }
@@ -1014,10 +1014,10 @@
         "snippet": "28c261b7"
       },
       {
-        "contains": "import {lazy,Suspense} from 'react';",
+        "contains": "import {lazy,Suspense,useEffect,useState} from 'react';",
         "line": 1,
         "path": "apps/web/src/analytics/AnalyticsConsent.tsx",
-        "snippet": "e3c3f2b3"
+        "snippet": "2176b163"
       },
       {
         "contains": "'react-dom'",
@@ -2341,7 +2341,7 @@
       },
       {
         "contains": "function RepositoryDock()",
-        "line": 129,
+        "line": 132,
         "path": "apps/web/src/app/AppShell.tsx",
         "snippet": "fc521353"
       },

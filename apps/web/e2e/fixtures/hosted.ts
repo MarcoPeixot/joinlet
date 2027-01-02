@@ -10,7 +10,8 @@ const probe = createServer().listen(Number(process.env.JOINLET_BROWSER_PORT ?? 0
 await once(probe, "listening");
 const port = (probe.address() as { port: number }).port;
 await new Promise<void>((resolve) => probe.close(() => resolve()));
-const dir = await mkdtemp(join(tmpdir(), "joinlet-hosted-browser-"));
+// A test that writes the server's files itself (the diagrams of posts) says where they are.
+const dir = process.env.JOINLET_BROWSER_DATA ?? await mkdtemp(join(tmpdir(), "joinlet-hosted-browser-"));
 const origin = `http://127.0.0.1:${port}`;
 const options = {
   deploymentMode: 'cloud' as const,

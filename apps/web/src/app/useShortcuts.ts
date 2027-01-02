@@ -59,10 +59,15 @@ function sharedKey(event: KeyboardEvent, canvas: ShortcutCanvas, mod: boolean, k
   return undefined;
 }
 
+/** Something covers the whole editor. `inert` stops the pointer and the focus there, not a key heard on the window. */
+export const editorCovered = () => {
+  const { open, creating, busy } = catalogStore.getState();
+  return open || creating || busy || !!globalThis.document?.getElementById('canvas')?.closest('[inert]');
+};
+
 /** Runs the shortcut for `event`; returns true when the key was handled (and must not reach anyone else). */
 export function handleShortcut(event: KeyboardEvent, center: () => { x: number; y: number }, canvas: ShortcutCanvas = DIAGRAM_CANVAS): boolean {
-  const projects = catalogStore.getState();
-  if (projects.open || projects.creating || projects.busy) return false;
+  if (editorCovered()) return false;
   const mod = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
   // ⌘S saves a version (never the browser's "Salvar página"), even while typing. Behind the doc modal, the
