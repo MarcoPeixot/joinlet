@@ -317,6 +317,14 @@ async function withDocs(name: string, count: number) {
   await b.page.keyboard.press('ControlOrMeta+End');
   return b;
 }
+/**
+ * What is written on disk from here on is met by the app's own save. In a tab on screen the watcher looks at the folder
+ * every few seconds: between the change on disk and the typing, it would put one over the other, with nothing to ask.
+ */
+async function unwatched(page: Page) {
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }));
+  await page.waitForTimeout(500); // a look already under way ends
+}
 const changeOnDisk = (dir: string, path: string, from: string | RegExp, to: string) =>
   writeFileSync(join(dir, '.arch', path), disk(dir, path)!.replace(from, to));
 
@@ -348,6 +356,7 @@ test('deleting a node the disk just connected keeps both versions, and the other
   const path = 'diagrams/exemplo.strukt.json';
   const model = JSON.parse(disk(b.dir, path)!);
   (model.connections ??= []).push({ from: 'API Gateway', to: 'Kafka', label: 'do agente' });
+  await unwatched(b.page);
   writeFileSync(join(b.dir, '.arch', path), JSON.stringify(model, null, 2) + '\n');
   await node(b.page, 'Kafka').click();
   await b.page.keyboard.press('Delete');
@@ -446,6 +455,7 @@ test('a document deleted on disk while being typed is kept where the notice says
   const listed = disk(b.dir, 'strukt.json')!;
   const without = JSON.parse(listed);
   without.docs = without.docs.filter((d: { slug: string }) => d.slug !== 'doc-0');
+  await unwatched(b.page);
   writeFileSync(join(b.dir, '.arch/strukt.json'), JSON.stringify(without, null, 2) + '\n');
   rmSync(join(b.dir, '.arch/docs/doc-0.md'));
   await b.page.keyboard.type(' depois de apagado.');
@@ -471,6 +481,7 @@ test('a document deleted on disk while being typed is kept where the notice says
 test('deleting and undoing a document keeps the way back to its other version', async () => {
   test.setTimeout(90_000);
   const b = await withDocs('undo-kept', 2);
+  await unwatched(b.page);
   changeOnDisk(b.dir, 'docs/doc-0.md', 'fim', 'final do disco');
   await b.page.keyboard.press('ControlOrMeta+ArrowUp');
   await b.page.keyboard.press('ControlOrMeta+End');

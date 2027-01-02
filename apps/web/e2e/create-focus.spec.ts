@@ -219,6 +219,7 @@ test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
   test('the keyboard does not open by itself', async ({ page }) => {
     await page.getByRole('button', { name: /barra lateral|menu/i }).first().click();
+    await expect(side(page)).toHaveCSS('width', '260px'); // a button pressed while the drawer slides in moves from under the click
     await name(page, 'documento', 'No celular');
     await expect(editor(page, 'No celular')).toBeVisible();
     await page.waitForTimeout(500);
