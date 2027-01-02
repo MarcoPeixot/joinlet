@@ -11,7 +11,7 @@ import { listFiles, readFile } from './storage';
 // Its tests do not depend on each other: CI may split this file between parts (see ci.yml).
 test.describe.configure({ mode: 'parallel' });
 
-const NAME = 'como-funciona-o-github', TITLE = 'Como funciona o github';
+const NAME = 'como-funciona-o-github', TITLE = 'Como funciona o GitHub';
 const MISSING = 'O diagrama deste link não existe ou está com defeito.';
 
 let server: ChildProcess, origin: string, data: string;

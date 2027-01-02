@@ -32,7 +32,11 @@ O serviço remoto escreve uma linha JSON por resposta 5xx, por conflito 409 ao s
 
 `https://app.joinlet.co/?post=como-funciona-o-github` abre um diagrama pronto como cópia editável. Sem conta, ela entra direto no workspace do navegador; com conta, só depois de a pessoa confirmar. O mesmo link volta para a cópia que a pessoa já tem.
 
-Cada diagrama é um arquivo `<nome>.json`, no formato do painel Código, na pasta `posts` ao lado do banco. O nome aceita letras minúsculas, números e hífen, até 50 caracteres, e vira o título da cópia. Para colocar um diagrama no ar, ou corrigir um que já está, copie o arquivo para o serviço em execução, sem publicar versão nem reiniciar:
+Cada diagrama é um arquivo `<nome>.json`, no formato do painel Código, na pasta `posts` ao lado do banco. O nome aceita letras minúsculas, números e hífen, até 50 caracteres.
+
+O título da cópia vem de um campo a mais na raiz do arquivo, opcional: `"title": "Como funciona o GitHub"`. É texto simples, em uma linha, de até 120 caracteres, sem `<`, `>` nem caracteres invisíveis. Sem o campo, ou fora dessa regra, o título sai do nome do link ("Como funciona o github"). O painel Código não aceita o campo: tire a linha antes de colar o arquivo lá.
+
+Para colocar um diagrama no ar, ou corrigir um que já está, copie o arquivo para o serviço em execução, sem publicar versão nem reiniciar:
 
 ```sh
 chmod 644 nome-do-post.json
