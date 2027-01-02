@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 test('analytics is opt-in, minimizes payloads, measures edits and supports revocation', async ({ page, context }) => {
@@ -71,4 +71,42 @@ test('a local refusal survives a failed consent write and a stale shared grant',
   await page.getByRole('button',{name:'Privacy',exact:true}).click();await page.getByRole('button',{name:'Decline analytics',exact:true}).click();
   const count=events.length;await page.reload();await expect(page.getByRole('navigation',{name:'Workspace',exact:true})).toBeVisible();
   expect(events).toHaveLength(count);expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('joinlet:analytics:v2')!).consent)).toBe('declined');
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 664 }]) test(`the notice of a new version and the question about analytics are both in reach at ${viewport.width} px`, async ({ page, context }) => {
+  await page.setViewportSize(viewport);
+  let published = 1;
+  await context.route('**/app/**', async (route) => {
+    const { accept } = route.request().headers();
+    if (!accept?.startsWith('text/html')) return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<head>', `<head><meta name="joinlet-analytics" content="/telemetry"><meta name="joinlet-analytics-source" content="editor"><script type="module" src="/assets/app-${published}.js"></script>`) });
+  });
+  await context.route('**/assets/app-*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await context.route('**/telemetry/consent', (route) => route.fulfill({ json: { version: 2, consent: null } }));
+  await page.goto('/app/?lang=en');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Allow analytics')).toBeVisible();
+  published = 2;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // Its centre and its corners, with nothing over them.
+  const inReach = (target: Locator) => expect.poll(() => target.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return [[0.5, 0.5], [0.06, 0.12], [0.94, 0.12], [0.06, 0.88], [0.94, 0.88]].every(([across, down]) => element.contains(document.elementFromPoint(x + width * across!, y + height * down!)));
+  })).toBe(true);
+  for (const name of ['Reload', 'Allow analytics', 'Decline analytics']) await inReach(button(name));
+  await button('Decline analytics').click();
+  for (const name of ['Reload', 'Privacy', 'Dismiss warning']) await inReach(button(name));
+  // A window goes over the notice. It takes the clicks of everything else, so what is on top only shows with them back.
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+  expect(await page.locator('[role=status]', { hasText: 'new version of Joinlet' }).evaluate((notice) => {
+    notice.style.pointerEvents = 'auto';
+    const { x, y, width, height } = notice.getBoundingClientRect();
+    return notice.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(false);
+  await page.keyboard.press('Escape');
+  await button('Reload').click();
+  await expect(button('Privacy')).toBeVisible();
+  await expect(button('Reload')).toHaveCount(0);
 });

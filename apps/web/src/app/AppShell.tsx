@@ -33,7 +33,6 @@ import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
-import { NewVersionNotice } from './NewVersionNotice';
 import { useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
@@ -290,7 +289,6 @@ export function AppShell() {
       <div inert={projectsOpen || opening || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
-        <NewVersionNotice />
         {postOffer && <ChunkBoundary quiet onError={() => setPost(null)}>{postOffer}</ChunkBoundary>}
         {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}

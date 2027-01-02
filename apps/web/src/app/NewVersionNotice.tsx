@@ -27,7 +27,7 @@ export function NewVersionNotice() {
   }, []);
   if (!stale) return null;
   return (
-    <div role="status" className="sk-float fixed right-4 bottom-4 z-50 flex max-w-[92vw] items-center gap-3 p-3 text-caption text-ink">
+    <div role="status" className="sk-float z-50 flex items-center gap-3 p-3 text-caption text-ink">
       <p>{uiText("Há uma versão nova do Joinlet. O que você digitou é mantido.")}</p>
       {/* What is still unsent stays in this browser; the workspace's own pending writes go first. */}
       <Button variant="primary" onClick={() => void workspace.flush().catch(() => {}).then(() => location.reload())}>{uiText("Recarregar")}</Button>

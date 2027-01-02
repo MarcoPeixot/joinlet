@@ -1,5 +1,6 @@
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { AppShell } from './app/AppShell';
+import { NewVersionNotice } from './app/NewVersionNotice';
 import { TooltipLayer } from './ui/Tooltip';
 import { useUi } from './ui/uiStore';
 import { AnalyticsConsent } from './analytics/AnalyticsConsent';
@@ -13,7 +14,12 @@ export function App() {
     <MotionConfig reducedMotion={reduce ? 'always' : 'user'}>
       <LazyMotion features={loadFeatures} strict>
         <AppShell />
-        <AnalyticsConsent />
+        {/* One above the other in the corner: both may be there at once, and each waits for an answer.
+            Not `fixed`, which is a layer of its own: an open window stays over the notice. */}
+        <div className="absolute right-3 bottom-3 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 sm:items-end *:static!">
+          <AnalyticsConsent />
+          <NewVersionNotice />
+        </div>
         <TooltipLayer />
       </LazyMotion>
     </MotionConfig>
