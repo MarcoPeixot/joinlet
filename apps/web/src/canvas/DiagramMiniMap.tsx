@@ -3,6 +3,7 @@ import { routeKey } from '@strukt/layout';
 import type { DiagramModel, LayoutState } from '@strukt/core';
 import { loadDiagramIcons, renderDiagramSvg } from '../export/svg';
 import type { IconDef } from '../diagram/icons/registry';
+import { untilDrawn } from '../diagram/icons/registry';
 import { useCanvasScope } from './scope';
 import { Panel, useReactFlow, useStore, useStoreApi } from '@xyflow/react';
 import { AnimatePresence, m } from 'motion/react';
@@ -55,11 +56,9 @@ export function DiagramMiniMap({ open }: { open: boolean }) {
     edges: edges.filter((edge) => !edge.hidden && edge.data).map((edge) => (edge.data as EdgeData).edge),
   }), [nodes, edges, diagram]);
   const [icons, setIcons] = useState<Record<string, IconDef | null>>({});
-  useEffect(() => {
-    let live = true;
-    void loadDiagramIcons(model).then((loaded) => { if (live) setIcons(loaded); });
-    return () => { live = false; };
-  }, [model]);
+  // Not on every change: dragging makes a new model for each frame.
+  const names = nodes.map((node) => node.data.el.icon ?? '').join('\n');
+  useEffect(() => untilDrawn(() => loadDiagramIcons(model), setIcons), [names]);
   const miniature = useMemo(() => {
     if (!nodes.length) return null;
     const rects = Object.fromEntries(nodes.map(({ id, x, y, w, h }) => [id, { x, y, w, h }]));

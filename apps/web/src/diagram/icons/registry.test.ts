@@ -1,11 +1,31 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import subset from './logos-subset.json';
 import simpleSubset from './simple-subset.json';
 import { CLOUD_COMPONENT_PRESETS, CLOUD_ICONS } from '@strukt/core/cloud';
-import { ALIASES, ICON_SUGGESTIONS, iconSvg, loadIcon, peekIcon } from './registry';
+import { ALIASES, iconSvg, loadIcon, peekIcon, untilDrawn } from './registry';
+import { ICON_SUGGESTIONS } from './suggestions';
 import { REPOSITORY_TECHNOLOGIES } from '@strukt/workspace/repository-technologies';
 
 describe('icon registry', () => {
+  it('asks again for everyone who waits at once, and no more for what left the screen', async () => {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      const wait = (who: string) => untilDrawn(() => { asked.push(who); return Promise.reject(new Error('offline')); }, () => {});
+      const leave = wait('first');
+      wait('gone before the answer')();
+      await vi.advanceTimersByTimeAsync(3000);
+      const end = wait('later');
+      asked.length = 0;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(asked).toEqual(['first', 'later']);
+      leave();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(asked).toEqual(['first', 'later', 'later']);
+      end();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('renders every technology the repository scan can assign without an unknown-icon fallback',async()=>{
     for(const technology of REPOSITORY_TECHNOLOGIES){
       if(technology.icon.startsWith('si:'))expect(Object.hasOwn(simpleSubset,technology.icon.slice(3)),technology.id).toBe(true);

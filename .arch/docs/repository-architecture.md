@@ -395,9 +395,9 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`
 - ./a2ui.css — `apps/web/src/chat/a2ui/A2uiView.tsx:9`
-- ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:91`
-- ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:92`
-- ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:93`
+- ./cloud/aws.json — `apps/web/src/diagram/icons/registry.ts:110`
+- ./cloud/azure.json — `apps/web/src/diagram/icons/registry.ts:111`
+- ./cloud/gcp.json — `apps/web/src/diagram/icons/registry.ts:112`
 - ./documents.css — `apps/web/src/docs/DocView.tsx:11`
 - ./rich.css — `apps/web/src/docs/rich/RichDocView.tsx:21`
 - ./editors.css — `apps/web/src/editor/EditorWorkbench.tsx:18`
@@ -421,6 +421,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 17.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 22.
+- apps/web/src/diagram/icons/registry.ts: Dynamic or unresolved reference at line 89, column 12.
 - apps/web/src/panels/ComponentLibrary.tsx: Invalid syntax at line 24.
 - apps/web/src/settings/PlanSection.tsx: Invalid syntax at line 35.
 - apps/web/src/state/routing.test.ts: Invalid syntax at line 14.
