@@ -155,6 +155,15 @@ export const pristineExamples = () => (['pt-BR', 'en'] as const).map((locale) =>
   return workspaceFiles(newWorkspace(t(DEFAULT_WORKSPACE_NAME), { title: t("Exemplo"), snapshot: exampleSnapshot(t) }));
 });
 
+/** Why nothing is saved here: a browser that blocks a site refuses all its storage; after any other failure what is stored is still there. */
+export function unsavedNotice(): string {
+  let blocked = false;
+  try { globalThis.localStorage.getItem(''); } catch { blocked = true; }
+  return blocked
+    ? uiText("O navegador está bloqueando o armazenamento deste site: o que você fizer aqui some ao fechar ou recarregar a aba. Para guardar, permita os dados do site (cookies) nas configurações do navegador e recarregue, ou exporte um .zip antes de sair.")
+    : uiText("Não foi possível abrir o que está guardado neste navegador. Nada foi apagado: recarregue a página para tentar de novo. O que você fizer aqui antes disso some; para guardar, exporte um .zip.");
+}
+
 async function openBrowser(): Promise<void> {
   let migrated = false;
   const init = () => {
@@ -171,7 +180,7 @@ async function openBrowser(): Promise<void> {
   } catch (error) {
     const warnings = await openWith(createMemoryAdapter({}, uiText("Memória (não salva)")), init);
     // With its technical detail it stays until it is closed: it has to be read before any work is done here.
-    announce([uiText("O navegador está bloqueando o armazenamento deste site: o que você fizer aqui some ao fechar ou recarregar a aba. Para guardar, permita os dados do site (cookies) nas configurações do navegador e recarregue, ou exporte um .zip antes de sair.") + DETAIL + String(error)], warnings);
+    announce([unsavedNotice() + DETAIL + String(error)], warnings);
     return;
   }
   announce(isBrowserPreview() || isBrowserGuest() ? [uiText("Este workspace fica salvo apenas neste navegador. Exporte um ZIP para manter uma cópia.")] : [], await openWith(idb, init));
