@@ -208,9 +208,9 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 #### Tipos
 
 - @modelcontextprotocol/sdk — `apps/remote/src/auth.ts:9`
-- @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:13`
+- @strukt/mcp — `apps/mcp` — `apps/remote/src/app.ts:14`
 - @strukt/server — `apps/server` — `apps/remote/src/hostedAi.ts:28`
-- @strukt/workspace — `packages/workspace` — `apps/remote/src/app.ts:15`
+- @strukt/workspace — `packages/workspace` — `apps/remote/src/app.ts:16`
 - express — `apps/remote/src/accountDirectory.ts:1`
 - ws — `apps/remote/src/collaboration.ts:11`
 
@@ -390,6 +390,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 - ../build/loadingBudget — `apps/web/e2e/production-loading.spec.ts:1`
 - ./analytics.css — `apps/web/src/analytics/ConsentView.tsx:5`
+- ../../public/posts/como-funciona-o-github.json?raw — `apps/web/src/app/postDiagram.test.ts:2`
 - ./board.css — `apps/web/src/board/BoardView.tsx:30`
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`
