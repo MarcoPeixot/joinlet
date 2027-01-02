@@ -209,16 +209,26 @@ export async function loadIcon(name: string): Promise<IconDef | null> {
   return icon;
 }
 
+/** Everyone whose file did not download asks again together: one clock, however many icons are on screen. */
+const late = new Set<() => void>();
+let round: ReturnType<typeof setTimeout> | undefined;
+
 /** Loads what the screen draws with icons. While a file of them does not download, asks again every 5 s. Returns how to stop. */
 export function untilDrawn<T>(load: () => Promise<T>, draw: (value: T) => void, waiting?: () => void): () => void {
-  let timer: ReturnType<typeof setTimeout>, stopped = false;
+  let stopped = false;
   const ask = () => void load().then((value) => { if (!stopped) draw(value); }, () => {
     if (stopped) return;
     waiting?.();
-    timer = setTimeout(ask, 5000);
+    late.add(ask);
+    round ??= setTimeout(() => {
+      round = undefined;
+      const all = [...late];
+      late.clear();
+      for (const again of all) again();
+    }, 5000);
   });
   ask();
-  return () => { stopped = true; clearTimeout(timer); };
+  return () => { stopped = true; late.delete(ask); };
 }
 
 /** Synchronous cache read: undefined = not loaded yet, null = unknown icon. */

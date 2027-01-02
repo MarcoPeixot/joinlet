@@ -56,7 +56,9 @@ export function DiagramMiniMap({ open }: { open: boolean }) {
     edges: edges.filter((edge) => !edge.hidden && edge.data).map((edge) => (edge.data as EdgeData).edge),
   }), [nodes, edges, diagram]);
   const [icons, setIcons] = useState<Record<string, IconDef | null>>({});
-  useEffect(() => untilDrawn(() => loadDiagramIcons(model), setIcons), [model]);
+  // Not on every change: dragging makes a new model for each frame.
+  const names = nodes.map((node) => node.data.el.icon ?? '').join('\n');
+  useEffect(() => untilDrawn(() => loadDiagramIcons(model), setIcons), [names]);
   const miniature = useMemo(() => {
     if (!nodes.length) return null;
     const rects = Object.fromEntries(nodes.map(({ id, x, y, w, h }) => [id, { x, y, w, h }]));
