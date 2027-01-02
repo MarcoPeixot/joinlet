@@ -25,7 +25,8 @@ export interface ArchScan {
 }
 
 /** Reads `.arch` for sending: one bad file never stops the others. */
-export async function scanArch(arch: string): Promise<ArchScan> {
+export async function scanArch(arch: string, tries = 5): Promise<ArchScan> {
+  let moved = false;
   const texts = new Map<string, string>(), leftOut = new Map<string, Reason>(), inodes = new Map<string, string>();
   const visit = async (relative: string): Promise<void> => {
     const entries = await readdir(join(arch, relative), { withFileTypes: true }).catch((error) => {
@@ -49,11 +50,13 @@ export async function scanArch(arch: string): Promise<ArchScan> {
         else if (info.size > MAX_FILE) leftOut.set(path, 'large');
         else texts.set(path, await readFile(join(arch, path), 'utf8'));
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') leftOut.set(path, 'unreadable');
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') moved = true; else leftOut.set(path, 'unreadable');
       }
     }
   };
   await visit('');
+  // Renamed after its folder was listed, a file turns up under neither name and would pass for deleted: look again.
+  if (moved && tries > 1) return scanArch(arch, tries - 1);
   const isLeftOut = (path: string) => leftOut.has('') || path.split('/').some((_, index, parts) => leftOut.has(parts.slice(0, index + 1).join('/')));
   return { texts, leftOut, isLeftOut, inodes };
 }
