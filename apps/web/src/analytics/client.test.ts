@@ -39,6 +39,17 @@ describe('consented analytics v2', () => {
     vi.stubGlobal('navigator',{globalPrivacyControl:true});c.setAnalyticsConsent('allowed');expect(c.analyticsConsent()).toBe('declined');expect(events()).toEqual([]);
     vi.stubGlobal('navigator',{doNotTrack:'0'});c.setAnalyticsConsent('allowed');const key='joinlet:analytics:v2';const value=JSON.parse(storage.get(key)!);storage.set(key,JSON.stringify({...value,expires:0}));expect(c.analyticsConsent()).toBeNull();
   });
+  it('keeps the answer for the visit when the browser does not store it, so the question closes',async()=>{
+    const c=await import('./client');const no=()=>{throw Error('blocked');};vi.stubGlobal('localStorage',{getItem:no,setItem:no,removeItem:no});
+    c.setAnalyticsConsent('declined');expect(c.analyticsConsent()).toBe('declined');
+    c.setAnalyticsConsent('allowed');expect(c.analyticsConsent()).toBe('allowed');await vi.waitFor(()=>expect(events()).toHaveLength(1));
+  });
+  it('the answer of this visit wins over the stored one when the new one cannot be stored',async()=>{
+    const c=await import('./client');c.setAnalyticsConsent('allowed');await vi.waitFor(()=>expect(events()).toHaveLength(1));
+    vi.stubGlobal('localStorage',{getItem:(k:string)=>storage.get(k)??null,setItem:()=>{throw Error('full');},removeItem:(k:string)=>storage.delete(k)});
+    c.setAnalyticsConsent('declined');expect(c.analyticsConsent()).toBe('declined');
+    c.trackAnalytics('export_generated',false,{format:'zip'});await new Promise(done=>setTimeout(done,20));expect(events()).toHaveLength(1);
+  });
   it('never interrupts work when storage is unavailable',async()=>{
     const c=await import('./client');vi.stubGlobal('localStorage',{getItem:()=>{throw Error('blocked');},setItem:()=>{throw Error('blocked');}});expect(()=>c.trackAnalytics('content_saved',false,{kind:'doc'})).not.toThrow();expect(()=>c.setAnalyticsConsent('allowed')).not.toThrow();
   });
