@@ -54,7 +54,15 @@ describe('icon names as people write them', () => {
 
   it('finds a library by its name with "js", and does not take another one for the brand before it', async () => {
     for (const library of ['React', 'Express', 'Nuxt', 'Angular', 'Svelte', 'D3', 'Mongoose', 'Tailwind', 'TensorFlow']) for (const written of [`${library}.js`, `${library}JS`]) expect(await loadIcon(written), written).toEqual(await loadIcon(library));
-    for (const written of ['GoJS', 'CJS', 'xjs', 'r.js', 'net.js', 'ArrowJS', 'CanvasJS', 'Glide.js', 'Tether.js', 'Velocity.js']) expect(await loadIcon(written), written).toBeNull();
+    for (const written of ['airbrake-js', 'airtable.js', 'Asciidoctor.js', 'Auth0.js', 'AureliaJS', 'BiomeJS', 'BitcoinJS', 'CapacitorJS', 'CesiumJS', 'ClerkJS', 'clickhouse-js', 'CodeMirrorJS',
+      'contentful.js', 'Cucumber.js', 'dgraph-js', 'ECharts.js', 'Elasticsearch.js', 'elevenlabs-js', 'EthereumJS', 'FFmpeg.js', 'firebase-js', 'huggingface.js', 'ImmerJS', 'Inertia.js', 'KafkaJS',
+      'keycloak-js', 'KeystoneJS', 'LangChain.js', 'LangGraph.js', 'Less.js', 'Mailgun.js', 'Mapbox.js', 'MapillaryJS', 'minio-js', 'misskey-js', 'mixpanel-js', 'MQTT.js', 'nats.js', 'npmjs',
+      'ollama-js', 'ONNX.js', 'OpenCV.js', 'opentelemetry-js', 'paypal-js', 'PinoJS', 'Polkadot.js', 'PostCSS.js', 'posthog-js', 'pusher-js', 'Redis.js', 'rollbar.js', 'sass.js', 'sentry-js', 'SharpJS',
+      'supabase-js', 'surrealdb.js', 'swagger-js', 'VuetifyJS']) {
+      expect(await loadIcon(written), written).not.toBeNull();
+      expect(await loadIcon(written), written).toEqual(await loadIcon(written.replace(/[.-]?js$/i, '')));
+    }
+    for (const written of ['GoJS', 'CJS', 'xjs', 'r.js', 'net.js', 'ArrowJS', 'CanvasJS', 'ElkJS', 'Glide.js', 'ShellJS', 'Tether.js', 'Velocity.js']) expect(await loadIcon(written), written).toBeNull();
   });
 
   it('draws a nickname, and gives up on an unknown name, without downloading the whole brand package', async () => {

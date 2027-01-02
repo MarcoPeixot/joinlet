@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const FILES = /\/assets\/(lucide|simple-subset|iconNames|simple-icons|logos-subset|gcp|specialist-icons)-[\w-]+\.js/;
+const FILE_NAMES = ['lucide', 'simple-subset', 'iconNames', 'simple-icons', 'logos-subset', 'gcp', 'specialist-icons'];
+const FILES = new RegExp(`/assets/(${FILE_NAMES.join('|')})-[\\w-]+\\.js`);
 /** At least one name from each of them. */
 const ICONS = ['archive-restore', 'rails', 'zotero', 'aws-ec2', 'gcp:cloud-run', 'domain:qubit'];
 
@@ -38,6 +39,16 @@ test('an icon whose file did not arrive shows "?", comes by itself later, and do
   };
   await exportSvg();
   await expect(page.getByText('Sem conexão com o Joinlet.')).toBeVisible();
+
+  // The whole screen asks again once every 5 s, and dragging a card does not start that over at each frame.
+  let asked = 0;
+  page.on('request', (request) => { if (FILES.test(request.url())) asked++; });
+  const card = (await page.locator('#canvas .react-flow__node').first().boundingBox())!;
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.down();
+  for (let step = 1; step <= 60; step++) await page.mouse.move(card.x + card.width / 2 + step * 2, card.y + card.height / 2);
+  await page.mouse.up();
+  expect(asked).toBeLessThanOrEqual(2 * FILE_NAMES.length);
 
   await page.unroute(FILES);
   const downloading = page.waitForEvent('download');

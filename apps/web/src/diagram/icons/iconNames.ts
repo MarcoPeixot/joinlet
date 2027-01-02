@@ -97,10 +97,14 @@ export const isBrand = (slug: string): boolean => slugs.has(slug);
 /** Common words: the brand they would lead to writes its name another way (`.NET`, `.ENV`, Apache Arrow). */
 const WORDS = new Set(['ant', 'arrow', 'env', 'net', 'storm']);
 /** Libraries also written with "js" at the end. Not a rule for every brand: GoJS is not Go, and CanvasJS is not Canvas. */
-const JS = new Set(('aframe angular astro axios babel bootstrap bun chai cheerio cypress d3 deno docusaurus electron esbuild ethers expo express '
-  + 'fastify gatsby graphql grunt gsap gulp hexo hono htmx ionic jasmine jest jquery koa konva leaflet lit lodash marko mermaid meteor mobx '
-  + 'mocha mongoose nunjucks nuxt passport pinia plotly preact prisma pug puppeteer qwik react redux relay remix sequelize solid stencil '
-  + 'stimulus storybook strapi stripe svelte swiper tailwind tensorflow typeorm vite webpack xstate zod').split(' '));
+const JS = new Set(('aframe airbrake airtable angular asciidoctor astro aurelia auth0 axios babel biome bitcoin bootstrap bun capacitor cesium '
+  + 'chai cheerio clerk clickhouse codemirror contentful cucumber cypress d3 deno dgraph docusaurus echarts elasticsearch electron '
+  + 'elevenlabs esbuild ethereum ethers expo express fastify ffmpeg firebase gatsby graphql grunt gsap gulp hexo hono htmx '
+  + 'huggingface immer inertia ionic jasmine jest jquery kafka keycloak keystone koa konva langchain langgraph leaflet less lit '
+  + 'lodash mailgun mapbox mapillary marko mermaid meteor minio misskey mixpanel mobx mocha mongoose mqtt nats npm nunjucks nuxt '
+  + 'ollama onnx opencv opentelemetry passport paypal pinia pino plotly polkadot postcss posthog preact prisma pug puppeteer '
+  + 'pusher qwik react redis redux relay remix rollbar sass sentry sequelize sharp solid stencil stimulus storybook strapi stripe '
+  + 'supabase surrealdb svelte swagger swiper tailwind tensorflow typeorm vite vuetify webpack xstate zod').split(' '));
 
 /** The name the registry resolves for one it does not: a nickname or a brand's title, punctuation aside. The `+` of `Google+` may be left out too. */
 export function iconNamed(written: string): string | undefined {
