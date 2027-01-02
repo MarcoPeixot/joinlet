@@ -137,12 +137,16 @@ test('two tabs of the local app restoring the same item bring it back once', asy
     await tab.goto(`${stack.owner}/app/`);
     await expect(restore[index]!).toBeVisible();
   }
-  // The second tab's write is held until the first is done: both decided on the same trash.
+  // The second tab's restore is held until the first is done: both decided on the same trash. Its other writes go on:
+  // held in its place, one of them let the second tab look at the trash again, already empty.
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   let waiting = () => {};
   const asked = new Promise<void>((resolve) => { waiting = resolve; });
-  await tabs[1]!.route('**/api/workspace/batch', async (route) => { waiting(); await held; await route.continue(); });
+  await tabs[1]!.route('**/api/workspace/batch', async (route) => {
+    if (route.request().postData()!.includes('.joinlet-trash/')) { waiting(); await held; }
+    await route.continue();
+  });
   await restore[1]!.click();
   await asked;
   await restore[0]!.click();
