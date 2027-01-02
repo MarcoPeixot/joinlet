@@ -37,7 +37,6 @@ import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
 import { CodeDock } from './CodeDock';
 import { useSidebarYield } from './dockLayout';
-import { ExternalChangesBanner } from './ExternalChangesBanner';
 import { RepositorySyncGate } from './RepositorySyncGate';
 import { RightDock } from './RightDock';
 import { PageHeading } from './PageHeading';
@@ -52,6 +51,7 @@ const SketchView = lazyWithRetry(() => import('../sketch/SketchView').then((m) =
 const DocModal = lazyWithRetry(() => import('../panels/DocModal').then((m) => ({ default: m.DocModal })));
 /** Configurações (with the AI and GitHub sections) load the first time the dialog opens, then stay mounted for its exit animation. */
 const ChatPanel = lazyWithRetry(() => import('../chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
+const ExternalChangesBanner = lazyWithRetry(() => import('./ExternalChangesBanner').then((m) => ({ default: m.ExternalChangesBanner })));
 const RepositoryWatch = lazyWithRetry(() => import('../panels/repositoryWatch').then(m=>({default:m.RepositoryWatch})));
 const GithubPanel = lazyWithRetry(() => import('../panels/GithubPanel').then(m=>({default:m.GithubPanel})));
 const ShareDialog = lazyWithRetry(() => import('../share/ShareDialog').then((m) => ({ default: m.ShareDialog })));
@@ -212,6 +212,8 @@ export function AppShell() {
   );
   useEffect(() => startAnnouncements(), []);
   useEffect(() => seedPositions(diagramStore, requestFit, () => `${workspace.store.getState().source?.label}/${workspace.store.getState().diagram}`), []);
+  // Work kept in this browser only changes from another tab of it, which has nothing to ask: what it saved comes in by itself.
+  const inBrowser = useWorkspace((s) => s.source?.kind === 'indexeddb');
   const ready = phase.kind === 'ready';
   useEffect(() => ready ? keepSelection() : undefined, [ready]);
   useEffect(() => {
@@ -274,7 +276,7 @@ export function AppShell() {
           {!presenting && <RightDock />}
           {!presenting && <ChatDock />}
           {!presenting && <RepositoryDock />}
-          {!presenting && <ExternalChangesBanner />}
+          {!presenting && !inBrowser && <ChunkBoundary quiet><Suspense fallback={null}><ExternalChangesBanner /></Suspense></ChunkBoundary>}
           {!presenting && <CloudRepositoryWatch />}
           {!presenting && <RepositorySyncGate />}
         </div>

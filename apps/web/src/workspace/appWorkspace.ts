@@ -11,12 +11,16 @@ import { MANIFEST_PATH } from '@strukt/workspace';
 import type { StorageAdapter } from '@strukt/workspace';
 import { mergeManifestTexts } from './manifestMerge';
 import { folderNotices, retellKept } from './folder';
+import { joining } from './idb';
 import { createWorkspace } from './workspace';
 import { navigationPersistence } from './navigation';
 import type { WorkspaceState } from './workspace';
 import { errorText } from '../i18n/errors';
 
 export const workspace = createWorkspace(diagramStore, { navigation: navigationPersistence });
+joining.list = mergeManifestTexts;
+// A tab left open across a publish can load nothing more: of the other files, the last save stays.
+joining.load = () => import('./join').then((m) => m.join, () => null);
 const liveSource = () => isCollaborativeSource(workspace.store.getState().source?.label);
 
 // Typing in the Código panel belongs to the diagram it was typed in: commit it before anything switches.
@@ -90,8 +94,10 @@ export async function useKeptVersion({ adapter, path, copy, listed }: KeptCopy):
 
 // Answered or kept in another tab of this folder: the list here follows.
 globalThis.addEventListener?.('storage', (event) => {
-  const adapter = event.key?.startsWith('joinlet:kept:') ? workspace.storage() : null;
-  if (!adapter) return;
+  const adapter = workspace.storage();
+  // Work kept in this browser, and another tab saved it (`idb.ts`).
+  if (adapter?.kind === 'indexeddb' && event.key?.startsWith('joinlet:touched:')) void externalWatcher.check();
+  if (!adapter || !event.key?.startsWith('joinlet:kept:')) return;
   keptCopies.setState(({ list }) => ({ list: list.filter((c) => c.adapter !== adapter) }));
   void retellKept.get(adapter)?.();
 });

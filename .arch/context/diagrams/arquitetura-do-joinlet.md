@@ -208,7 +208,7 @@
 - `Agents`: `apps/mcp/src/server.ts#L55` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
-- `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
+- `Browser`: `apps/web/src/workspace/idb.ts#L64` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
 - `Browser`: `apps/web/src/workspace/boot.ts#L826` — trecho esperado: `export function shouldWarnOnUnload`

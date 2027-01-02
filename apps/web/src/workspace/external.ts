@@ -61,9 +61,10 @@ const pace = (adapter: StorageAdapter | null): [base: number, max: number] =>
 
 /**
  * Notices when something else (an agent, the git checkout, another editor) writes into the open
- * folder workspace: it compares the file stamps of `.arch/` with the ones it last saw. Adapters
- * without `stamps()` (IndexedDB, memory) simply have no watcher. `outside()` compares text, so the
- * app's own writes never look external and someone else's are not lost by crossing them.
+ * folder workspace: it compares the file stamps of `.arch/` with the ones it last saw. Kept in this
+ * browser, what writes is another tab. Adapters without `stamps()` (memory) simply have no watcher.
+ * `outside()` compares text, so the app's own writes never look external and someone else's are not
+ * lost by crossing them.
  */
 export function createExternalWatcher(options: ExternalWatcherOptions): ExternalWatcher {
   const limits = (): [number, number] => {

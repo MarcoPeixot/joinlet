@@ -23,7 +23,7 @@
     "Browser": [
       {
         "contains": "createIdbAdapter",
-        "line": 56,
+        "line": 64,
         "path": "apps/web/src/workspace/idb.ts",
         "snippet": "791105a1"
       },

@@ -38,7 +38,8 @@ export interface StorageAdapter {
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart
-   * on disk. Adapters without it (memory, IndexedDB) disable the external-change watcher.
+   * on disk; IndexedDB has a single one, for what its other tabs saved. Adapters without it (memory)
+   * disable the external-change watcher.
    */
   stamps?(): Promise<Record<string, number>>;
   /** Of these paths, those holding text this app neither read nor wrote: someone else's. */
