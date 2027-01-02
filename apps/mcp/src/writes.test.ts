@@ -223,6 +223,30 @@ describe('diagrams, deleting and planning', () => {
     await close();
   });
 
+  it('a copy that may be the only one stays, and the agent hears of the refusal whatever happens to the copy', async () => {
+    const { ws, call, file, person, close } = await open();
+    const { batch, remove } = ws.adapter, refusal = 'Another Joinlet process is writing this repository.';
+    let refusals = Infinity;
+    ws.adapter.batch = async (changes) => {
+      if (refusals-- > 0) throw new StorageConflict(refusal);
+      await batch!(changes);
+    };
+    ws.adapter.remove = async (path) => { if (path.startsWith('.joinlet-trash/')) throw Error('disk'); await remove(path); };
+    expect(textOf(await call('delete_item', { kind: 'doc', slug: 'notas' }))).toBe(refusal);
+    // A conflict is still tried again.
+    refusals = 1;
+    expect(isErrorOf(await call('delete_item', { kind: 'doc', slug: 'notas' }))).toBe(false);
+    ws.adapter.remove = remove;
+    // Deleted, and before something else failed someone made another one with its name.
+    const list = await file('strukt.json'), text = await file('diagrams/a.strukt.json'), had = (await listTrash(ws.adapter)).length;
+    ws.onSaved = async () => { await person('strukt.json', list); await person('diagrams/a.strukt.json', '{"version":1,"nodes":[]}'); throw Error('later'); };
+    expect(textOf(await call('delete_item', { kind: 'diagram', slug: 'a' }))).toBe('later');
+    const [copy, ...others] = await listTrash(ws.adapter);
+    expect(others).toHaveLength(had);
+    expect(await ws.adapter.read(`.joinlet-trash/${copy!.id}/diagrams/a.strukt.json`)).toBe(text);
+    await close();
+  });
+
   it('saves a planned state without touching the current diagram', async () => {
     const { ws, call, file, close } = await open();
     const before = await file('diagrams/a.strukt.json');

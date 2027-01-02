@@ -1,7 +1,7 @@
 import { itemCardId, reconcileBoard } from './board';
 import type { Board } from './board';
 import { flowsPath } from './flows';
-import { ITEM_LIST, MANIFEST_PATH, itemPaths } from './manifest';
+import { ITEM_LIST, MANIFEST_PATH, itemPaths, parseManifest } from './manifest';
 import type { ItemKind } from './manifest';
 import { perspectivesPath } from './perspectives';
 import { uniqueSlug } from './slug';
@@ -75,15 +75,17 @@ async function removeEntry(adapter: StorageAdapter, id: string, tries = 1): Prom
 
 /**
  * Copies an item into the trash (before it is removed). `live` holds what an open editor has and the files could not
- * take (a full workspace). The result takes the copy back, for an item that was not removed after all.
+ * take (a full workspace). The result takes the copy back, for an item that was not removed after all: only if it is
+ * still listed and on disk, and nobody wrote into the copy since (a live room in another process does, `rescue`).
  */
 export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, entry: Omit<TrashEntry, 'extra' | 'title' | 'folder'>, live?: Record<string, string>): Promise<() => Promise<void>> {
   const item = data.manifest[ITEM_LIST[entry.kind]].find((found) => found.slug === entry.slug);
   if (!item) throw new Error(`Item inexistente: ${entry.slug}`);
   await adapter.write(`${TRASH_DIR}/.gitignore`, '*\n');
+  const copy = new Map<string, string>();
   for (const path of filesOf(entry.kind, entry.slug)) {
     const text = live?.[path] ?? await adapter.read(path);
-    if (text !== null) await adapter.write(`${TRASH_DIR}/${entry.id}/${path}`, text);
+    if (text !== null) copy.set(`${TRASH_DIR}/${entry.id}/${path}`, text);
   }
   const extra = entry.kind !== 'diagram' ? undefined : {
     evidence: data.evidence?.[entry.slug], concerns: data.concerns?.filter((concern) => concern.diagram === entry.slug),
@@ -92,10 +94,17 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
   const cardId = itemCardId(entry.kind, entry.slug);
   const overview = { card: data.board.cards.find((card) => card.id === cardId), connections: data.board.connections.filter((line) => line.from === cardId || line.to === cardId) };
   const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}), overview };
-  await adapter.write(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
+  copy.set(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
+  for (const [path, text] of copy) await adapter.write(path, text);
   // Someone else writing in this moment keeps what is expired here a while longer: no reason to refuse a deletion.
   await emptyTrash(adapter, 'expired').catch(() => {});
-  return async () => { for (const path of ['item.json', ...filesOf(entry.kind, entry.slug)]) await adapter.remove(`${TRASH_DIR}/${entry.id}/${path}`); };
+  return async () => {
+    const { manifest } = parseManifest((await adapter.read(MANIFEST_PATH)) ?? '');
+    if (!manifest[ITEM_LIST[entry.kind]].some((found) => found.slug === entry.slug) || await adapter.read(itemPaths(entry.kind, entry.slug)[0]!) === null) return;
+    for (const [path, text] of copy) if (await adapter.read(path) !== text) return;
+    // `item.json` first: without it nobody sees an entry half removed.
+    for (const path of [...copy.keys()].reverse()) await adapter.remove(path);
+  };
 }
 
 /** Puts the card where it was, with its lines to whatever is still on the Overview. */

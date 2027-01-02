@@ -57,6 +57,23 @@ describe('trash', () => {
     expect((await listTrash(adapter)).map((entry) => entry.id)).toEqual(['new']);
   });
 
+  it('takes a copy back only while the item is there and nobody wrote into the copy', async () => {
+    const left = async (act: (adapter: StorageAdapter) => unknown) => {
+      const { adapter, data } = await withDoc('text');
+      const takeBack = await putInTrash(adapter, data, { id: 'a', kind: 'doc', slug: 'ata', deletedAt: new Date().toISOString() });
+      await act(adapter);
+      await takeBack().catch(() => {});
+      return (await adapter.list()).filter((path) => path.startsWith('.joinlet-trash/a/'));
+    };
+    expect(await left(() => {})).toEqual([]);
+    // What a live room in another process left there when it saw the item gone for a moment.
+    expect(await left((adapter) => adapter.write(TEXT, 'text typed'))).toEqual([TEXT, META]);
+    expect(await left((adapter) => adapter.remove('docs/ata.md'))).toEqual([TEXT, META]);
+    expect(await left((adapter) => writeFiles(adapter, workspaceFiles(newWorkspace('t'))))).toEqual([TEXT, META]);
+    // Half removed, it is no entry: restoring it would bring back an item without its text.
+    expect(await left((adapter) => { const { remove } = adapter; adapter.remove = async (path) => { if (path === TEXT) throw Error('disk'); await remove(path); }; })).toEqual([TEXT]);
+  });
+
   it('an item stays back when its entry cannot be cleaned afterwards', async () => {
     const adapter = await trashed();
     expect((await restoreTrash({ ...adapter, remove: async () => { throw Error('offline'); } }, 'a'))?.slug).toBe('ata');
