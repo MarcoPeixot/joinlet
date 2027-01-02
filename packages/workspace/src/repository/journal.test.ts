@@ -1,10 +1,17 @@
 import {it,expect,vi} from 'vitest';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {chmod,mkdir,mkdtemp,readdir,readFile,realpath,rm,stat,utimes,writeFile} from 'node:fs/promises';
+import {readFileSync,statSync} from 'node:fs';
+import {chmod,link,mkdir,mkdtemp,readdir,readFile,realpath,rm,stat,utimes,writeFile} from 'node:fs/promises';
+import {Worker} from 'node:worker_threads';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createFsAdapter} from '../fs';
+import {StorageConflict} from '../storage';
 import {journaledBatch} from './journal';
+
+vi.mock('node:fs/promises',async original=>{const fs=await original<{link:typeof link}>();return {...fs,link:vi.fn(fs.link)};});
+vi.mock('node:fs',async original=>{const fs=await original<{statSync:typeof statSync}>();return {...fs,statSync:vi.fn(fs.statSync)};});
 
 /** A batch during which another program writes `b`, after every file was compared and before `b` is replaced. */
 async function writtenInBetween(run:(root:string,batch:ReturnType<typeof journaledBatch>)=>Promise<void>) {
@@ -88,4 +95,87 @@ it('recover removes the temporaries a crash left, not one being written now',asy
   await expect(stat(old)).rejects.toThrow('ENOENT');
   expect((await stat(fresh)).isFile()).toBe(true);
  });
+});
+
+/** A folder whose two files count the batches stored, and its lock. */
+async function counted(run:(add:()=>Promise<void>,lock:string,count:()=>Promise<number[]>)=>Promise<void>) {
+ await inRepository(async(root,journals)=>{
+  const adapter=createFsAdapter(root);for(const path of ['a','b'])await adapter.write(path,'0');
+  await mkdir(journals,{recursive:true});
+  const add=async()=>{const now=await adapter.read('a');await adapter.batch!(['a','b'].map(path=>({path,text:String(Number(now)+1),expected:now})));};
+  await run(add,join(journals,createHash('sha256').update(await realpath(root)).digest('hex')+'.lock'),async()=>[Number(await adapter.read('a')),Number(await adapter.read('b'))]);
+ });
+}
+/** A process that is running, other than this one, and one that has already ended. */
+const livePid=String(process.ppid),deadPid=String(spawnSync(process.execPath,['--version']).pid);
+
+it('whoever looks at the lock always finds who is writing',async()=>{
+ await counted(async(add,lock)=>{
+  const looks=new Int32Array(new SharedArrayBuffer(8));
+  const watcher=new Worker(`const {readFileSync}=require('node:fs'),{workerData:{lock,looks},parentPort}=require('node:worker_threads'),seen=new Set();
+   while(!Atomics.load(looks,1))try{seen.add(readFileSync(lock,'utf8'));Atomics.add(looks,0,1);}catch{}
+   parentPort.postMessage([...seen]);`,{eval:true,workerData:{lock,looks}});
+  const seen=new Promise(done=>watcher.once('message',done));
+  while(Atomics.load(looks,0)<300)await add();
+  Atomics.store(looks,1,1);
+  expect(await seen).toEqual([String(process.pid)]);
+ });
+});
+
+it('two writers are never in together, even when both find a lock left by a process that died',async()=>{
+ await counted(async(add,lock,count)=>{
+  let stored=0;
+  for(let round=0;round<60;round++){
+   if(round%2)await writeFile(lock,deadPid);
+   for(const result of await Promise.allSettled([add(),add(),add()]))if(result.status==='fulfilled')stored++;else expect(result.reason).toBeInstanceOf(StorageConflict);
+   expect(await count()).toEqual([stored,stored]);
+  }
+  expect(stored).toBeGreaterThanOrEqual(60);
+ });
+});
+
+it.each([
+ // name, what the lock holds, seconds since it was made, whether the folder can be written
+ ['a process that is writing',livePid,0,false],
+ ['an older version, which has just created it and not yet written its number','',0,false],
+ ['an older version that stopped right there','',3,true],
+ ['the same, and the clock was set back since','',-3600,true],
+ ['a process that died',deadPid,0,true],
+ ['a process that died, whose number another program has now',livePid,660,true],
+] as const)('a lock left by %s',async(_name,text,age,free)=>{
+ await counted(async(add,lock,count)=>{
+  await writeFile(lock,text);const made=new Date(Date.now()-age*1000);await utimes(lock,made,made);
+  if(free)await add();else await expect(add()).rejects.toThrow(StorageConflict);
+  expect(await count()).toEqual(free?[1,1]:[0,0]);
+  expect(await readdir(join(lock,'..'))).toHaveLength(free?0:1);
+ });
+});
+
+// Microseconds between two processes: forced here, because they are too short to come up by themselves.
+it('a lock that was gone when it was looked at, and that someone took right after, is not removed',async()=>{
+ await counted(async(add,lock,count)=>{
+  await writeFile(lock,livePid);
+  vi.mocked(statSync).mockImplementationOnce(()=>{throw Object.assign(new Error('gone'),{code:'ENOENT'});});
+  await expect(add()).rejects.toThrow(StorageConflict);
+  expect([await readFile(lock,'utf8'),await count()]).toEqual([livePid,[0,0]]);
+ });
+});
+
+it('an abandoned lock is removed in the same step it is looked at: the next one there is someone else\'s',async()=>{
+ await counted(async(add,lock)=>{
+  let next:string|undefined;await writeFile(lock,deadPid);
+  vi.mocked(statSync).mockImplementationOnce(()=>{queueMicrotask(()=>{try{next=readFileSync(lock,'utf8');}catch{}});return {mtimeMs:Date.now()} as ReturnType<typeof statSync>;});
+  await add();
+  expect(next).not.toBe(deadPid);
+ });
+});
+
+it('where the disk has no links, the folder is still locked and released',async()=>{
+ vi.mocked(link).mockRejectedValue(Object.assign(new Error('not supported'),{code:'ENOTSUP'}));
+ try {await counted(async(add,lock,count)=>{
+  await add();await add();
+  expect(await count()).toEqual([2,2]);
+  await writeFile(lock,livePid);
+  await expect(add()).rejects.toThrow(StorageConflict);
+ });} finally {vi.mocked(link).mockReset();}
 });

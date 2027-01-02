@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { constants, readFileSync, renameSync, rmSync } from 'node:fs';
-import { access, chmod, stat, mkdir, readFile, writeFile, rm, open, realpath, rename } from 'node:fs/promises';
+import { constants, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { access, chmod, stat, mkdir, readFile, writeFile, rm, link, realpath, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { StorageAdapter } from '../storage';
@@ -48,20 +48,46 @@ export async function swapFile(target:string,text:string|null,expected?:string|n
   }finally{await rm(temporary,{force:true});}
 }
 
+const errno=(error:unknown)=>(error as NodeJS.ErrnoException).code;
+
+/** Whether whoever made the lock may still be writing; `null` when it is already gone. */
+function isHeld(lock:string):boolean|null {
+  let text='',made=0;
+  try{made=statSync(lock).mtimeMs;text=readFileSync(lock,'utf8');}
+  catch(error){if(errno(error)==='ENOENT')return null;}
+  const pid=Number(text);
+  // Older versions create it empty and write their number right after. No batch takes ten minutes: by then the number is another program's.
+  if(Math.abs(Date.now()-made)>(pid>0?600_000:2_000))return false;
+  if(!(pid>0))return true;
+  try{process.kill(pid,0);return true;}catch{return false;}
+}
+
+/** Takes the lock, or refuses. It is born with this process's number: found empty, it would pass for abandoned. */
+async function takeLock(directory:string,lock:string):Promise<void> {
+  const mine=join(directory,`.joinlet-${crypto.randomUUID()}.tmp`),pid=String(process.pid);
+  try{
+    await writeFile(mine,pid,{mode:0o600});
+    for(let tries=0;tries<5;tries++){
+      try{
+        // Where the disk has no links (FAT) it is born empty, as in older versions.
+        await link(mine,lock).catch(error=>{if(errno(error)==='EEXIST')throw error;return writeFile(lock,pid,{mode:0o600,flag:'wx'});});
+        return;
+      }catch(error){if(errno(error)!=='EEXIST')throw error;}
+      const held=isHeld(lock);
+      if(held)break;
+      // No `await` since it was read: two processes that find the same abandoned lock do not remove each other's.
+      if(held===false)rmSync(lock,{force:true});
+    }
+    throw new StorageConflict('Another Joinlet process is writing this repository.');
+  }finally{await rm(mine,{force:true}).catch(()=>{});}
+}
+
 /** Per-repository durable journal outside Git. CAS recovery never overwrites a subsequent user edit nor refuses. */
 export function journaledBatch(adapter: StorageAdapter, root: string, guard: (path: string) => Promise<void>) {
   return async (changes: FileMutation[]) => {
     const {directory,lock,journal}=await journalPaths(root);
     await mkdir(directory,{recursive:true,mode:0o700});
-    let handle;
-    try{handle=await open(lock,'wx',0o600);await handle.writeFile(String(process.pid));}
-    catch(error){
-      if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-      const pid=Number(await readFile(lock,'utf8').catch(()=>''));let alive=false;
-      if(Number.isSafeInteger(pid)&&pid>0)try{process.kill(pid,0);alive=true;}catch{}
-      if(alive)throw new StorageConflict('Another Joinlet process is writing this repository.');
-      await rm(lock,{force:true});handle=await open(lock,'wx',0o600);await handle.writeFile(String(process.pid));
-    }
+    await takeLock(directory,lock);
     /** Replaces `path` only while it still holds `expected`; `false` leaves it as someone else wrote it. */
     const replace=async(path:string,text:string|null,expected:string|null)=>{
       const target=join(root,path);await guard(target);
@@ -104,6 +130,6 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
         throw error;
       }
       await rm(journal,{force:true});
-    }finally{await handle.close();await rm(lock,{force:true});}
+    }finally{await rm(lock,{force:true});}
   };
 }
