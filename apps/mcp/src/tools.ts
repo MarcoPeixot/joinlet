@@ -7,7 +7,7 @@ import type { DiagramOp } from '@strukt/core';
 import { parseDiagramJson, printDiagramJson } from '@strukt/json';
 import { arrangeSimple, autoLayout, compositionOps, fitsFullLayout, suggestComposition, sequenceMessages } from '@strukt/layout';
 import { checkProposal, opSignatures, planSnapshot } from '@strukt/ops';
-import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, removeItem, putInTrash, listTrash, ITEM_LIST, docPath, StorageConflict, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
+import { addItem, applyEntity, applyRelation, architectureMarkdown, checkStageMeta, createVersion, diagramElement, focusedContext, followRelationIds, graphNeighbors, graphPath, renameFlowSteps, renameItem, removeItem, putInTrash, listTrash, ITEM_LIST, itemPaths, docPath, StorageConflict, searchModel, exceedsDriftBytes, validEvidencePath, withSnippet, writeVersion, TEMPLATES, emptyLibrary, templateFromDiagram, parseLibrary, printLibrary } from '@strukt/workspace';
 import type { Evidence } from '@strukt/workspace';
 import { readRepositoryFile } from '@strukt/workspace/health';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -756,14 +756,18 @@ export function registerTools(server: McpServer, ws: McpWorkspace, hosted = fals
       // What someone is typing in it goes to the file first, so the trash holds it.
       // A sketch has no live room.
       const release = kind === 'sketch' ? undefined : await ws.sealItem?.(kind, slug);
-      let touched: string[] | undefined;
+      let touched: string[] | undefined, takeBack: (() => Promise<void>) | undefined;
       try {
         await refresh(ws);
         // shortcut: a change made after the agent read is not refused here; the trash keeps the newest content.
         const before = ws.data;
-        if (ws.adapter.trash !== false) await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() }, release?.live);
+        if (ws.adapter.trash !== false) takeBack = await putInTrash(ws.adapter, before, { id: randomUUID(), kind, slug, deletedAt: new Date().toISOString() }, release?.live);
         ws.data = removeItem(before, kind, slug);
         touched = await save(ws, before);
+      } catch (error) {
+        // Its file is still there, so it was not deleted: with a copy in the trash it would come back twice.
+        if (takeBack && await ws.adapter.read(itemPaths(kind, slug)[0]!) !== null) await takeBack();
+        throw error;
       } finally {
         await release?.(touched !== undefined);
       }

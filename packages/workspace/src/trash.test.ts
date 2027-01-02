@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMemoryAdapter, writeFiles } from './storage';
+import { StorageConflict, createMemoryAdapter, writeFiles } from './storage';
 import type { StorageAdapter } from './storage';
 import { emptyTrash, listTrash, putInTrash, restoreTrash } from './trash';
 import { loadWorkspace, newWorkspace, workspaceFiles } from './workspace';
@@ -48,6 +48,15 @@ describe('trash', () => {
     expect(await adapter.read('.joinlet-trash/a/docs/ata.md')).toBe('typed');
   });
 
+  it('takes a new entry also while what is past its days cannot be removed', async () => {
+    const { adapter, data } = await withDoc('x');
+    const busy: StorageAdapter = { ...adapter, remove: async () => { throw new StorageConflict('busy'); } };
+    const put = (id: string, days: number) => putInTrash(busy, data, { id, kind: 'doc', slug: 'ata', deletedAt: new Date(Date.now() - days * 86_400_000).toISOString() });
+    await put('old', 31);
+    await put('new', 0);
+    expect((await listTrash(adapter)).map((entry) => entry.id)).toEqual(['new']);
+  });
+
   it('an item stays back when its entry cannot be cleaned afterwards', async () => {
     const adapter = await trashed();
     expect((await restoreTrash({ ...adapter, remove: async () => { throw Error('offline'); } }, 'a'))?.slug).toBe('ata');
@@ -60,6 +69,12 @@ describe('trash', () => {
     expect(await adapter.read(TEXT)).toBe('text');
     await emptyTrash(crossing(adapter, 'after', META, () => adapter.write(META, ''), 2));
     expect((await adapter.list()).filter((path) => path.startsWith('.joinlet-trash/a/'))).toEqual([]);
+  });
+
+  it('emptying asks a remote host for the trash alone, not for the whole workspace once per entry', async () => {
+    const adapter = await trashed();
+    await emptyTrash({ ...adapter, snapshot: async () => { throw Error('whole workspace'); } });
+    expect(await listTrash(adapter)).toEqual([]);
   });
 
   describe('a restore that crosses with another change', () => {

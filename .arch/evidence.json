@@ -593,7 +593,7 @@
         "contains": "'@strukt/ops'",
         "line": 9,
         "path": "apps/mcp/src/tools.ts",
-        "snippet": "5a613493"
+        "snippet": "5409993a"
       }
     ],
     "edge:repo_4c5a34d0f0b789→repo_e27f3faa9152db": [
@@ -2233,7 +2233,7 @@
     "Architecture": [
       {
         "contains": "export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise<void> {",
-        "line": 14,
+        "line": 15,
         "path": "packages/workspace/src/repository/transaction.ts",
         "snippet": "1a7b6b4f"
       }
