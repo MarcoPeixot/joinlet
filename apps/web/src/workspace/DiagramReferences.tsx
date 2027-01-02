@@ -11,7 +11,10 @@ import { useWorkspace } from './appWorkspace';
 const thumbnails = new WeakMap<DiagramSnapshot, Partial<Record<Theme, Promise<string | null>>>>();
 function thumbnail(snapshot: DiagramSnapshot, theme: Theme) {
   const cache = thumbnails.get(snapshot) ?? {};
-  cache[theme] ??= import('../board/thumbnail').then((m) => m.diagramThumbnail(snapshot, theme));
+  cache[theme] ??= import('../board/thumbnail').then((m) => m.diagramThumbnail(snapshot, theme)).catch((error: unknown) => {
+    delete cache[theme]; // The next one shown tries again.
+    throw error;
+  });
   thumbnails.set(snapshot, cache);
   return cache[theme]!;
 }

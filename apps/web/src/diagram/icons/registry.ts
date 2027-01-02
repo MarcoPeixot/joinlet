@@ -71,26 +71,45 @@ const PROVIDER_FALLBACK: [string, string][] = [
   ['k8s-', 'si:kubernetes'],
 ];
 
-export const ICON_SUGGESTIONS = [
-  ...Object.keys(ALIASES),
-  'server', 'database', 'user', 'users', 'globe', 'shield', 'lock', 'key', 'cloud', 'box', 'layers', 'cpu',
-  'redis', 'postgresql', 'mysql', 'mongodb', 'docker', 'kubernetes', 'nginx', 'react', 'graphql', 'rabbitmq',
-  'elasticsearch', 'stripe', 'github', 'slack', 'python', 'go',
-  'aws-ec2', 'aws-lambda', 'aws-s3', 'aws-rds', 'aws-api-gateway', 'aws-dynamodb', 'aws-sqs', 'aws-sns',
-  'microsoft-azure', 'terraform',
-].sort();
-
 const cache = new Map<string, IconDef | null>();
-let lucideIcons: Promise<Record<string, IconNode>> | null = null;
-let simpleIcons: Promise<Map<string, SimpleBrand>> | null = null;
-let subsetIcons: Promise<Record<string, SimpleBrand>> | null = null;
-let logoSet: Promise<IconifyJSON> | null = null;
+
+/**
+ * A file of icons, downloaded once, when first needed. The browser keeps one that failed for as long as the page is
+ * open, so the next try asks for it at another address (in Safari a new `#` is not enough, and the error does not say
+ * which file it was: the address comes from the code that asks for it).
+ */
+function file<T>(load: () => Promise<T>): () => Promise<T> {
+  let loading: Promise<T> | undefined, ask = load;
+  const again = () => {
+    const path = /\bimport\(["'`](.+?)["'`]\)/.exec(String(load))?.[1];
+    if (!path) return load();
+    const url = new URL(path, import.meta.url);
+    url.searchParams.set('t', String(Date.now())); // What Vite itself calls a newer copy of a file.
+    // The last step is what each `load` below takes from its file.
+    return import(/* @vite-ignore */ url.href).then((mod) => mod.default ?? mod.icons ?? mod);
+  };
+  return () => loading ??= ask().catch((error: unknown) => {
+    loading = undefined;
+    ask = again;
+    throw error;
+  });
+}
+
+type SimpleBrand = { path: string; hex: string };
 type CloudIconSet = Record<string, { viewBox: string; body: string; darkBody?: string }>;
-const cloudSets = new Map<string, Promise<CloudIconSet>>();
-const cloudLoaders: Record<string, () => Promise<CloudIconSet>> = {
-  aws: () => import('./cloud/aws.json').then((mod) => mod.default),
-  azure: () => import('./cloud/azure.json').then((mod) => mod.default),
-  gcp: () => import('./cloud/gcp.json').then((mod) => mod.default),
+
+const lucide = file(() => import('lucide').then((mod) => mod.icons as unknown as Record<string, IconNode>));
+/** The brands the app references (`scripts/build-icon-subset.ts`), a few hundred KB instead of the whole package. */
+const simpleSubset = file(() => import('./simple-subset.json').then((mod) => mod.default as Record<string, SimpleBrand>));
+/** The whole simple-icons package, only for a brand outside the subset. */
+const simple = file(() => import('simple-icons') as unknown as Promise<Record<string, SimpleBrand>>);
+const logos = file(() => import('./logos-subset.json').then((mod) => mod.default as IconifyJSON));
+const specialist = file(() => import('./specialist-icons.json').then((mod) => mod.default));
+const iconNames = file(() => import('./iconNames'));
+const clouds = {
+  aws: file<CloudIconSet>(() => import('./cloud/aws.json').then((mod) => mod.default)),
+  azure: file<CloudIconSet>(() => import('./cloud/azure.json').then((mod) => mod.default)),
+  gcp: file<CloudIconSet>(() => import('./cloud/gcp.json').then((mod) => mod.default)),
 };
 
 export const iconKey = (name: string) => name.trim().toLowerCase();
@@ -98,42 +117,9 @@ export const iconKey = (name: string) => name.trim().toLowerCase();
 export const plainName = (name: string) =>
   name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\+/g, 'plus').replace(/#/g, 'sharp').replace(/[^a-z0-9]/g, '');
 
-function lucide(): Promise<Record<string, IconNode>> {
-  lucideIcons ??= import('lucide').then((mod) => mod.icons as unknown as Record<string, IconNode>);
-  return lucideIcons;
-}
-
 /** The PascalCase keys lucide names resolve through (deprecated aliases included), for the picker's catalog. */
 export async function lucideKeys(): Promise<string[]> {
   return Object.keys(await lucide());
-}
-
-type SimpleBrand = { path: string; hex: string };
-
-/** The brands the app references (`scripts/build-icon-subset.ts`), a few hundred KB instead of the whole package. */
-function simpleSubset(): Promise<Record<string, SimpleBrand>> {
-  subsetIcons ??= import('./simple-subset.json').then((mod) => mod.default as Record<string, SimpleBrand>);
-  return subsetIcons;
-}
-
-/** The whole simple-icons package, only for a brand outside the subset. */
-function simple(): Promise<Map<string, SimpleBrand>> {
-  simpleIcons ??= import('simple-icons').then((mod) => {
-    const map = new Map<string, SimpleBrand>();
-    for (const value of Object.values(mod)) {
-      if (value && typeof value === 'object' && 'slug' in value && 'path' in value && 'hex' in value) {
-        const icon = value as { slug: string; path: string; hex: string };
-        map.set(icon.slug, icon);
-      }
-    }
-    return map;
-  });
-  return simpleIcons;
-}
-
-function logos(): Promise<IconifyJSON> {
-  logoSet ??= import('./logos-subset.json').then((mod) => mod.default as IconifyJSON);
-  return logoSet;
 }
 
 const escapeAttr = (value: string | number) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
@@ -159,10 +145,8 @@ async function fromLucide(name: string): Promise<IconDef | null> {
   return node ? lineIcon(node) : null;
 }
 
-const iconNames = () => import('./iconNames');
-
 async function fromSimple(slug: string): Promise<IconDef | null> {
-  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? ((await iconNames()).isBrand(slug) ? (await simple()).get(slug) : undefined);
+  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? ((await iconNames()).isBrand(slug) ? own(await simple(), `si${pascal(slug)}`) : undefined);
   if (!icon) return null;
   return { viewBox: '0 0 24 24', body: `<path d="${escapeAttr(icon.path)}"/>`, mode: 'fill', color: `#${icon.hex}` };
 }
@@ -189,18 +173,8 @@ async function fromLogos(name: string): Promise<IconDef | null> {
   return { viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${w} ${h}`, body: scopeIds(icon.body, `logos-${key}-`), mode: 'color' };
 }
 
-async function fromCloud(provider: string, name: string): Promise<IconDef | null> {
-  const loader = own(cloudLoaders, provider);
-  if (!loader) return null;
-  let loading = cloudSets.get(provider);
-  if (!loading) {
-    loading = loader().catch((error: unknown) => {
-      cloudSets.delete(provider);
-      throw error;
-    });
-    cloudSets.set(provider, loading);
-  }
-  const icon = own(await loading, name);
+async function fromCloud(provider: keyof typeof clouds, name: string): Promise<IconDef | null> {
+  const icon = own(await clouds[provider](), name);
   return icon ? {
     viewBox: icon.viewBox,
     body: scopeIds(icon.body, `cloud-${provider}-${name}-`),
@@ -212,15 +186,14 @@ async function fromCloud(provider: string, name: string): Promise<IconDef | null
 async function resolve(key: string): Promise<IconDef | null> {
   const target = own(ALIASES, key) ?? key;
   if (target.startsWith('domain:')) {
-    const pack = await import('./specialist-icons.json');
-    const icon = pack.default.find(entry => entry.name === target);
+    const icon = (await specialist()).find(entry => entry.name === target);
     return icon ? { viewBox: '0 0 24 24', body: icon.body, mode: 'stroke' } : null;
   }
   if (target.startsWith('lucide:')) return fromLucide(target.slice('lucide:'.length));
   if (target.startsWith('si:')) return fromSimple(target.slice('si:'.length));
   if (target.startsWith('logos:')) return fromLogos(target.slice('logos:'.length));
   const cloud = /^(aws|azure|gcp):(.+)$/.exec(target);
-  if (cloud) return fromCloud(cloud[1]!, cloud[2]!);
+  if (cloud) return fromCloud(cloud[1] as keyof typeof clouds, cloud[2]!);
   const direct = (await fromLucide(key)) ?? (await fromSimple(plainName(key))) ?? (await fromLogos(key));
   if (direct) return direct;
   const other = PROVIDER_FALLBACK.find(([prefix]) => key.startsWith(prefix))?.[1] ?? (await iconNames()).iconNamed(key);
@@ -234,6 +207,18 @@ export async function loadIcon(name: string): Promise<IconDef | null> {
   const icon = await resolve(key);
   cache.set(key, icon);
   return icon;
+}
+
+/** Loads what the screen draws with icons. While a file of them does not download, asks again every 5 s. Returns how to stop. */
+export function untilDrawn<T>(load: () => Promise<T>, draw: (value: T) => void, waiting?: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>, stopped = false;
+  const ask = () => void load().then((value) => { if (!stopped) draw(value); }, () => {
+    if (stopped) return;
+    waiting?.();
+    timer = setTimeout(ask, 5000);
+  });
+  ask();
+  return () => { stopped = true; clearTimeout(timer); };
 }
 
 /** Synchronous cache read: undefined = not loaded yet, null = unknown icon. */

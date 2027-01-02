@@ -19,6 +19,9 @@ export function templatePreview(template: DiagramTemplate, theme: Theme): Promis
     const icons = await renderer.loadDiagramIcons(snapshot.model);
     const svg = renderer.renderDiagramSvg(snapshot.model, snapshot.layout, { theme, icons, router: layout.eraserRouter, padding: 12 });
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }).catch((error: unknown) => {
+    delete cache[theme]; // The next one shown tries again.
+    throw error;
   });
   cache[theme] = pending;
   previews.set(template, cache);

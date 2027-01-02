@@ -1,5 +1,5 @@
 import { COLOR_MODES, CONNECTORS, DIRECTIONS, SHAPES, STYLE_MODES, TYPEFACES } from '@strukt/core';
-import { ICON_SUGGESTIONS } from '../diagram/icons/registry';
+import { ICON_SUGGESTIONS } from '../diagram/icons/suggestions';
 
 export interface JsonCompletion {
   label: string;
