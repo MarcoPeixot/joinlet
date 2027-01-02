@@ -427,8 +427,8 @@
 - `repo_3b4e3efd29cd13`: `apps/web/package.json#L62` — trecho esperado: `"tailwindcss": "^4.3.3",`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-cloud-icons.py#L1` — trecho esperado: `"""Import official cloud SVG packs from an extracted directory (see docs/third-party/cloud-icons.md)."""`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L1` — trecho esperado: `/**`
-- `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L15` — trecho esperado: `'node:fs'`
-- `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L16` — trecho esperado: `'node:path'`
+- `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L18` — trecho esperado: `'node:fs'`
+- `repo_3b4e3efd29cd13`: `apps/web/scripts/build-icon-subset.ts#L19` — trecho esperado: `'node:path'`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-logos-subset.ts#L1` — trecho esperado: `/**`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-logos-subset.ts#L8` — trecho esperado: `'node:fs'`
 - `repo_3b4e3efd29cd13`: `apps/web/scripts/build-lucide-categories.ts#L1` — trecho esperado: `/**`
