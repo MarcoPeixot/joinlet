@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,4 +32,14 @@ it.each([['write', { text: 'meu' }], ['removal', { remove: true }]])('a %s over 
   expect(reply.status).toBe(409);
   expect(((await reply.json()) as { error: string }).error).toContain('mudou fora do Joinlet');
   expect(await readFile(join(root, '.arch/docs/a.md'), 'utf8')).toBe('de fora');
+});
+
+it('a file above 1 MB is saved and removed, though the request also brings the text it had', async () => {
+  const app = createApp({ ai: null, selectedRepo: { get: () => root, set: async () => {} } });
+  const big = 'x'.repeat(1_100_000);
+  for (const [expected, text] of [['um', big], [big, `${big}!`], [`${big}!`, null]] as const) {
+    const reply = await app.request('/api/workspace/batch', { method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost' }, body: JSON.stringify({ dir: root, changes: [{ path: 'docs/a.md', text, expected }] }) });
+    expect(reply.status).toBe(200);
+  }
+  expect(existsSync(join(root, '.arch/docs/a.md'))).toBe(false);
 });

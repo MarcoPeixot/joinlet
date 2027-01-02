@@ -196,7 +196,8 @@ export function createApp({ accessPlan = SELF_HOSTED_PLAN, ai = null, settings, 
     await next();
   });
   app.use('/api/*', (c, next) => bodyLimit({
-    maxSize: ['/api/git/connect', '/api/share/prepare'].includes(c.req.path) ? 20 * 1024 * 1024 : c.req.path === '/api/integrations/publish' ? 5 * 1024 * 1024 : 1024 * 1024,
+    // A write of the workspace brings each file's text before and after: a sketch with an image passes 1 MB.
+    maxSize: ['/api/git/connect', '/api/share/prepare', '/api/workspace', '/api/workspace/batch'].includes(c.req.path) ? 20 * 1024 * 1024 : c.req.path === '/api/integrations/publish' ? 5 * 1024 * 1024 : 1024 * 1024,
     onError: (context) => context.json({ error: 'Corpo da requisição grande demais.' }, 413),
   })(c, next));
 

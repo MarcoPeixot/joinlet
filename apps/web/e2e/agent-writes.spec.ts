@@ -424,7 +424,7 @@ test('two tabs restoring the same item bring it back once', async ({ page, conte
     await restore(page, title).click();
     await expect.poll(async () => (await cloud.trash()).filter((path) => path.endsWith(`${title.toLowerCase()}.md`))).toEqual([]);
     release();
-    await expect(other.getByText('Este item já voltou.').last()).toBeVisible();
+    await expect(other.getByText('Este item já voltou ou foi apagado de vez.').last()).toBeVisible();
     await expect(row(other, title)).toBeVisible();
     await other.unroute('**/api/remote/workspace');
     expect((await cloud.list()).filter((path) => path.startsWith(`docs/${title.toLowerCase()}`))).toEqual([`docs/${title.toLowerCase()}.md`]);

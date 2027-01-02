@@ -62,10 +62,14 @@ export async function emptyTrash(adapter: StorageAdapter, which: 'expired' | 'al
   for (const entry of await entriesOf(adapter)) if (which === 'all' || expired(entry)) await removeEntry(adapter, entry.id);
 }
 
-async function removeEntry(adapter: StorageAdapter, id: string): Promise<void> {
-  for (const path of (await trashFiles(adapter)).filter((file) => file.startsWith(`${TRASH_DIR}/${id}/`))) {
-    await adapter.read(path); // a shared host only removes what was read
-    await adapter.remove(path);
+/** All at once: an entry half removed would come back without its text. What others changed meanwhile goes too. */
+async function removeEntry(adapter: StorageAdapter, id: string, tries = 1): Promise<void> {
+  const files = (await trashFiles(adapter)).filter((file) => file.startsWith(`${TRASH_DIR}/${id}/`));
+  try {
+    await writeBatch(adapter, await Promise.all(files.map(async (path) => ({ path, text: null, expected: await adapter.read(path) }))));
+  } catch (error) {
+    if (!(error instanceof StorageConflict) || tries === 4) throw error;
+    await removeEntry(adapter, id, tries + 1);
   }
 }
 
@@ -117,16 +121,28 @@ async function passOn(adapter: StorageAdapter, lines: Board['connections']): Pro
   }
 }
 
-/** Brings an item back; a name taken in the meantime gets another one. Returns the slug, or `null` when it is gone. */
-export async function restoreTrash(adapter: StorageAdapter, id: string): Promise<{ kind: ItemKind; slug: string } | null> {
+/**
+ * Brings an item back; a name taken in the meantime gets another one. Returns the slug, or `null` when it is gone.
+ * Someone else writing in the same moment makes it start over from what is there by then: `kept` is what it had read.
+ */
+export async function restoreTrash(adapter: StorageAdapter, id: string, kept?: { entry: TrashEntry; texts: (string | null)[]; tries: number }): Promise<{ kind: ItemKind; slug: string } | null> {
   const meta = `${TRASH_DIR}/${id}/item.json`;
   // Read before the list: whoever restores first changes it, and everyone else's write below is refused.
   const listed = await adapter.read(meta);
-  const entry = (await listTrash(adapter)).find((found) => found.id === id);
-  const loaded = entry && await loadWorkspace(adapter);
-  if (!entry || !loaded) return null;
+  const found = (await listTrash(adapter)).find((each) => each.id === id);
+  const entry = found ?? kept?.entry;
+  if (!entry) return null;
+  const texts = found ? await Promise.all(filesOf(entry.kind, entry.slug).map((path) => adapter.read(`${TRASH_DIR}/${id}/${path}`))) : kept!.texts;
+  // What the write below expects: nothing written after this read is undone by it.
+  const seen = new Map<string, string | null>();
+  const loaded = await loadWorkspace(adapter, async (path) => { const text = await adapter.read(path); seen.set(path, text); return text; });
+  if (!loaded) return null;
   const { data } = loaded;
   const key = ITEM_LIST[entry.kind];
+  // Out of the trash since the last try: someone else brought it back, or emptied it, and then `texts` is the last copy.
+  const same = (path: string, index: number) => texts[index] !== null && seen.get(path) === texts[index];
+  const back = () => data.manifest[key].some((item) => item.title === entry.title && filesOf(entry.kind, item.slug).some(same));
+  if (!found && (texts[0] === null || back())) return null;
   const files = await adapter.list();
   const taken = new Set(data.manifest[key].map((item) => item.slug));
   let slug = entry.slug;
@@ -146,26 +162,23 @@ export async function restoreTrash(adapter: StorageAdapter, id: string): Promise
     ...(extra.viewRelations ? { viewRelations: { ...data.shared.viewRelations, [slug]: extra.viewRelations as Record<string, string> } } : {}),
   };
   const changes: { path: string; text: string | null; expected: string | null }[] = [];
-  const paths = filesOf(entry.kind, entry.slug), renamed = filesOf(entry.kind, slug);
-  for (const [index, path] of paths.entries()) {
-    const text = await adapter.read(`${TRASH_DIR}/${id}/${path}`);
-    if (text !== null) changes.push({ path: renamed[index]!, text, expected: null });
-  }
+  for (const [index, path] of filesOf(entry.kind, slug).entries()) if (texts[index] !== null) changes.push({ path, text: texts[index]!, expected: null });
   // The workspace-wide files that change with the item: the list, the board and the sidecars.
   const before = workspaceFiles(data), after = workspaceFiles(next);
   for (const path of Object.keys(after)) {
     if (path !== MANIFEST_PATH && /^(diagrams|docs|sketches)\//.test(path)) continue;
-    if (before[path] !== after[path]) changes.push({ path, text: after[path]!, expected: await adapter.read(path) });
+    if (before[path] !== after[path]) changes.push({ path, text: after[path]!, expected: seen.get(path) ?? null });
   }
   // Last, so a write that fails on the way keeps the entry. Emptied, not removed: removing what is gone counts as done.
-  changes.push({ path: meta, text: '', expected: listed });
+  if (found) changes.push({ path: meta, text: '', expected: listed });
   try {
     await writeBatch(adapter, changes);
   } catch (error) {
-    if (error instanceof StorageConflict && !(await listTrash(adapter)).some((found) => found.id === id)) return null;
-    throw error;
+    const tries = (kept?.tries ?? 0) + 1;
+    if (!(error instanceof StorageConflict) || tries === 4) throw error;
+    return restoreTrash(adapter, id, { entry, texts, tries });
   }
-  await removeEntry(adapter, id);
-  await passOn(adapter, waiting);
+  // It is back: a cleaning that fails does not make it a failure.
+  await removeEntry(adapter, id).then(() => passOn(adapter, waiting)).catch(() => {});
   return { kind: entry.kind, slug };
 }
