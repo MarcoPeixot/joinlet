@@ -102,11 +102,13 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
   return async () => {
     const { manifest } = parseManifest((await adapter.read(MANIFEST_PATH)) ?? '');
     if (!manifest[ITEM_LIST[entry.kind]].some((found) => found.slug === entry.slug) || await adapter.read(itemPaths(entry.kind, entry.slug)[0]!) === null) return;
-    if (await adapter.read(listed) !== listing) return;
-    // Out of the list before the files are looked at: what a room writes into the copy from here on goes into the item
-    // too (`rescue`), and nobody sees an entry half removed.
+    const same = async () => { for (const [path, text] of copy) if (await adapter.read(path) !== text) return false; return true; };
+    // Stopping between leaving the list and coming back would hide what is in the copy: it only leaves if nobody wrote there.
+    if (await adapter.read(listed) !== listing || !await same()) return;
+    // Looked at again once it is out of the list: what a room writes into the copy from here on goes into the item too
+    // (`rescue`), and nobody sees an entry half removed.
     await adapter.remove(listed);
-    for (const [path, text] of copy) if (await adapter.read(path) !== text) return adapter.write(listed, listing);
+    if (!await same()) return adapter.write(listed, listing);
     for (const path of copy.keys()) await adapter.remove(path);
   };
 }
