@@ -1,5 +1,5 @@
 import { own } from '@strukt/core';
-import { plainName } from './registry';
+import { iconKey, plainName } from './registry';
 import index from './simple-index.json';
 
 /**
@@ -94,12 +94,22 @@ const titles = new Map([...brands.map(([slug, title]) => [plainName(title).repla
 
 export const isBrand = (slug: string): boolean => slugs.has(slug);
 
-/** The name the registry resolves for one it does not: a brand's title, punctuation and a final "js" aside, or a nickname. */
+/** Common words: the brand they would lead to writes its name another way (`.NET`, `.ENV`, Apache Arrow). */
+const WORDS = new Set(['ant', 'arrow', 'env', 'net', 'storm']);
+/** Libraries also written with "js" at the end. Not a rule for every brand: GoJS is not Go, and CanvasJS is not Canvas. */
+const JS = new Set(('aframe angular astro axios babel bootstrap bun chai cheerio cypress d3 deno docusaurus electron esbuild ethers expo express '
+  + 'fastify gatsby graphql grunt gsap gulp hexo hono htmx ionic jasmine jest jquery koa konva leaflet lit lodash marko mermaid meteor mobx '
+  + 'mocha mongoose nunjucks nuxt passport pinia plotly preact prisma pug puppeteer qwik react redux relay remix sequelize solid stencil '
+  + 'stimulus storybook strapi stripe svelte swiper tailwind tensorflow typeorm vite webpack xstate zod').split(' '));
+
+/** The name the registry resolves for one it does not: a nickname or a brand's title, punctuation aside. The `+` of `Google+` may be left out too. */
 export function iconNamed(written: string): string | undefined {
-  const name = plainName(written);
-  for (const key of [name, name.replace(/js$/, '')]) {
-    const slug = key && titles.get(key);
-    const found = own(NICKNAMES, key) ?? (slug ? `si:${slug}` : undefined);
+  const name = iconKey(written), library = plainName(name).replace(/js$/, '');
+  for (const word of [name, JS.has(library) ? library : '', name.replace(/\+/g, '')]) {
+    const key = plainName(word);
+    if (!key || WORDS.has(word)) continue;
+    const slug = slugs.has(key) ? key : titles.get(key);
+    const found = own(NICKNAMES, key) ?? (slug && `si:${slug}`);
     if (found) return found;
   }
   return undefined;

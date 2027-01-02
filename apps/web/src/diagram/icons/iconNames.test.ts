@@ -20,18 +20,21 @@ describe('icon names as people write them', () => {
     ['expressjs', 'si:express'],
     ['cassandra', 'si:apachecassandra'],
     ['tomcat', 'si:apachetomcat'],
+    ['Apache Arrow', 'si:apachearrow'],
     ['java', 'si:openjdk'],
     ['Pub/Sub', 'si:googlepubsub'],
     ['s3', 'logos:aws-s3'],
+    ['google+', 'si:google'],
+    ['Apple TV+', 'si:appletv'],
   ])('%s is %s', async (written, name) => {
     expect(await loadIcon(written)).toEqual(await loadIcon(name));
     expect(await loadIcon(written)).not.toBeNull();
   });
 
-  it('answers to the title of every brand, and to an Apache project without "Apache"', async () => {
+  it('answers to the title of every brand, and to an Apache project without "Apache" unless that is a common word', async () => {
     const lost: string[] = [];
     for (const title of index.map((brand) => brand[1]!).flatMap((title) => [title, title.replace(/^Apache (?=.)/, '')])) if (!(await loadIcon(title))) lost.push(title);
-    expect(lost).toEqual([]);
+    expect(lost).toEqual(['Ant', 'Arrow', 'Storm']);
   });
 
   it('answers to the technologies a repository scan names', async () => {
@@ -46,7 +49,12 @@ describe('icon names as people write them', () => {
   });
 
   it('leaves a generic word, or a name without letters, unknown: it is nobody’s logo', async () => {
-    for (const written of ['frontend', 'proxy', 'workers', 'pages', 'docs', 'messages', 'chart', 'notepad', '🚀', '--', ' ', 'constructor']) expect(await loadIcon(written), written).toBeNull();
+    for (const written of ['frontend', 'proxy', 'workers', 'pages', 'docs', 'messages', 'chart', 'notepad', 'net', 'Env', 'arrow', 'ant', 'storm', 'R#', '🚀', '--', ' ', 'constructor']) expect(await loadIcon(written), written).toBeNull();
+  });
+
+  it('finds a library by its name with "js", and does not take another one for the brand before it', async () => {
+    for (const library of ['React', 'Express', 'Nuxt', 'Angular', 'Svelte', 'D3', 'Mongoose', 'Tailwind', 'TensorFlow']) for (const written of [`${library}.js`, `${library}JS`]) expect(await loadIcon(written), written).toEqual(await loadIcon(library));
+    for (const written of ['GoJS', 'CJS', 'xjs', 'r.js', 'net.js', 'ArrowJS', 'CanvasJS', 'Glide.js', 'Tether.js', 'Velocity.js']) expect(await loadIcon(written), written).toBeNull();
   });
 
   it('draws a nickname, and gives up on an unknown name, without downloading the whole brand package', async () => {
