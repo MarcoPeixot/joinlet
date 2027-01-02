@@ -15,17 +15,21 @@ const NAME = 'como-funciona-o-github', TITLE = 'Como funciona o GitHub';
 const MISSING = 'O diagrama deste link não existe ou está com defeito.';
 
 let server: ChildProcess, origin: string, data: string;
+const start = async (env: Record<string, string>): Promise<[ChildProcess, string]> => {
+  const child = spawn('bun', [new URL('./fixtures/hosted.ts', import.meta.url).pathname], { env: { ...process.env, JOINLET_BROWSER_PASSWORD_ONLY: '1', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  return [child, await new Promise<string>((done, reject) => {
+    const timer = setTimeout(() => reject(Error('Hosted backend did not start')), 15_000);
+    child.stdout!.once('data', (chunk) => { clearTimeout(timer); done(String(chunk).trim()); });
+    child.once('exit', () => reject(Error('Backend exited')));
+  })];
+};
+const stop = async (child: ChildProcess | undefined) => { child?.kill('SIGTERM'); if (child?.exitCode === null) await new Promise((done) => child.once('exit', done)); };
 test.beforeAll(async () => {
   data = mkdtempSync(join(tmpdir(), 'joinlet-post-link-'));
   mkdirSync(join(data, 'posts'));
-  server = spawn('bun', [new URL('./fixtures/hosted.ts', import.meta.url).pathname], { env: { ...process.env, JOINLET_BROWSER_PASSWORD_ONLY: '1', JOINLET_BROWSER_OPTIONAL_LOGIN: '1', JOINLET_BROWSER_DATA: data }, stdio: ['ignore', 'pipe', 'inherit'] });
-  origin = await new Promise<string>((done, reject) => {
-    const timer = setTimeout(() => reject(Error('Hosted backend did not start')), 15_000);
-    server.stdout!.once('data', (chunk) => { clearTimeout(timer); done(String(chunk).trim()); });
-    server.once('exit', () => reject(Error('Backend exited')));
-  });
+  [server, origin] = await start({ JOINLET_BROWSER_OPTIONAL_LOGIN: '1', JOINLET_BROWSER_DATA: data });
 });
-test.afterAll(async () => { server?.kill('SIGTERM'); if (server?.exitCode === null) await new Promise((done) => server.once('exit', done)); });
+test.afterAll(() => stop(server));
 
 test.use({ locale: 'pt-BR', storageState: { cookies: [], origins: [] } });
 
@@ -43,9 +47,9 @@ const addNode = async (page: Page, name: string) => {
   await page.keyboard.press('Enter');
   await expect(node(page, name)).toBeVisible();
 };
-const signUp = async (page: Page) => {
+const signUp = async (page: Page, at = origin) => {
   const password = 'fixture-' + randomUUID();
-  await page.goto(`${origin}/app/?account=login`);
+  await page.goto(`${at}/app/?account=login`);
   await page.getByRole('button', { name: 'Criar uma conta' }).click();
   await page.getByLabel('E-mail', { exact: true }).fill(`${randomUUID()}@example.test`);
   await page.getByLabel('Senha', { exact: true }).fill(password);
@@ -53,6 +57,13 @@ const signUp = async (page: Page) => {
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Criar conta', exact: true })).toHaveCount(0);
   await expect(page.locator('#canvas')).toBeVisible(); // a phone keeps the sidebar closed
+};
+/** The owner's side of an invite: making one, and ending it. */
+const invite = async (page: Page, role: 'edit' | 'view', at = origin) => {
+  const { repo, csrf } = await (await page.request.get(`${at}/api/remote/session`)).json() as { repo: string; csrf: string };
+  const send = async (path: string, data: object) => (await (await page.request.post(`${at}/api/share/${path}`, { headers: { 'x-strukt-csrf': csrf, origin: at }, data: { repo, ...data } })).json()) as { invites: { id: string; url: string }[] };
+  const [made] = (await send('invites', { name: 'Time', role, ttl: '1h' })).invites;
+  return { url: made!.url, end: () => send('invites/revoke', { id: made!.id }) };
 };
 type Files = Record<string, string>;
 /** Every file this browser keeps, and every file the account's workspace has on the server. */
@@ -179,20 +190,94 @@ test('someone who signs in later is offered the copy only if they changed it', a
   await expect(offer).toContainText(TITLE);
 });
 
-test('a guest of someone else’s workspace gets it in their own browser', async ({ page, browser }) => {
+test('a guest of someone else’s workspace gets it in their own browser, also once the invite ended', async ({ page, browser }) => {
   await signUp(page);
-  const { repo, csrf } = await (await page.request.get(`${origin}/api/remote/session`)).json() as { repo: string; csrf: string };
-  const shared = await (await page.request.post(`${origin}/api/share/invites`, { headers: { 'x-strukt-csrf': csrf, origin }, data: { repo, name: 'Time', role: 'edit', ttl: '1h' } })).json() as { invites: { url: string }[] };
+  const { url, end } = await invite(page, 'edit');
   const context = await browser.newContext({ locale: 'pt-BR' }), guest = await context.newPage();
-  await guest.goto(shared.invites[0]!.url);
+  await guest.goto(url);
   await expect(nav(guest)).toBeVisible();
   const before = await inAccount(page);
   await guest.goto(link(NAME));
   await expect(nodes(guest)).toHaveCount(8);
   await expect(guest.getByRole('button', { name: 'Entrar na conta' })).toBeVisible();
+  await addNode(guest, 'Meu passo');
+  await saved(guest);
   await guest.waitForTimeout(1500);
   expect(await inAccount(page)).toEqual(before);
+  await end();
+  await guest.goto(`${origin}/app/`);
+  await expect(guest.getByText('Este convite foi revogado')).toBeVisible();
+  await guest.goto(link(NAME));
+  await expect(node(guest, 'Meu passo')).toBeVisible();
   await context.close();
+});
+
+test('who can only read a workspace is told so, and is not asked to add to it', async ({ page, browser }) => {
+  // An install that asks for an account: nobody has a workspace of this browser to send the guest to.
+  const [child, at] = await start({});
+  const context = await browser.newContext({ locale: 'pt-BR' }), guest = await context.newPage();
+  await signUp(page, at);
+  await guest.goto((await invite(page, 'view', at)).url);
+  await expect(nav(guest)).toBeVisible();
+  await guest.goto(`${at}/app/?post=${NAME}`);
+  await expect(guest.getByText('Este workspace está em modo somente leitura.')).toBeVisible();
+  await expect(guest.getByRole('dialog')).toHaveCount(0);
+  await expect(guest).not.toHaveURL(/post=/);
+  await context.close();
+  await stop(child);
+});
+
+// A link that opens a new tab, clicked twice: both visits start before either has made the copy.
+for (const stuck of [false, true]) test(`two clicks in a row on a first visit make one copy, with what was edited in both tabs${stuck ? ' (the first one stuck half-way)' : ''}`, async ({ context }) => {
+  const one = await context.newPage(), two = await context.newPage();
+  let free = () => {}, arrived = () => {};
+  const held = new Promise<void>((done) => { free = done; }), halfway = new Promise<void>((done) => { arrived = done; });
+  // Between reading the list and making the copy, the first tab downloads this file.
+  if (stuck) await one.route('**/assets/join-*.js', async (route) => { arrived(); await held; await route.continue(); });
+  const first = one.goto(link(NAME));
+  await (stuck ? halfway : two.waitForTimeout(150));
+  await two.goto(link(NAME));
+  if (stuck) await expect(nodes(two)).toHaveCount(8, { timeout: 3000 }).catch(() => {}); // it waits, instead of making its own
+  free();
+  await first;
+  for (const page of [one, two]) await expect(nodes(page)).toHaveCount(8);
+  await addNode(one, 'Na primeira aba');
+  await saved(one);
+  await addNode(two, 'Na segunda aba');
+  await saved(two);
+  await expect(node(one, 'Na segunda aba')).toBeVisible();
+  await expect(node(two, 'Na primeira aba')).toBeVisible();
+  await one.close();
+  await two.close();
+
+  const back = await context.newPage();
+  await back.goto(link(NAME));
+  await expect(node(back, 'Na primeira aba')).toBeVisible();
+  await expect(node(back, 'Na segunda aba')).toBeVisible();
+  await expect(nodes(back)).toHaveCount(10);
+  const files = await inBrowser(back);
+  expect(diagrams(files).map((item) => item.title)).toEqual(['Exemplo', TITLE]);
+  expect(Object.keys(files).filter((path) => path.startsWith('diagrams/') && path.endsWith('.strukt.json'))).toHaveLength(2);
+});
+
+test('while it opens, what is behind it cannot be changed', async ({ page }) => {
+  let arrive = () => {};
+  const slow = new Promise<void>((done) => { arrive = done; });
+  await page.route('**/posts/*.json', async (route) => { await slow; await route.continue(); });
+  await page.goto(link(NAME));
+  // The editor is already there, with the example in it.
+  const add = (await page.getByRole('button', { name: 'Adicionar nó (N)', includeHidden: true }).boundingBox())!;
+  await expect(page.getByText('Abrindo workspace…')).toBeVisible();
+  const before = await readFile(page, 'diagrams/exemplo.strukt.json');
+  await page.mouse.click(add.x + add.width / 2, add.y + add.height / 2);
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+  await page.keyboard.press('n');
+  await page.waitForTimeout(1500); // longer than a save takes to leave
+  expect(await readFile(page, 'diagrams/exemplo.strukt.json')).toBe(before);
+  arrive();
+  await expect(nodes(page)).toHaveCount(8);
+  await expect(page.getByText('Abrindo workspace…')).toHaveCount(0);
 });
 
 for (const [lang, notice, example] of [['pt-BR', MISSING, 'Exemplo'], ['en', 'The diagram in this link does not exist or is damaged.', 'Example']] as const)
@@ -239,13 +324,18 @@ test('the diagram only comes from our own address, under a plain name', async ({
 for (const height of [780, 664]) test.describe(`a phone of 390 by ${height}`, () => {
   test.use({ viewport: { width: 390, height }, hasTouch: true, isMobile: true });
 
-  test('shows the whole diagram as it opens, with nothing over it', async ({ page }) => {
-    // As in production, where a first visit is asked about metrics: the card covers a third of the screen.
+  // As in production, where a first visit is asked about metrics: the card covers a third of the screen.
+  test.beforeEach(async ({ page }) => {
     await page.route('**/app/?post=*', async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, body: (await response.text()).replace('<head>', '<head><meta name="joinlet-analytics" content="/telemetry"><meta name="joinlet-analytics-source" content="editor">') });
     });
     await page.route('**/telemetry/**', (route) => route.fulfill({ json: { version: 2, consent: null } }));
+  });
+  const question = (page: Page) => page.getByRole('button', { name: 'Permitir métricas' });
+  const firstVisit = (page: Page) => page.getByText('Este workspace fica salvo apenas neste navegador.');
+
+  test('shows the whole diagram as it opens, with nothing over it', async ({ page }) => {
     // A slow network, and a tap while it loads.
     let arrive = () => {};
     const slow = new Promise<void>((done) => { arrive = done; });
@@ -256,11 +346,25 @@ for (const height of [780, 664]) test.describe(`a phone of 390 by ${height}`, ()
     arrive();
     await expectWhole(page);
     // The question and the first-visit notice come with the first touch.
-    const question = page.getByRole('button', { name: 'Permitir métricas' });
-    await expect(question).toHaveCount(0);
+    await expect(question(page)).toHaveCount(0);
     await node(page, 'Servidores Git').tap();
-    await expect(question).toBeVisible();
-    await expect(page.getByText('Este workspace fica salvo apenas neste navegador.')).toBeVisible();
+    await expect(question(page)).toBeVisible();
+    await expect(firstVisit(page)).toBeVisible();
+  });
+
+  test('a link to no diagram says so until there was time to read it, even if the screen is touched', async ({ page }) => {
+    await page.goto(link('nao-existe'));
+    await expect(page.getByText(MISSING)).toBeVisible();
+    await expect(page).not.toHaveURL(/post=/);
+    for (let taps = 0; taps < 3; taps++) {
+      await page.touchscreen.tap(195, 300);
+      await page.waitForTimeout(700);
+      const { x, y, width, height } = (await page.getByText(MISSING).boundingBox())!;
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.textContent, [x + width / 2, y + height / 2])).toBe(MISSING);
+    }
+    await expect(page.getByText(MISSING)).toHaveCount(0);
+    await expect(question(page)).toBeVisible();
+    await expect(firstVisit(page)).toBeVisible();
   });
 
   test('shows it whole in an account too, added now or already there', async ({ page }) => {

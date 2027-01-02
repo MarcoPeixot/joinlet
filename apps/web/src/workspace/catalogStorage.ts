@@ -94,7 +94,7 @@ export async function updateCatalog(change: (current: WorkspaceCatalog | null) =
   return catalog;
 }
 
-export async function rememberWorkspace(location: WorkspaceLocation, name: string, id?: string): Promise<void> {
+export async function rememberWorkspace(location: WorkspaceLocation, name: string, id?: string, beside = false): Promise<void> {
   const current = await loadCatalog();
   let existing: WorkspaceEntry | undefined;
   for (const entry of current?.entries ?? []) {
@@ -103,7 +103,8 @@ export async function rememberWorkspace(location: WorkspaceLocation, name: strin
       && (at.handle === location.handle || await location.handle.isSameEntry?.(at.handle))) existing = entry;
   }
   const now = Date.now();
-  const catalog = await updateCatalog((catalog) => {
+  let opened = '';
+  await updateCatalog((catalog) => {
     const entries = catalog?.entries ?? [];
     const match = existing ?? entries.find((entry) => {
       const at = entry.location;
@@ -111,9 +112,9 @@ export async function rememberWorkspace(location: WorkspaceLocation, name: strin
         : location.kind === 'browser' && at.kind === 'browser' ? at.namespace === location.namespace
         : location.kind === 'repository' && at.kind === 'repository' ? at.root === location.root : false;
     });
-    const activeId = match?.id ?? id ?? crypto.randomUUID();
-    const next = { id: activeId, name, location, createdAt: match?.createdAt ?? now, lastOpenedAt: now };
-    return { version: 1, activeId, entries: [...entries.filter((entry) => entry.id !== activeId), next] };
+    opened = match?.id ?? id ?? crypto.randomUUID();
+    const next = { id: opened, name, location, createdAt: match?.createdAt ?? now, lastOpenedAt: now };
+    return { version: 1, activeId: (beside && catalog?.activeId) || opened, entries: [...entries.filter((entry) => entry.id !== opened), next] };
   });
-  catalogStore.setState({ activeId: catalog.activeId });
+  catalogStore.setState({ activeId: opened });
 }

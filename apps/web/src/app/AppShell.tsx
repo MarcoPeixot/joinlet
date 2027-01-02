@@ -32,7 +32,7 @@ import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
 import { NewVersionNotice } from './NewVersionNotice';
-import { catalogStore, useCatalog } from '../workspace/catalog';
+import { useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
 import { CodeDock } from './CodeDock';
@@ -44,6 +44,7 @@ import { PageHeading } from './PageHeading';
 import { Sidebar, SidebarToggle } from './Sidebar';
 import { TopBar } from './TopBar';
 import { useSaveKeyGuard } from './useSaveKeyGuard';
+import { editorCovered } from './useShortcuts';
 import { isBrowserGuest } from '../settings/publicAccess';
 
 /** The Markdown editor (CodeMirror's markdown/html/css/js grammars) only loads when a doc is opened. */
@@ -221,9 +222,7 @@ export function AppShell() {
   useEffect(() => ready ? keepSelection() : undefined, [ready]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const projects = catalogStore.getState();
-      if (projects.open || projects.creating || projects.busy) return;
+      if (event.defaultPrevented || editorCovered()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         toggleSidebar();
