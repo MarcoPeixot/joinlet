@@ -1,4 +1,4 @@
-import { journaledBatch, recoverJournal, swapFile } from './repository/journal';
+import { journalFolder, journaledBatch, recoverJournal, swapFile } from './repository/journal';
 import { assertBetaManifest } from './beta';
 import { constants } from 'node:fs';
 import { access, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
@@ -161,6 +161,7 @@ export function createFsAdapter(archDir: string, { skipUnreadable = false } = {}
   return Object.assign(adapter, {
     async recover() {
       await sweepTemporaries(root);
+      await sweepTemporaries(journalFolder());
       await recoverJournal(adapter, root, guard);
     },
     async swap(path: string, text: string | null, expected?: string | null) {

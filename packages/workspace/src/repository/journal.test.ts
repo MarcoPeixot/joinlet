@@ -86,14 +86,16 @@ it.each([
 });
 
 it('recover removes the temporaries a crash left, not one being written now',async()=>{
- await inRepository(async root=>{
-  await mkdir(join(root,'docs'));
-  const old=join(root,'docs',`.joinlet-${crypto.randomUUID()}.tmp`),fresh=join(root,`.joinlet-${crypto.randomUUID()}.tmp`);
-  await writeFile(old,'x');await writeFile(fresh,'x');
-  const past=new Date(Date.now()-120_000);await utimes(old,past,past);
-  await createFsAdapter(root).recover();
-  await expect(stat(old)).rejects.toThrow('ENOENT');
-  expect((await stat(fresh)).isFile()).toBe(true);
+ await inRepository(async(root,journals)=>{
+  for(const folder of [join(root,'docs'),journals]){
+   await mkdir(folder,{recursive:true});
+   const old=join(folder,`.joinlet-${crypto.randomUUID()}.tmp`),fresh=join(folder,`.joinlet-${crypto.randomUUID()}.tmp`);
+   await writeFile(old,'x');await writeFile(fresh,'x');
+   const past=new Date(Date.now()-120_000);await utimes(old,past,past);
+   await createFsAdapter(root).recover();
+   await expect(stat(old)).rejects.toThrow('ENOENT');
+   expect((await stat(fresh)).isFile()).toBe(true);
+  }
  });
 });
 
@@ -142,9 +144,10 @@ it.each([
  ['the same, and the clock was set back since','',-3600,true],
  ['a process that died',deadPid,0,true],
  ['a process that died, whose number another program has now',livePid,660,true],
+ ['someone it cannot read, so that may be writing',null,3,false],
 ] as const)('a lock left by %s',async(_name,text,age,free)=>{
  await counted(async(add,lock,count)=>{
-  await writeFile(lock,text);const made=new Date(Date.now()-age*1000);await utimes(lock,made,made);
+  await writeFile(lock,text??livePid);if(text===null)await chmod(lock,0);const made=new Date(Date.now()-age*1000);await utimes(lock,made,made);
   if(free)await add();else await expect(add()).rejects.toThrow(StorageConflict);
   expect(await count()).toEqual(free?[1,1]:[0,0]);
   expect(await readdir(join(lock,'..'))).toHaveLength(free?0:1);
@@ -178,4 +181,29 @@ it('where the disk has no links, the folder is still locked and released',async(
   await writeFile(lock,livePid);
   await expect(add()).rejects.toThrow(StorageConflict);
  });} finally {vi.mocked(link).mockReset();}
+});
+
+// A computer that sleeps in the middle of a batch for over ten minutes: another program takes the lock before it goes on.
+it.each([
+ // when it slept, what an interrupted batch had left there
+ ['while it undid an interrupted one','read',[{path:'b',text:'new',expected:'older'}]],
+ ['while it compared the files','read',null],
+ ['between two files','guard',null],
+] as const)('a batch that wakes up after another program took the folder touches nothing more: %s',async(_name,at,left)=>{
+ await inRepository(async(root,journals)=>{
+  const disk=createFsAdapter(root),prefix=join(journals,createHash('sha256').update(await realpath(root)).digest('hex'));
+  for(const path of ['a','b'])await disk.write(path,'old');
+  await mkdir(journals,{recursive:true});if(left)await writeFile(prefix+'.json',JSON.stringify(left));
+  // The other one undid what was half done and is writing now.
+  const sleep=async(path:string)=>{
+   if(!path.endsWith('b'))return;
+   await writeFile(join(root,'a'),'old');await writeFile(prefix+'.json','theirs');
+   await writeFile(prefix+'.lock',livePid);const later=new Date(Date.now()+660_000);await utimes(prefix+'.lock',later,later);
+  };
+  const adapter=at==='read'?{...disk,read:async(path:string)=>{await sleep(path);return disk.read(path);}}:disk;
+  await expect(journaledBatch(adapter,root,at==='guard'?sleep:async()=>{})(['a','b'].map(path=>({path,text:'new',expected:'old'})))).rejects.toThrow(StorageConflict);
+  expect([await disk.read('a'),await disk.read('b')]).toEqual(['old','old']);
+  expect([await readFile(prefix+'.json','utf8'),await readFile(prefix+'.lock','utf8')]).toEqual(['theirs',livePid]);
+  expect(await readdir(journals)).toHaveLength(2);
+ });
 });
