@@ -967,6 +967,7 @@
   "Não consegui juntar as instruções num lote só ({0}). Envie uma de cada vez.": "Could not combine the instructions into one batch ({0}). Send them one at a time.",
   "Não encontrei {0} no diagrama.{1}": "Could not find {0} in the diagram.{1}",
   "Não entendi \"{0}\". {1}": "Did not understand \"{0}\". {1}",
+  "Não foi possível abrir o que está guardado neste navegador. Nada foi apagado: recarregue a página para tentar de novo. O que você fizer aqui antes disso some; para guardar, exporte um .zip.": "Could not open what is stored in this browser. Nothing was deleted: reload the page to try again. What you do here before that is lost; to keep it, export a .zip.",
   "Não foi possível abrir a pasta: {0}": "Could not open folder: {0}",
   "Não foi possível abrir a tela cheia.": "Could not enter full screen.",
   "Não foi possível abrir o documento.": "Could not open document.",

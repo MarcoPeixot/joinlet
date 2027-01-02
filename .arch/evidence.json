@@ -37,13 +37,13 @@
       },
       {
         "contains": "export function shouldWarnOnUnload",
-        "line": 847,
+        "line": 856,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "b0e1e0c4"
       },
       {
         "contains": "warns for the actual memory fallback",
-        "line": 441,
+        "line": 451,
         "path": "apps/web/src/workspace/boot.test.ts",
         "snippet": "50d58c2c"
       }
@@ -313,13 +313,13 @@
       },
       {
         "contains": "if (optional && query.get('account') === 'local')",
-        "line": 290,
+        "line": 299,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "6bf56f2c"
       },
       {
         "contains": "if (optional && query.get('account') !== 'login'",
-        "line": 301,
+        "line": 310,
         "path": "apps/web/src/workspace/boot.ts",
         "snippet": "8379729b"
       },

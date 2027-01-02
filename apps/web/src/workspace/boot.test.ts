@@ -113,6 +113,16 @@ describe('openBrowser (item 1): probe IndexedDB availability separately from a l
     expect(f.ui.uiStore.getState().toast).toMatch(/^O navegador está bloqueando o armazenamento deste site: .* exporte um \.zip antes de sair\.\u001fError: bloqueado$/);
   });
 
+  it('says to reload, not to change the browser settings, when only IndexedDB failed', async () => {
+    const f = await freshBoot();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+    vi.mocked(f.idb.loadBackendChoice).mockResolvedValue({ kind: 'indexeddb' });
+    vi.mocked(f.idb.createIdbAdapter).mockReturnValue({ ...fakeAdapter('indexeddb', 'Navegador'), list: vi.fn().mockRejectedValue(new Error('conexão perdida')) });
+    await f.boot.bootWorkspace();
+    vi.stubGlobal('localStorage', undefined);
+    expect(f.ui.uiStore.getState().toast).toMatch(/^Não foi possível abrir o que está guardado neste navegador\. Nada foi apagado: recarregue .*\u001fError: conexão perdida$/);
+  });
+
   it('a load failure past the probe (corrupt strukt.json) never falls back to memory, and a later retry can still succeed', async () => {
     const f = await freshBoot();
     const files = new Map([['strukt.json', '{"nope":true}']]);
