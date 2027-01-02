@@ -73,7 +73,7 @@ const PANEL_ICONS: Record<RightPanel, ReactNode> = {
  * The "Painéis" button is off on desktop for now and may return: the panels stay reachable from ⌘K and the
  * sidebar. Phones keep it, as it is their only way to present.
  */
-const panelsButton = () => localStorage.getItem('joinlet:panels-button') === 'on';
+const panelsButton = () => { try { return localStorage.getItem('joinlet:panels-button') === 'on'; } catch { return false; } };
 
 const openPanel = (panel: RightPanel) => (panel === 'versions' ? toggleVersions() : toggleRightPanel(panel));
 

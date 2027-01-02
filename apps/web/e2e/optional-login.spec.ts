@@ -48,6 +48,10 @@ test('explicit local mode opens offline while a remote outage remains visible by
  await page.route('**/api/remote/session**',route=>route.fulfill({status:503,json:{error:'temporary outage'}}));await page.goto(origin+'/app/?lang=pt-BR');await expect(page.getByRole('alert')).toContainText('servidor remoto');await page.goto(origin+'/app/?lang=pt-BR&account=local');await expect(page.getByRole('navigation',{name:'Workspace'})).toBeVisible();await expect(page.getByRole('button',{name:'Entrar na conta',exact:true})).toBeVisible();
 });
 
-test('still opens a temporary editor when the browser blocks local persistence',async({page})=>{
- await page.addInitScript(()=>{Object.defineProperty(window,'indexedDB',{get(){throw Error('Storage blocked for test');}});});await page.goto(origin+'/app/?lang=en');await expect(page.getByRole('navigation',{name:'Workspace'})).toBeVisible();await expect(page.getByText('Memory (not saved)',{exact:true})).toBeVisible();await expect(page.locator('input[type=password]')).toHaveCount(0);
+test('still opens a temporary editor when the browser blocks local persistence, and says what to do',async({page})=>{
+ // All three at once, as Chrome does for a site that may not save data.
+ await page.addInitScript(()=>{for(const kind of ['localStorage','sessionStorage','indexedDB'])Object.defineProperty(window,kind,{get(){throw new DOMException('Storage blocked for test','SecurityError');}});});await page.goto(origin+'/app/?lang=en');await expect(page.getByRole('navigation',{name:'Workspace'})).toBeVisible();await expect(page.getByText('Memory (not saved)',{exact:true})).toBeVisible();await expect(page.locator('input[type=password]')).toHaveCount(0);
+ const notice=page.getByText(/^The browser is blocking storage for this site: .* allow this site's data \(cookies\) in the browser settings and reload/);await expect(notice).toBeVisible();await page.getByRole('button',{name:'Close',exact:true}).click();await expect(notice).toHaveCount(0);
+ // Through a post's link the diagram comes first, and the same message with the first touch.
+ await page.goto(origin+'/app/?lang=en&post=como-funciona-o-github');const nodes=page.locator('#canvas .react-flow__node');await expect(nodes).toHaveCount(8);await expect(notice).toHaveCount(0);await nodes.first().click();await expect(notice).toBeVisible();
 });

@@ -101,13 +101,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('openBrowser (item 1): probe IndexedDB availability separately from a load failure', () => {
-  it('falls back to memory storage with a toast only when the probe itself fails', async () => {
+  it('falls back to memory storage with a toast only when the probe itself fails, in a browser that blocks all its storage', async () => {
     const f = await freshBoot();
+    vi.stubGlobal('localStorage', new Proxy({}, { get() { throw new DOMException('denied', 'SecurityError'); } }));
     vi.mocked(f.idb.loadBackendChoice).mockResolvedValue({ kind: 'indexeddb' });
     vi.mocked(f.idb.createIdbAdapter).mockReturnValue({ ...fakeAdapter('indexeddb', 'Navegador'), list: vi.fn().mockRejectedValue(new Error('bloqueado')) });
     await f.boot.bootWorkspace();
+    vi.stubGlobal('localStorage', undefined);
+    expect(f.boot.getBootPhase()).toEqual({ kind: 'ready' });
     expect(f.appWorkspace.workspace.store.getState().source).toEqual({ kind: 'memory', label: 'Memória (não salva)' });
-    expect(f.ui.uiStore.getState().toast).toBe('O navegador bloqueou o armazenamento local: as mudanças desta sessão não serão salvas.');
+    expect(f.ui.uiStore.getState().toast).toMatch(/^O navegador está bloqueando o armazenamento deste site: .* exporte um \.zip antes de sair\.\u001fError: bloqueado$/);
   });
 
   it('a load failure past the probe (corrupt strukt.json) never falls back to memory, and a later retry can still succeed', async () => {
