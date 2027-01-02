@@ -33,6 +33,7 @@ import { useIsMobile } from '../ui/useBreakpoint';
 import { useWorkspace, workspace } from '../workspace/appWorkspace';
 import { collaborationSession, useBootPhase } from '../workspace/boot';
 import { keepSelection } from './keepSelection';
+import { NewVersionNotice } from './NewVersionNotice';
 import { useCatalog } from '../workspace/catalog';
 import { closeProjectSdk, useProjectSdk } from '../workspace/sdkSession';
 import { BootScreen } from './BootScreen';
@@ -289,6 +290,7 @@ export function AppShell() {
       <div inert={projectsOpen || opening || undefined} className={`${projectsOpen ? 'hidden' : 'flex'} h-full w-full min-w-0 flex-col overflow-hidden`}>
         <SkipLink />
         <LiveRegion />
+        <NewVersionNotice />
         {postOffer && <ChunkBoundary quiet onError={() => setPost(null)}>{postOffer}</ChunkBoundary>}
         {betaSession?.mode === 'cloud' && betaSession.owner && !presenting && <ChunkBoundary><Suspense fallback={null}><DraftOffer session={betaSession} examples={pristineExamples} /></Suspense></ChunkBoundary>}
         {collaborationSession() && <ChunkBoundary><Suspense fallback={null}><CollaborationBridge /></Suspense></ChunkBoundary>}
@@ -314,7 +316,7 @@ export function AppShell() {
         {settingsSeen && <ChunkBoundary overlay onError={closeSettings}><Suspense fallback={null}><SettingsModal /></Suspense></ChunkBoundary>}
       </div>
       {creating && !projectsOpen && <ChunkBoundary overlay><Suspense fallback={null}><CreateWorkspaceDialog /></Suspense></ChunkBoundary>}
-      {opening && <div role="status" aria-live="polite" data-cover className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
+      {opening && <div role="status" aria-live="polite" className="fixed inset-0 z-[70] flex items-center justify-center bg-(--sk-overlay) text-body text-ink">{uiText("Abrindo workspace…")}</div>}
     </ReactFlowProvider>
   );
 }
