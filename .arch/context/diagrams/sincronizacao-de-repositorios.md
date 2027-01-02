@@ -253,7 +253,7 @@
 
 - `AI`: `apps/server/src/repositoryAi.ts#L6` — trecho esperado: `export function repositoryAnalyzer(client: AiClient, model: string): RepositoryAnalyzer {`
 - `AI`: `apps/server/src/repositoryAi.test.ts#L5` — trecho esperado: `it('sends detected stack`
-- `Architecture`: `packages/workspace/src/repository/transaction.ts#L14` — trecho esperado: `export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise\<void\> {`
+- `Architecture`: `packages/workspace/src/repository/transaction.ts#L15` — trecho esperado: `export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise\<void\> {`
 - `CLI`: `apps/cli/src/commands/repository.ts#L16` — trecho esperado: `export async function runRepository(args: CliArgs, io: CliIo): Promise\<number\> {`
 - `CLI`: `apps/mcp/src/repositoryKnowledge.ts#L15` — trecho esperado: `export function registerRepositoryKnowledge`
 - `CLI`: `apps/mcp/src/repositoryKnowledge.test.ts#L9` — trecho esperado: `it('offers grounded analysis`

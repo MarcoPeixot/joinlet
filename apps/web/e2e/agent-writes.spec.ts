@@ -393,6 +393,28 @@ test('an agent can delete a sketch', async ({ page }) => {
   expect(await cloud.list()).not.toContain('sketches/rascunho.excalidraw');
 });
 
+test('a sketch as large as a file can be goes to the trash, comes back and leaves it for good', async ({ page }) => {
+  await signUp(page);
+  const call = await agent(page);
+  const cloud = await files(page), path = 'sketches/foto.excalidraw';
+  // The request that moves it holds all of its text, and quotes take twice their size there: 2 MB for this one.
+  const sketch = (quotes: string) => JSON.stringify({ type: 'excalidraw', version: 2, source: quotes, elements: [], appState: {}, files: {} });
+  const text = sketch('"'.repeat((1_000_000 - sketch('').length) / 2));
+  const before = (await cloud.read('strukt.json'))!, list = JSON.parse(before);
+  list.sketches.push({ slug: 'foto', title: 'Foto' });
+  const put = await page.request.post(`${origin}/api/remote/workspace`, { headers: { 'x-strukt-csrf': cloud.csrf, origin }, data: { repo: cloud.repo, changes: [{ path: 'strukt.json', text: JSON.stringify(list), expected: before }, { path, text, expected: null }] } });
+  expect(put.status()).toBe(200);
+  const remove = async () => { expect((await call('delete_item', { kind: 'sketch', slug: 'foto' })).error).toBe(false); await page.reload(); };
+  await remove();
+  await nav(page).getByRole('button', { name: 'Restaurar Foto', exact: true }).click();
+  await expect(row(page, 'Foto')).toBeVisible();
+  expect(await cloud.read(path) === text).toBe(true);
+  await remove();
+  await nav(page).getByRole('button', { name: 'Esvaziar', exact: true }).click();
+  await page.getByRole('button', { name: 'Apagar de vez' }).click();
+  await expect.poll(async () => (await cloud.trash()).filter((file) => file.endsWith('foto.excalidraw'))).toEqual([]);
+});
+
 test('two tabs restoring the same item bring it back once', async ({ page, context }) => {
   await signUp(page);
   const call = await agent(page);

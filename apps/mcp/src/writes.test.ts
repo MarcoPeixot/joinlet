@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { listTrash, listVersions, restoreTrash } from '@strukt/workspace';
+import { StorageConflict, listTrash, listVersions, restoreTrash } from '@strukt/workspace';
 import { mergeText } from '@strukt/core';
 import { MAX_READ_BYTES, baseOf, readBytes, remember, revisionOf } from './reads';
 import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, textOf } from './testing';
@@ -197,6 +197,29 @@ describe('diagrams, deleting and planning', () => {
     expect(await file('diagrams/a.strukt.json')).toContain('API');
     expect(await file('strukt.json')).toContain('notas');
     expect(await listTrash(ws.adapter)).toEqual([]);
+    await close();
+  });
+
+  it('a deletion that was refused leaves no copy in the trash, and one that went through keeps it', async () => {
+    const { ws, call, file, close } = await open();
+    const batch = ws.adapter.batch!;
+    let refusals = Infinity;
+    ws.adapter.batch = async (changes) => {
+      if (refusals-- > 0) throw new StorageConflict('Another Joinlet process is writing this repository.');
+      await batch(changes);
+    };
+    expect(isErrorOf(await call('delete_item', { kind: 'doc', slug: 'notas' }))).toBe(true);
+    expect(await file('strukt.json')).toContain('notas');
+    expect(await listTrash(ws.adapter)).toEqual([]);
+    // Refused once, done on the next try.
+    refusals = 1;
+    expect(isErrorOf(await call('delete_item', { kind: 'doc', slug: 'notas' }))).toBe(false);
+    expect((await listTrash(ws.adapter)).map((entry) => entry.slug)).toEqual(['notas']);
+    // Deleted, and then something else failed: the copy is the only one left.
+    ws.onSaved = async () => { throw Error('later'); };
+    expect(isErrorOf(await call('delete_item', { kind: 'diagram', slug: 'a' }))).toBe(true);
+    expect(await file('strukt.json')).not.toContain('"a"');
+    expect((await listTrash(ws.adapter)).map((entry) => entry.slug).sort()).toEqual(['a', 'notas']);
     await close();
   });
 

@@ -1,5 +1,6 @@
 import type { StorageAdapter } from '../storage';
 import { StorageConflict } from '../storage';
+import { isTrashPath } from '../trash';
 
 const queues = new Map<string, Promise<unknown>>();
 /** Shared by API, MCP, collaboration and repository analysis in this process. */
@@ -13,8 +14,8 @@ export interface FileMutation { path: string; text: string | null; expected: str
 /** Validate the whole batch before touching any file. Adapters may provide a durable transaction. */
 export async function writeBatch(adapter: StorageAdapter, changes: FileMutation[]): Promise<void> {
   return coordinateWrite(adapter.label, async () => {
-    // A remote adapter answers every read below from one request.
-    const read = (await adapter.snapshot?.()) ?? ((path: string) => adapter.read(path));
+    // A remote adapter answers every read below from one request: the whole workspace, which never holds the trash.
+    const read = (changes.every((change) => isTrashPath(change.path)) ? undefined : await adapter.snapshot?.()) ?? ((path: string) => adapter.read(path));
     const found = await Promise.all(changes.map((change) => read(change.path)));
     // Removing what is already gone is done, whatever the caller last saw there.
     const needed = changes.filter((change, index) => !(change.text === null && found[index] === null));

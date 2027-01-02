@@ -75,9 +75,9 @@ async function removeEntry(adapter: StorageAdapter, id: string, tries = 1): Prom
 
 /**
  * Copies an item into the trash (before it is removed). `live` holds what an open editor has and the files could not
- * take (a full workspace).
+ * take (a full workspace). The result takes the copy back, for an item that was not removed after all.
  */
-export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, entry: Omit<TrashEntry, 'extra' | 'title' | 'folder'>, live?: Record<string, string>): Promise<void> {
+export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, entry: Omit<TrashEntry, 'extra' | 'title' | 'folder'>, live?: Record<string, string>): Promise<() => Promise<void>> {
   const item = data.manifest[ITEM_LIST[entry.kind]].find((found) => found.slug === entry.slug);
   if (!item) throw new Error(`Item inexistente: ${entry.slug}`);
   await adapter.write(`${TRASH_DIR}/.gitignore`, '*\n');
@@ -93,7 +93,9 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
   const overview = { card: data.board.cards.find((card) => card.id === cardId), connections: data.board.connections.filter((line) => line.from === cardId || line.to === cardId) };
   const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}), overview };
   await adapter.write(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
-  await emptyTrash(adapter, 'expired');
+  // Someone else writing in this moment keeps what is expired here a while longer: no reason to refuse a deletion.
+  await emptyTrash(adapter, 'expired').catch(() => {});
+  return async () => { for (const path of ['item.json', ...filesOf(entry.kind, entry.slug)]) await adapter.remove(`${TRASH_DIR}/${entry.id}/${path}`); };
 }
 
 /** Puts the card where it was, with its lines to whatever is still on the Overview. */
