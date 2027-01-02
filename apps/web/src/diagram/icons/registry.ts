@@ -5,7 +5,7 @@ import coreGeneric from './lucide-core.json';
 import type { IconifyJSON } from '@iconify-json/logos';
 import { own } from '@strukt/core';
 import type { Theme } from '../../ui/theme';
-import { legibleBrandColor } from '../palette';
+import { legibleBrandColor, logoPlate } from '../palette';
 
 export interface IconDef {
   viewBox: string;
@@ -14,6 +14,8 @@ export interface IconDef {
   /** stroke = lucide line glyph, fill = single-color brand mark, color = multicolor logo (paints itself). */
   mode: 'stroke' | 'fill' | 'color';
   color?: string;
+  /** The theme on whose card the mark hardly shows: there it gets a plate (`logoPlate`). */
+  faint?: Theme;
 }
 
 type IconNode = [string, Record<string, string | number>][];
@@ -95,7 +97,7 @@ function file<T>(load: () => Promise<T>): () => Promise<T> {
   });
 }
 
-type SimpleBrand = { path: string; hex: string };
+type SimpleBrand = { path: string; hex: string; faint?: string };
 type CloudIconSet = Record<string, { viewBox: string; body: string; darkBody?: string }>;
 
 const lucide = file(() => import('lucide').then((mod) => mod.icons as unknown as Record<string, IconNode>));
@@ -146,9 +148,15 @@ async function fromLucide(name: string): Promise<IconDef | null> {
 }
 
 async function fromSimple(slug: string): Promise<IconDef | null> {
-  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? ((await iconNames()).isBrand(slug) ? own(await simple(), `si${pascal(slug)}`) : undefined);
+  const icon = own(coreBrands as Record<string,SimpleBrand>,slug) ?? own(await simpleSubset(), slug) ?? await outsideSubset(slug);
   if (!icon) return null;
-  return { viewBox: '0 0 24 24', body: `<path d="${escapeAttr(icon.path)}"/>`, mode: 'fill', color: `#${icon.hex}` };
+  return { viewBox: '0 0 24 24', body: `<path d="${escapeAttr(icon.path)}"/>`, mode: 'fill', color: `#${icon.hex}`, ...(icon.faint ? { faint: icon.faint as Theme } : {}) };
+}
+
+async function outsideSubset(slug: string): Promise<SimpleBrand | undefined> {
+  const { isBrand, faintOn } = await iconNames();
+  const icon = isBrand(slug) ? own(await simple(), `si${pascal(slug)}`) : undefined;
+  return icon && { ...icon, faint: faintOn(slug) };
 }
 
 /**
@@ -161,6 +169,9 @@ const scopeIds = (body: string, scope: string) =>
     .replace(/url\(#([^)]+)\)/g, `url(#${scope}$1)`)
     .replace(/href="#([^"]+)"/g, `href="#${scope}$1"`);
 
+/** Multicolor logos the dark card swallows: the letters of AWS, the thin red of Oracle. Every other one was measured and shows. */
+const FAINT_LOGOS = new Set(['aws', 'oracle']);
+
 /** Prefers the square mark (`slack-icon`) over the wordmark (`slack`). */
 async function fromLogos(name: string): Promise<IconDef | null> {
   const set = await logos();
@@ -170,7 +181,7 @@ async function fromLogos(name: string): Promise<IconDef | null> {
   const icon = set.icons[key]!;
   const w = icon.width ?? set.width ?? 16;
   const h = icon.height ?? set.height ?? 16;
-  return { viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${w} ${h}`, body: scopeIds(icon.body, `logos-${key}-`), mode: 'color' };
+  return { viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${w} ${h}`, body: scopeIds(icon.body, `logos-${key}-`), mode: 'color', ...(FAINT_LOGOS.has(key) ? { faint: 'dark' as const } : {}) };
 }
 
 async function fromCloud(provider: keyof typeof clouds, name: string): Promise<IconDef | null> {
@@ -237,8 +248,14 @@ export function peekIcon(name: string): IconDef | null | undefined {
   return key ? cache.get(key) : null;
 }
 
-/** An icon as a nested `<svg>`; with `theme`, a brand mark that would vanish on it is painted with `color` instead. */
-export function iconSvg(icon: IconDef, x: number, y: number, size: number, color: string, theme?: Theme): string {
+/** How far the plate of a logo goes past it, on the canvas and in the exported image. */
+export const plateEdge = (size: number) => Math.round(size * 0.15);
+
+/**
+ * An icon as a nested `<svg>`; with `theme`, a brand mark that would vanish on it is painted with `color` instead, or gets
+ * a plate behind it (`on`: the colored surface it sits on, if any).
+ */
+export function iconSvg(icon: IconDef, x: number, y: number, size: number, color: string, theme?: Theme, on?: string): string {
   const brand = icon.color && theme ? legibleBrandColor(icon.color, theme) : icon.color;
   const paint =
     icon.mode === 'color'
@@ -247,5 +264,7 @@ export function iconSvg(icon: IconDef, x: number, y: number, size: number, color
         ? ` fill="${brand ?? color}"`
         : ` fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"`;
   const body = theme === 'dark' && icon.darkBody ? icon.darkBody : icon.body;
-  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${icon.viewBox}"${paint}>${body}</svg>`;
+  const plate = theme && logoPlate(icon, theme, on), edge = plateEdge(size);
+  const behind = plate ? `<rect x="${x - edge}" y="${y - edge}" width="${size + 2 * edge}" height="${size + 2 * edge}" rx="${edge + 3}" fill="${plate}"/>` : '';
+  return `${behind}<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${icon.viewBox}"${paint}>${body}</svg>`;
 }

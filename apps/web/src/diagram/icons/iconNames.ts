@@ -87,12 +87,14 @@ export const NICKNAMES: Record<string, string> = {
   yandex: 'si:yandexcloud',
 };
 
-const brands = index as [slug: string, title: string][];
-const slugs = new Set(brands.map(([slug]) => slug));
+const brands = index as [slug: string, title: string, faint?: string][];
+const slugs = new Map(brands.map(([slug, , faint]) => [slug, faint]));
 /** A title always beats an Apache project called without "Apache" (`airflow`). */
 const titles = new Map([...brands.map(([slug, title]) => [plainName(title).replace(/^apache/, ''), slug] as const), ...brands.map(([slug, title]) => [plainName(title), slug] as const)]);
 
 export const isBrand = (slug: string): boolean => slugs.has(slug);
+/** The theme on whose card the brand hardly shows, if there is one. */
+export const faintOn = (slug: string): string | undefined => slugs.get(slug);
 
 /** Common words: the brand they would lead to writes its name another way (`.NET`, `.ENV`, Apache Arrow). */
 const WORDS = new Set(['ant', 'arrow', 'env', 'net', 'storm']);

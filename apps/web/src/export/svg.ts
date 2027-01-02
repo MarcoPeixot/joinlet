@@ -76,7 +76,7 @@ function renderGroup(el: GroupEl, r: Rect, index: number, ctx: Ctx): string {
   }
   let textX = chipX + 8;
   if (icon) {
-    out.push(iconSvg(icon, textX, chipY + (chipH - 15) / 2, 15, c.stroke, opts.theme));
+    out.push(iconSvg(icon, textX, chipY + (chipH - 15) / 2, 15, c.icon, opts.theme, c.titleSurface));
     textX += 21;
   }
   out.push(
@@ -181,7 +181,7 @@ function renderNode(el: NodeEl, r: Rect, ctx: Ctx): string {
     let x = box.x + box.w / 2 - ((icon ? 28 : 0) + tw) / 2;
     const cy = box.y + box.h / 2;
     if (icon) {
-      out.push(iconSvg(icon, x, cy - 10, 20, c.icon, opts.theme));
+      out.push(iconSvg(icon, x, cy - 10, 20, c.icon, opts.theme, c.fill));
       x += 28;
     }
     out.push(`<text x="${num(x + tw / 2)}" y="${num(cy - (lines.length - 1) * 9)}" text-anchor="middle" dominant-baseline="central" font-family="${font}" font-size="${fontSize}" fill="${c.text}">${lines.length === 1 ? esc(lines[0]!) : lines.map((line, index) => `<tspan x="${num(x + tw / 2)}" dy="${index ? 18 : 0}">${esc(line)}</tspan>`).join('')}</text>`);

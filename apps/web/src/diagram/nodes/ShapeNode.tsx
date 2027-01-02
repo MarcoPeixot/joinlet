@@ -31,7 +31,7 @@ export const ShapeNode = memo(function ShapeNode({ id, data, selected, width = 1
         {geo.detail && <path d={geo.detail} fill="none" stroke={colors.stroke} strokeWidth={1} />}
       </svg>
       <div className="strukt-node__content" style={{ left: box.x, top: box.y, width: box.w, height: box.h, color: colors.text }}>
-        {el.icon && <IconGlyph name={el.icon} size={20} color={colors.icon} legibleOn={data.theme} />}
+        {el.icon && <IconGlyph name={el.icon} size={20} color={colors.icon} legibleOn={data.theme} on={colors.fill} />}
         <EditableLabel id={id} text={el.label ?? el.id} />
       </div>
       <DocBadge link={el.link} evidenceCount={data.evidenceCount} />

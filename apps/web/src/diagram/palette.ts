@@ -2,6 +2,7 @@ import { own } from '@strukt/core';
 import type { ColorMode, LayoutRole } from '@strukt/core';
 import { CANVAS } from '../ui/theme';
 import type { Theme } from '../ui/theme';
+import type { IconDef } from './icons/registry';
 
 /** Eraser stock palette (MIT, eraserlabs/eraser-diagrams). `white` is the near-black hairline token. */
 export const PALETTE: Record<string, string> = {
@@ -86,6 +87,11 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
 const INK: Record<Theme, string> = { light: '#111827', dark: '#f5f7f2' };
 const inkOn = (hex: string) => (luminance(hex) > 0.4 ? INK.light : '#ffffff');
 /** Subtle depth shared by the canvas and SVG export. */
@@ -146,6 +152,8 @@ export interface GroupColors {
   stroke: string;
   titleSurface: string;
   titleText: string;
+  /** The border is a hairline: an icon painted like it would hardly show, so only the full color of an outline is used. */
+  icon: string;
   shadow: string;
 }
 
@@ -153,20 +161,23 @@ export function groupColors(token: string | undefined, mode: ColorMode, theme: T
   const c = resolveColor(token);
   const shadow = SHADOW[theme];
   if (!c) {
-    return { fill: mode === 'outline' ? 'transparent' : QUIET[theme].groupFill, stroke: QUIET[theme].group, titleSurface: 'transparent', titleText: QUIET[theme].caption, shadow };
+    const titleText = QUIET[theme].caption;
+    return { fill: mode === 'outline' ? 'transparent' : QUIET[theme].groupFill, stroke: QUIET[theme].group, titleSurface: 'transparent', titleText, icon: titleText, shadow };
   }
   const accent = theme === 'light' ? c : withLightness(c, 60);
   if (mode === 'bold') {
     const surface = theme === 'light' ? c : withLightness(c, 40);
     const fill = theme === 'light' ? withLightness(c, 94) : withLightness(c, 14, 0.5);
-    return { fill, stroke: accent, titleSurface: surface, titleText: inkOn(surface), shadow };
+    return { fill, stroke: accent, titleSurface: surface, titleText: inkOn(surface), icon: inkOn(surface), shadow };
   }
-  if (mode === 'outline') return { fill: 'transparent', stroke: accent, titleSurface: 'transparent', titleText: INK[theme], shadow };
+  if (mode === 'outline') return { fill: 'transparent', stroke: accent, titleSurface: 'transparent', titleText: INK[theme], icon: accent, shadow };
+  const titleText = theme === 'light' ? withLightness(c, 29, 0.55) : QUIET[theme].caption;
   return {
     fill: theme === 'light' ? withLightness(c, 97, 0.4) : QUIET[theme].groupFill,
     stroke: theme === 'light' ? withLightness(c, 65, 0.45) : withLightness(c, 35, 0.3),
     titleSurface: 'transparent',
-    titleText: theme === 'light' ? withLightness(c, 29, 0.55) : QUIET[theme].caption,
+    titleText,
+    icon: titleText,
     shadow,
   };
 }
@@ -180,11 +191,7 @@ export function edgeColor(token: string | undefined, theme: Theme): string {
 /** Connection labels are text: the line color, nudged along its lightness until it reads (AA, 4.5:1) on the canvas. */
 export function edgeLabelColor(token: string | undefined, theme: Theme): string {
   const base = edgeColor(token, theme);
-  const bg = luminance(CANVAS[theme].bg);
-  const reads = (hex: string) => {
-    const [hi, lo] = [luminance(hex), bg].sort((a, b) => b - a);
-    return (hi! + 0.05) / (lo! + 0.05) >= 4.6;
-  };
+  const reads = (hex: string) => contrast(hex, CANVAS[theme].bg) >= 4.6;
   if (reads(base)) return base;
   const { h, s, l } = hexToHsl(base);
   const step = theme === 'light' ? -1 : 1;
@@ -199,4 +206,19 @@ export function edgeLabelColor(token: string | undefined, theme: Theme): string 
 export function legibleBrandColor(hex: string, theme: Theme): string | null {
   const { l } = hexToHsl(hex);
   return (theme === 'dark' && l < 22) || (theme === 'light' && l > 88) ? null : hex;
+}
+
+/**
+ * What goes behind a brand mark that would hardly show otherwise, or null: the mark keeps its color. One too faint on this
+ * theme's card (measured, `scripts/build-icon-subset.ts`) gets the other theme's card; one that none of its colors lifts
+ * from a colored surface (`on`: a bold shape, a group's title) gets this theme's.
+ */
+export function logoPlate(icon: IconDef, theme: Theme, on?: string): string | null {
+  if (icon.mode === 'stroke' || (icon.color && !legibleBrandColor(icon.color, theme))) return null;
+  if (icon.faint === theme) return QUIET[theme === 'light' ? 'dark' : 'light'].fill;
+  const own = QUIET[theme].fill;
+  if (!on || on === 'transparent' || on === own) return null;
+  const body = (theme === 'dark' && icon.darkBody) || icon.body;
+  const colors = icon.color ? [icon.color] : (body.match(/#(?:[\da-f]{6}|[\da-f]{3})\b/gi) ?? []);
+  return colors.every((color) => contrast(resolveColor(color)!, on) < 3) ? own : null;
 }

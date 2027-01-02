@@ -138,8 +138,24 @@ describe('renderDiagramSvg', () => {
       [...renderDiagramSvg(marks.model, boxes, { theme, icons: github }).matchAll(/fill="([^"]+)"><path d="M9 9"\/>/g)].map((m) => m[1]).sort();
 
     const mode = marks.model.style.colorMode;
-    expect(fills('dark')).toEqual([groupColors(undefined, mode, 'dark').stroke, nodeColors(undefined, mode, 'dark').icon, CANVAS.dark.ink].sort());
+    expect(fills('dark')).toEqual([groupColors(undefined, mode, 'dark').icon, nodeColors(undefined, mode, 'dark').icon, CANVAS.dark.ink].sort());
     expect(fills('dark')).not.toContain('#181717');
     expect(fills('light')).toEqual(['#181717', '#181717', '#181717']);
+  });
+
+  it('puts a plate behind a logo the dark export would swallow, wherever it is drawn, and keeps its color', async () => {
+    const shapes = (['card', 'icon', 'table', 'participant', undefined] as const).map((presentation, index) => ({ op: 'add_node' as const, id: `n${index}`, parentId: 'G', presentation, shape: presentation ? undefined : ('rectangle' as const), icon: 'mysql' }));
+    const result = applyOps(emptyModel(), [{ op: 'add_group', id: 'G', icon: 'mysql' }, ...shapes]);
+    if (!result.ok) throw new Error(result.error.message);
+    const icons = await loadDiagramIcons(result.model);
+    const layout = { nodes: Object.fromEntries(shapes.map(({ id }, index) => [id, { x: index * 400, y: 0 }])), edges: {} };
+    const plates = (theme: 'light' | 'dark') => renderDiagramSvg(result.model, layout, { theme, icons }).match(/<rect [^>]*fill="#ffffff"\/><svg [^>]*fill="#4479A1">/g)?.length;
+    expect(plates('dark')).toBe(6);
+    expect(plates('light')).toBeUndefined();
+
+    // On a fill of its own color even the light export needs it.
+    const bold = applyOps(emptyModel(), [{ op: 'set_style', set: { colorMode: 'bold' } }, { op: 'add_group', id: 'G', icon: 'mysql', color: 'blue' }, { op: 'add_node', id: 'n', icon: 'mysql', color: 'blue', shape: 'rectangle', parentId: 'G' }]);
+    if (!bold.ok) throw new Error(bold.error.message);
+    expect(renderDiagramSvg(bold.model, { nodes: { n: { x: 0, y: 0 } }, edges: {} }, { theme: 'light', icons }).match(/fill="#ffffff"\/><svg [^>]*fill="#4479A1">/g)).toHaveLength(2);
   });
 });

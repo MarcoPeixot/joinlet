@@ -29,7 +29,10 @@
   border-radius: 8px;
   background: color-mix(in srgb, currentColor 14%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+  --logo-edge: 6px;
 }
+/* The tint is the line icon's own color. Behind a logo it took a quarter of its contrast. */
+.strukt-scene-card__chip:has(> [data-logo]) { background: none; }
 .strukt-scene-card__copy { min-width: 0; flex: 1; }
 .strukt-scene-card__title { line-height: 22px; white-space: pre-line; font-weight: 500; }
 .strukt-scene-card__technology { margin-top: 4px; font-size: 13px; line-height: 17px; white-space: pre-line; }
@@ -64,6 +67,7 @@
 }
 
 /* Quiet icon tile; the mark carries the technology color. */
+.strukt-icon-node { --logo-edge: 10px; }
 .strukt-icon-node::before {
   content: '';
   position: absolute;

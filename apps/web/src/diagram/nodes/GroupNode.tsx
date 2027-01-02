@@ -37,7 +37,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
     >
       {watercolor && <div className="strukt-group__wash" style={{ background: colors.fill }} />}
       <div className="strukt-group__title" style={{ background: colors.titleSurface, color: colors.titleText }}>
-        {el.icon && <IconGlyph name={el.icon} size={15} color={colors.stroke} legibleOn={data.theme} />}
+        {el.icon && <IconGlyph name={el.icon} size={15} color={colors.icon} legibleOn={data.theme} on={colors.titleSurface} />}
         <EditableLabel id={id} text={el.label ?? el.id} />
         {el.kind === 'group' && el.canvasFrame && <span className="strukt-frame-caption">{uiText("Diagrama")}</span>}
       </div>
