@@ -94,16 +94,20 @@ export async function putInTrash(adapter: StorageAdapter, data: WorkspaceData, e
   const cardId = itemCardId(entry.kind, entry.slug);
   const overview = { card: data.board.cards.find((card) => card.id === cardId), connections: data.board.connections.filter((line) => line.from === cardId || line.to === cardId) };
   const meta: TrashEntry = { ...entry, title: item.title, ...(item.folder ? { folder: item.folder } : {}), ...(extra ? { extra } : {}), overview };
-  copy.set(`${TRASH_DIR}/${entry.id}/item.json`, `${JSON.stringify(meta, null, 2)}\n`);
+  const listed = `${TRASH_DIR}/${entry.id}/item.json`, listing = `${JSON.stringify(meta, null, 2)}\n`;
   for (const [path, text] of copy) await adapter.write(path, text);
+  await adapter.write(listed, listing);
   // Someone else writing in this moment keeps what is expired here a while longer: no reason to refuse a deletion.
   await emptyTrash(adapter, 'expired').catch(() => {});
   return async () => {
     const { manifest } = parseManifest((await adapter.read(MANIFEST_PATH)) ?? '');
     if (!manifest[ITEM_LIST[entry.kind]].some((found) => found.slug === entry.slug) || await adapter.read(itemPaths(entry.kind, entry.slug)[0]!) === null) return;
-    for (const [path, text] of copy) if (await adapter.read(path) !== text) return;
-    // `item.json` first: without it nobody sees an entry half removed.
-    for (const path of [...copy.keys()].reverse()) await adapter.remove(path);
+    if (await adapter.read(listed) !== listing) return;
+    // Out of the list before the files are looked at: what a room writes into the copy from here on goes into the item
+    // too (`rescue`), and nobody sees an entry half removed.
+    await adapter.remove(listed);
+    for (const [path, text] of copy) if (await adapter.read(path) !== text) return adapter.write(listed, listing);
+    for (const path of copy.keys()) await adapter.remove(path);
   };
 }
 
