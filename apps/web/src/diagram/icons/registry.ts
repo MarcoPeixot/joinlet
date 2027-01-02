@@ -114,6 +114,9 @@ const clouds = {
   gcp: file<CloudIconSet>(() => import('./cloud/gcp.json').then((mod) => mod.default)),
 };
 
+/** Asks now for the files most icons come from. */
+export const askForIcons = () => { for (const load of [lucide, simpleSubset]) void load().catch(() => {}); };
+
 export const iconKey = (name: string) => name.trim().toLowerCase();
 /** A name as simple-icons writes a slug: `C++` → `cplusplus`, `Météo-France` → `meteofrance`. */
 export const plainName = (name: string) =>

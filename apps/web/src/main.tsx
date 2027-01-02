@@ -1,6 +1,7 @@
 import { beforeLocaleChange, uiText } from './i18n';
 import { errorText } from './i18n/errors';
 import { workspace } from './workspace/appWorkspace';
+import { emptyModel } from '@strukt/core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@xyflow/react/dist/style.css';
@@ -8,6 +9,8 @@ import './styles/fonts';
 import './styles/app.css';
 import './styles/diagram.css';
 import { App } from './App';
+import { arriving } from './app/postVisit';
+import { askForIcons } from './diagram/icons/registry';
 import { diagramStore } from './state/appStore';
 import { createRouteRunner } from './state/routeRunner';
 import { startRouting } from './state/routing';
@@ -27,7 +30,8 @@ beforeLocaleChange(async () => {
   await workspace.flush();
 });
 
-startRouting(diagramStore, createRouteRunner());
+const route = createRouteRunner();
+startRouting(diagramStore, route);
 startAnalytics();
 diagramStore.subscribe((next, previous) => {
   if (next.model !== previous.model && next.past !== previous.past && next.past.length > 0) analyticsEdit('diagram', next.model.order.length > 0);
@@ -64,6 +68,9 @@ void bootWorkspace().then(async () => {
   history.replaceState(null, '', url);
   showToast(inNewWorkspace ? uiText('Exemplo aberto em um novo workspace.') : uiText('Exemplo aberto no workspace atual.'));
 }).catch(error => showToast(errorText(error)));
+// A post's link: what the lines and the icons are drawn with comes along, not after the first drawing. These three files are
+// large and a server sends in the order it was asked: 50 ms put them behind what the drawing waits for and the text's font.
+if (arriving()) setTimeout(() => { route(emptyModel(), {}).catch(() => {}); askForIcons(); }, 50);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

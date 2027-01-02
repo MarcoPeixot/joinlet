@@ -161,6 +161,34 @@ for (const back of [false, true]) test(`the diagram comes first, where its file 
   expect(engine).toEqual([]);
 });
 
+test('what its lines and icons are drawn with is asked for while it is on the way, behind what it opens with', async ({ page }) => {
+  const LARGE = ['routeWorker', 'lucide', 'simple-subset'];
+  const asked: string[] = [];
+  const at = (name: string) => asked.findIndex((file) => file.startsWith(name));
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname.split('/').pop()!));
+  // Nothing opens before the server says whose visit this is: what was asked by then did not wait for a drawing.
+  const SESSION = '**/api/remote/session';
+  await page.route(SESSION, async (route) => {
+    await expect.poll(() => LARGE.filter((name) => at(name) < 0)).toEqual([]);
+    await route.continue();
+  });
+  await page.goto(link(NAME));
+  await expect(nodes(page)).toHaveCount(8);
+  for (const small of [`${NAME}.json`, `${NAME}.layout.json`, 'PostLink', 'session', 'sora-latin-wght', 'motionFeatures']) {
+    expect(at(small), small).toBeGreaterThanOrEqual(0);
+    expect(at(small), small).toBeLessThan(Math.min(...LARGE.map(at)));
+  }
+
+  // Without a link they come when something is drawn with them, as always.
+  let before: string[] | undefined;
+  asked.length = 0;
+  await page.unroute(SESSION);
+  await page.route(SESSION, async (route) => { await page.waitForTimeout(500); before = LARGE.filter((name) => at(name) >= 0); await route.continue(); });
+  await page.goto(`${origin}/app/`);
+  await expect(nodes(page).first()).toBeVisible();
+  expect(before).toEqual([]);
+});
+
 test('without positions, or with those of another diagram, the app lays the post out as always', async ({ page }) => {
   const { engine, drawn } = await watch(page);
   const post = JSON.stringify({ version: 1, nodes: [{ id: 'Fila' }, { id: 'Worker' }], connections: [{ from: 'Fila', to: 'Worker' }] });
