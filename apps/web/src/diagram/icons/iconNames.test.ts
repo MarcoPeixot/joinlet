@@ -1,0 +1,60 @@
+import { REPOSITORY_TECHNOLOGIES } from '@strukt/workspace/repository-technologies';
+import { describe, expect, it, vi } from 'vitest';
+import { NICKNAMES } from './iconNames';
+import { loadIcon } from './registry';
+import index from './simple-index.json';
+
+describe('icon names as people write them', () => {
+  it.each([
+    ['rails', 'si:rubyonrails'],
+    ['Ruby on Rails', 'si:rubyonrails'],
+    ['node.js', 'si:nodedotjs'],
+    ['.NET', 'si:dotnet'],
+    ['C++', 'si:cplusplus'],
+    ['C#', 'si:dotnet'],
+    ['socket-io', 'si:socketdotio'],
+    ['Weights & Biases', 'si:weightsandbiases'],
+    ['vue', 'si:vuedotjs'],
+    ['vue.js', 'si:vuedotjs'],
+    ['React.js', 'si:react'],
+    ['expressjs', 'si:express'],
+    ['cassandra', 'si:apachecassandra'],
+    ['tomcat', 'si:apachetomcat'],
+    ['java', 'si:openjdk'],
+    ['Pub/Sub', 'si:googlepubsub'],
+    ['s3', 'logos:aws-s3'],
+  ])('%s is %s', async (written, name) => {
+    expect(await loadIcon(written)).toEqual(await loadIcon(name));
+    expect(await loadIcon(written)).not.toBeNull();
+  });
+
+  it('answers to the title of every brand, and to an Apache project without "Apache"', async () => {
+    const lost: string[] = [];
+    for (const title of index.map((brand) => brand[1]!).flatMap((title) => [title, title.replace(/^Apache (?=.)/, '')])) if (!(await loadIcon(title))) lost.push(title);
+    expect(lost).toEqual([]);
+  });
+
+  it('answers to the technologies a repository scan names', async () => {
+    for (const { id, name } of REPOSITORY_TECHNOLOGIES) for (const written of [id, name]) expect(await loadIcon(written), written).not.toBeNull();
+  });
+
+  it('has no nickname that means something else already, or that leads nowhere', async () => {
+    for (const [nickname, name] of Object.entries(NICKNAMES)) {
+      expect(await loadIcon(name), name).not.toBeNull();
+      expect(await loadIcon(nickname), nickname).toEqual(await loadIcon(name));
+    }
+  });
+
+  it('leaves a generic word, or a name without letters, unknown: it is nobody’s logo', async () => {
+    for (const written of ['frontend', 'proxy', 'workers', 'pages', 'docs', 'messages', 'chart', 'notepad', '🚀', '--', ' ', 'constructor']) expect(await loadIcon(written), written).toBeNull();
+  });
+
+  it('draws a nickname, and gives up on an unknown name, without downloading the whole brand package', async () => {
+    vi.resetModules();
+    vi.doMock('simple-icons', () => { throw new Error('~5 MB'); });
+    const fresh = await import('./registry');
+    for (const nickname of Object.keys(NICKNAMES)) expect(await fresh.loadIcon(nickname), `${nickname}: run \`bun scripts/build-icon-subset.ts\``).not.toBeNull();
+    expect(await fresh.loadIcon('no-such-icon')).toBeNull();
+    vi.doUnmock('simple-icons');
+  });
+});

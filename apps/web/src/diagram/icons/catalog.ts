@@ -7,7 +7,8 @@ import { uiText } from '../../i18n';
 import { own } from '@strukt/core';
 import { CLOUD_ICONS } from '@strukt/core/cloud';
 import { ARCHITECTURE_LABELS, CATEGORIES, CATEGORY_KEYWORDS, LOGO_WORDS, PT_WORDS } from './catalogText';
-import { ALIASES, ICON_SUGGESTIONS, iconKey, lucideKeys } from './registry';
+import { iconNamed } from './iconNames';
+import { ALIASES, ICON_SUGGESTIONS, iconKey, lucideKeys, plainName } from './registry';
 
 export type IconSource = 'lucide' | 'simple-icons' | 'logos' | 'official-cloud' | 'specialist';
 
@@ -104,7 +105,7 @@ function buildIconCatalog(sources: Sources): IconCatalog {
       return targetName === name ? (own(SOURCE_OF_PREFIX, prefix) ?? null) : 'alias';
     }
     if (lucideKeys.has(pascal(name))) return 'lucide';
-    if (titles.has(name.replace(/[^a-z0-9]/g, ''))) return 'simple-icons';
+    if (titles.has(plainName(name))) return 'simple-icons';
     return logoNames.has(name) ? 'logos' : null;
   };
 
@@ -255,7 +256,7 @@ export function searchIcons(catalog: IconCatalog, query: string, category?: stri
   return ranks.flat();
 }
 
-/** The entry for an icon name, also through registry aliases (`postgres` → `postgresql`). */
+/** The entry for an icon name, also through registry aliases (`postgres` → `postgresql`) and the names people write (`rails`). */
 export function findIcon(catalog: IconCatalog, name: string): IconEntry | undefined {
   let index = nameCache.get(catalog);
   if (!index) {
@@ -263,8 +264,8 @@ export function findIcon(catalog: IconCatalog, name: string): IconEntry | undefi
     nameCache.set(catalog, index);
   }
   const key = iconKey(name);
-  const target = own(ALIASES, key);
-  return index.get(key) ?? (target ? index.get(aliasTarget(target)[1]) : undefined);
+  const target = own(ALIASES, key) ?? iconNamed(key);
+  return index.get(key) ?? (target ? (index.get(target) ?? index.get(aliasTarget(target)[1])) : undefined);
 }
 
 /**
