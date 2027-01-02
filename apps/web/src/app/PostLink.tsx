@@ -9,7 +9,6 @@ import { showToast, uiStore } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 import { isViewOnly, pristineExamples } from '../workspace/boot';
 import { navigationIdentity } from '../workspace/navigation';
-import { followOtherTab } from '../workspace/otherTab';
 import { readPost } from './postDiagram';
 import { covering } from './postVisit';
 
@@ -90,7 +89,6 @@ export function PostLink({ name, onDone }: { name: string; onDone: () => void })
             else await add(post);
           });
         }
-        if (workspace.storage()!.kind === 'indexeddb') followOtherTab(workspace.storage()!);
       } catch (error) { showToast(errorText(error)); }
       finish();
     })();

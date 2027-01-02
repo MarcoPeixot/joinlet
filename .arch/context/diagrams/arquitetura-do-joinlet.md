@@ -208,7 +208,7 @@
 - `Agents`: `apps/mcp/src/server.ts#L55` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
-- `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
+- `Browser`: `apps/web/src/workspace/idb.ts#L68` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
 - `Browser`: `apps/web/src/workspace/boot.ts#L840` — trecho esperado: `export function shouldWarnOnUnload`
@@ -242,7 +242,7 @@
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
-- `Web`: `apps/web/src/workspace/workspace.ts#L33` — trecho esperado: `export interface WorkspaceState {`
+- `Web`: `apps/web/src/workspace/workspace.ts#L34` — trecho esperado: `export interface WorkspaceState {`
 - `Web`: `apps/web/src/settings/publicAccess.ts#L2` — trecho esperado: `export function isBrowserPreview`
 - `Web`: `apps/web/src/analytics/client.ts` — trecho esperado: `export function trackAnalytics`
 - `Web`: `apps/web/src/landing/Nav.tsx` — trecho esperado: `export function SiteNav`
@@ -281,7 +281,7 @@
 - `Web`: `apps/web/e2e/hosted.spec.ts` — trecho esperado: `Cloud collaboration keeps an icon response valid`
 - `Web`: `apps/web/src/panels/RemoteGithubControls.tsx` — trecho esperado: `export function RemoteGithubControls`
 - `Web`: `apps/web/src/panels/LocalGitBranches.tsx` — trecho esperado: `export function LocalGitBranches`
-- `Workspace`: `packages/workspace/src/workspace.ts#L32` — trecho esperado: `export interface WorkspaceData`
+- `Workspace`: `packages/workspace/src/workspace.ts#L34` — trecho esperado: `export interface WorkspaceData`
 - `Workspace`: `packages/workspace/src/beta.ts#L29` — trecho esperado: `SELF_HOSTED_PLAN`
 
 ## Conexões

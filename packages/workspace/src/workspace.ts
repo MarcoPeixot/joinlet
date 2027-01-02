@@ -11,6 +11,7 @@ import type { EvidenceIndex } from './evidence';
 import { flowsPath, parseFlows, printFlows } from './flows';
 import type { Flow } from './flows';
 import { perspectivesPath, printPerspectives } from './perspectives';
+import { parsePerspectives } from './perspectivesParse';
 import type { Perspective } from './perspectives';
 import { SHARED_PATH, applyEntity, applyRelation, parseShared, printShared } from './shared';
 import type { SharedModel } from './shared';
@@ -26,6 +27,7 @@ import type { StorageAdapter } from './storage';
 import { LIBRARY_PATH, parseLibrary, printLibrary } from './library';
 import type { WorkspaceLibrary } from './library';
 import { ASSISTANTS_PATH, printAssistants } from './assistants';
+import { parseAssistants } from './assistantsParse';
 import type { Assistant } from './assistants';
 
 /** A whole workspace in memory: workspaces are small, so every item is loaded up front. */
@@ -177,8 +179,7 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
   const concernsText = await read(CONCERNS_PATH);
   if (concernsText !== null) data.concerns = parseConcerns(concernsText);
   const assistantsText = await read(ASSISTANTS_PATH);
-  // Loaded on demand: most workspaces have no assistants, and the app's first screen never reads one.
-  if (assistantsText !== null) data.assistants = (await import('./assistantsParse')).parseAssistants(assistantsText);
+  if (assistantsText !== null) data.assistants = parseAssistants(assistantsText);
   const libraryText = await read(LIBRARY_PATH);
   if (libraryText !== null) {
     try { data.library = parseLibrary(libraryText); }
@@ -192,8 +193,7 @@ export async function loadWorkspace(adapter: StorageAdapter, read = (path: strin
     const flowText = await read(flowsPath(slug));
     const flows = flowText !== null ? parseFlows(flowText) : null;
     const perspectiveText = await read(perspectivesPath(slug));
-    // Loaded on demand, as the assistants are: most diagrams have none, and the first screen never reads one.
-    const perspectives = perspectiveText !== null ? (await import('./perspectivesParse')).parsePerspectives(perspectiveText) : null;
+    const perspectives = perspectiveText !== null ? parsePerspectives(perspectiveText) : null;
     const layoutText = await read(layoutPath(slug));
     let json = await read(diagramPath(slug));
     if (json === null) {

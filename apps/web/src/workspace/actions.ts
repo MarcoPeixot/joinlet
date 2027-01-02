@@ -109,7 +109,9 @@ function finalizeAll(): void {
 }
 
 // Someone wrote to a deleted item before it was removed: it is back, so its offer goes and the person is told.
-workspace.onDeletionRefused((snapshot) => {
+workspace.onDeletionRefused((snapshot, back) => {
+  // With the offer over, this is an item someone made later under the same name.
+  if (back && !pending.some((entry) => entry.snapshot === snapshot)) return;
   pending = pending.filter((entry) => entry.snapshot !== snapshot);
   offerId++;
   const message = uiText("“{0}” mudou enquanto você excluía. Ele foi mantido com o conteúdo novo; exclua de novo se quiser.", [snapshot.title]);

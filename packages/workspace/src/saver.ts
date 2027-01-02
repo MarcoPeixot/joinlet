@@ -43,6 +43,8 @@ export interface Saver {
 }
 
 export interface SaverOptions {
+  /** Passed on with each batch (see `StorageAdapter.batch`). */
+  putBack?: NonNullable<Parameters<NonNullable<StorageAdapter['batch']>>[1]>['putBack'];
   /** Completion of actual writes; cancellation and unchanged files do not trigger this. */
   onSettled?(status: 'saved' | 'error'): void;
   delay?: number;
@@ -125,7 +127,7 @@ export function createSaver(adapter: StorageAdapter, options: SaverOptions = {})
     if (adapter.batch || adapter.writeBatch) {
       if (failed) for (const { path, content } of batch) requeue(path, content);
       const writeBatch = adapter.batch
-        ? (items: typeof batch) => adapter.batch!(items.map(({ path, text }) => ({ path, text, expected: known.get(path) ?? null })))
+        ? (items: typeof batch) => adapter.batch!(items.map(({ path, text }) => ({ path, text, expected: known.get(path) ?? null })), { putBack: options.putBack })
         : (items: typeof batch) => adapter.writeBatch!(items.map(({ path, text }) => ({ path, text })));
       const pending = batch.filter(({ path, text }) => text === null || known.get(path) !== text);
       if (!failed && pending.length) {

@@ -2,6 +2,7 @@ import { uiText } from '../i18n';
 import { Reference } from './reference';
 import { identifyNavigation } from './navigation';
 import { isWatchedPath } from './external';
+import { join } from './join';
 import type { StorageAdapter } from '@strukt/workspace';
 
 /**
@@ -160,7 +161,6 @@ export function keptVersions({ stored, put, drop, names }: CopyFiles, navigation
       return { next: text, copy: null };
     }
     if (disk === text) return { next: text, copy: null };
-    const { join } = await import('./join');
     const merged = join(path, base, text, disk, 'cloud');
     return { next: merged.text ?? text, copy: merged.conflict ? await keepCopy(path, disk) : null };
   };

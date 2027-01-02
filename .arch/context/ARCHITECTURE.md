@@ -220,7 +220,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Agents`: `apps/mcp/src/server.ts#L55` — trecho esperado: `export function createStruktServer`
 - `Agents`: `apps/cli/src/commands/init.ts` — trecho esperado: `export async function runInit`
 - `AI`: `apps/remote/src/hostedAi.ts#L151` — trecho esperado: `export function createHostedAi`
-- `Browser`: `apps/web/src/workspace/idb.ts#L56` — trecho esperado: `createIdbAdapter`
+- `Browser`: `apps/web/src/workspace/idb.ts#L68` — trecho esperado: `createIdbAdapter`
 - `Browser`: `packages/workspace/src/saver.ts` — trecho esperado: `onSettled`
 - `Browser`: `packages/workspace/src/saver.test.ts` — trecho esperado: `reports completed writes`
 - `Browser`: `apps/web/src/workspace/boot.ts#L840` — trecho esperado: `export function shouldWarnOnUnload`
@@ -254,7 +254,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `SQLite`: `apps/remote/src/accounts.ts` — trecho esperado: `export function createAccounts`
 - `SQLite`: `apps/remote/src/recovery.ts` — trecho esperado: `export function invalidateRestoredAccess`
 - `SQLite`: `apps/remote/src/profile.ts` — trecho esperado: `export function validateProfile`
-- `Web`: `apps/web/src/workspace/workspace.ts#L33` — trecho esperado: `export interface WorkspaceState {`
+- `Web`: `apps/web/src/workspace/workspace.ts#L34` — trecho esperado: `export interface WorkspaceState {`
 - `Web`: `apps/web/src/settings/publicAccess.ts#L2` — trecho esperado: `export function isBrowserPreview`
 - `Web`: `apps/web/src/analytics/client.ts` — trecho esperado: `export function trackAnalytics`
 - `Web`: `apps/web/src/landing/Nav.tsx` — trecho esperado: `export function SiteNav`
@@ -293,7 +293,7 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Web`: `apps/web/e2e/hosted.spec.ts` — trecho esperado: `Cloud collaboration keeps an icon response valid`
 - `Web`: `apps/web/src/panels/RemoteGithubControls.tsx` — trecho esperado: `export function RemoteGithubControls`
 - `Web`: `apps/web/src/panels/LocalGitBranches.tsx` — trecho esperado: `export function LocalGitBranches`
-- `Workspace`: `packages/workspace/src/workspace.ts#L32` — trecho esperado: `export interface WorkspaceData`
+- `Workspace`: `packages/workspace/src/workspace.ts#L34` — trecho esperado: `export interface WorkspaceData`
 - `Workspace`: `packages/workspace/src/beta.ts#L29` — trecho esperado: `SELF_HOSTED_PLAN`
 
 ### Conexões
@@ -877,14 +877,14 @@ Cada diagrama traz o código JSON do Joinlet, que é a fonte da verdade, seguido
 - `Editor`: `apps/web/src/workspace/remote.ts#L29` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L46` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L190` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
-- `Editor`: `apps/web/src/workspace/workspace.test.ts#L1052` — trecho esperado: `'Joinlet Cloud'])('loads`
+- `Editor`: `apps/web/src/workspace/workspace.test.ts#L1125` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L13` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
 - `Editor`: `apps/web/src/app/AppShell.tsx#L132` — trecho esperado: `function RepositoryDock()`
 - `Editor`: `apps/web/src/github/session.ts#L43` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
-- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L21` — trecho esperado: `export function RepositoryEnrichmentNotice`
+- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L20` — trecho esperado: `export function RepositoryEnrichmentNotice`
 - `Editor`: `apps/web/src/workspace/repositoryAnalysis.ts#L14` — trecho esperado: `export async function verifyRepositoryAnalysisContext`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L81` — trecho esperado: `test('offers source-backed enrichment`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L125` — trecho esperado: `test('rejects a delayed AI edit`

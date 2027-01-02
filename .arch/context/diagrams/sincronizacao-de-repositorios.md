@@ -287,14 +287,14 @@
 - `Editor`: `apps/web/src/workspace/remote.ts#L29` — trecho esperado: `export function matchesRemoteSource`
 - `Editor`: `apps/web/src/app/CollaborationBridge.tsx#L46` — trecho esperado: `!matchesCollaborationSession(source?.label, session)`
 - `Editor`: `apps/web/src/docs/DocView.tsx#L190` — trecho esperado: `matchesCollaborationSession(source?.label, session)`
-- `Editor`: `apps/web/src/workspace/workspace.test.ts#L1052` — trecho esperado: `'Joinlet Cloud'])('loads`
+- `Editor`: `apps/web/src/workspace/workspace.test.ts#L1125` — trecho esperado: `'Joinlet Cloud'])('loads`
 - `Editor`: `apps/web/src/workspace/openRepositoryFolder.ts#L13` — trecho esperado: `export async function openRepositoryFolder`
 - `Editor`: `apps/web/src/ui/CopyCode.tsx#L9` — trecho esperado: `export function CopyCode`
 - `Editor`: `apps/web/e2e/cloud-workspaces-real.spec.ts#L23` — trecho esperado: `test('uses real Cloud sessions`
 - `Editor`: `apps/web/src/app/AppShell.tsx#L132` — trecho esperado: `function RepositoryDock()`
 - `Editor`: `apps/web/src/github/session.ts#L43` — trecho esperado: `if(catalogStore.getState().cloud)`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L59` — trecho esperado: `test('opens a compact monorepo overview`
-- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L21` — trecho esperado: `export function RepositoryEnrichmentNotice`
+- `Editor`: `apps/web/src/panels/RepositoryEnrichmentNotice.tsx#L20` — trecho esperado: `export function RepositoryEnrichmentNotice`
 - `Editor`: `apps/web/src/workspace/repositoryAnalysis.ts#L14` — trecho esperado: `export async function verifyRepositoryAnalysisContext`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L81` — trecho esperado: `test('offers source-backed enrichment`
 - `Editor`: `apps/web/e2e/repository-real.spec.ts#L125` — trecho esperado: `test('rejects a delayed AI edit`

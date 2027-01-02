@@ -2,7 +2,7 @@ import { slugify } from './slug';
 import { MAX_ASSISTANTS, MAX_INSTRUCTION, MAX_NAME } from './assistants';
 import type { Assistant } from './assistants';
 
-// Reading `assistants.json`, naming and checking assistants: loaded on demand (`loadWorkspace`, the editor), not with the app's first screen.
+// Reading `assistants.json`, naming and checking assistants.
 
 /** Built-in ids are reserved so a saved assistant can never pass for one. */
 export const BUILTIN_PREFIX = 'builtin-';

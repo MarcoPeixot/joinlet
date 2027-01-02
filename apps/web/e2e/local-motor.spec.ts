@@ -54,6 +54,23 @@ test('keeps the address across a restart, saves again and announces no change no
   await again.stop();
 });
 
+test('says that the folder changed while something of the person is not applied yet', async ({ page }) => {
+  const dir = await project('banner', { 'package.json': '{"name":"loja-api"}', 'src/server.ts': 'export const api = true;\n' });
+  const server = await open(dir);
+  await visit(page, server.url);
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: /^(Visão geral|Overview) —/ }).click();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Mostrar/ocultar código' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('x');
+  // A tab left open across a publish: whatever it did not load yet is gone.
+  await page.route('**/assets/*.js', (route) => route.fulfill({ status: 404, body: '' }));
+  const file = join(dir, '.arch/board.json');
+  await writeFile(file, (await readFile(file, 'utf8')) + '\n');
+  await expect(page.getByText(/mudou no disco/)).toBeVisible({ timeout: 10_000 });
+  await server.stop();
+});
+
 test('says that an empty folder has no code to read', async ({ page }) => {
   const server = await open(await project('empty', {}));
   await visit(page, server.url);

@@ -1,6 +1,5 @@
 import { createFocused } from '../app/createFocus';
 import './journeyMessages';
-import {repositoryMessage} from '../panels/repositoryMessages';
 import {uiText} from '../i18n';
 import {Check,ChevronDown,ChevronUp,X} from 'lucide-react';
 import {m} from 'motion/react';
@@ -33,11 +32,11 @@ export function Checklist(){
  const roomPending=useCollaborationSlice(s=>s.client?.pending??0),roomStatus=useCollaborationSlice(s=>s.status);
  const configured=useSettings(s=>!!s.view?.active),githubReady=useGithub(s=>!!s.repo?.ghReady);
  const firstRun=useFirstRunVisible(),empty=useStartCardVisible(),tour=useTour(s=>s.step!==null);
- const [review,setReview]=useState(false);
+ const [review,setReview]=useState<((message:string)=>string)|null>(null);
  useEffect(()=>{
   const adapter=workspace.storage();if(!source||!adapter){journey.close();return;}
   const identity=activeId??navigationIdentity(adapter)??source.label;
-  journey.open(identity);setReview(false);
+  journey.open(identity);setReview(null);
   let active=true;
   const poll=async()=>{const captured=journey.token();const unavailable=()=>{if(active&&workspace.store.getState().source===source)journey.unavailable(captured);};try{const response=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(!response.ok){unavailable();return;}const body=await response.json();if(!active||workspace.store.getState().source!==source||!journey.matches(captured))return;
    const connection=(body.connections as (JourneyConnection&{root?:string})[]).find(c=>cloud||source.label===c.root+'/.arch');if(connection)journey.connection(connection,captured);else unavailable();
@@ -74,7 +73,7 @@ export function Checklist(){
    const entries=Object.entries(data?.evidence??{});const entry=entries.flatMap(([slug,elements])=>Object.entries(elements).map(([id,refs])=>({slug,id,refs}))).find(e=>!e.id.startsWith('edge:')&&e.refs.some(r=>r.line&&r.contains));
    if(entry){await workspace.openDiagram(entry.slug);diagramStore.getState().select({nodes:[entry.id],edges:[]});uiStore.setState({inspectorTab:'overview',rightPanel:null});}else showToast(uiText('Use uma conexão de repositório para consultar evidências do código.'));return;
   }
-  if(step==='review'){setReview(true);return;}
+  if(step==='review'){const {repositoryMessage}=await import('../panels/repositoryMessages');setReview(()=>repositoryMessage);return;}
   if(step==='save'){const captured=journey.token();journey.saved(false);await workspace.flush();const response=await fetch('/api/repositories',{headers:requestAuthHeaders(),signal:AbortSignal.timeout(20_000)});if(response.ok){const body=await response.json();if(workspace.store.getState().source===source&&journey.matches(captured)){const c=body.connections.find((c:JourneyConnection&{root?:string})=>cloud||source.label===c.root+'/.arch');if(c)journey.connection(c,captured);}}const room=collaborationViewState();journey.saved(!workspace.hasUnsaved()&&!hasPendingCodeEdits()&&!room.client?.pending&&(room.status===null||room.status==='connected'));if(!journey.store.getState().done.save)showToast(uiText('Aguardando confirmação da gravação.'));}
  };
  return <m.section aria-label={uiText('Primeiros passos')} className="mx-2 mb-2 shrink-0 rounded-[12px] bg-panel-2 px-2 py-1.5" initial={{opacity:0}} animate={{opacity:1}} transition={FADE}>
@@ -86,6 +85,6 @@ export function Checklist(){
   {!state.collapsed&&<ul className="mt-1 flex flex-col">{list.map(step=><li key={step}>{step==='evidence'&&!evidence?<p className="p-1 text-meta text-muted">{uiText('Não se aplica: não há evidência de código neste workspace.')}</p>:<button type="button" aria-pressed={!!state.done[step]} className="flex min-h-7 w-full items-center gap-2 rounded-control pl-1.5 text-left text-caption text-muted hover:bg-panel-3/60 hover:text-ink" onClick={()=>void run(step).catch(error=>showToast(errorText(error)))}><span className="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-line-strong">{state.done[step]&&<Check size={10}/>}</span><span className={state.done[step]?'line-through text-faint':''}>{uiText(LABELS[step])}</span></button>}</li>)}</ul>}
   {!state.collapsed&&!readonly&&!isBrowserPreview()&&(configured||githubReady)&&<div className="flex flex-col text-meta text-muted"><span>{uiText('Opcional')}</span>{configured&&<button type="button" aria-pressed={!!state.done.ai} onClick={()=>{void import('../ai/session').then(m=>{m.aiStore.getState().setMode('generate');m.aiStore.getState().setOpen(true);});}}>{uiText('Gerar com IA')}{state.done.ai?' ✓':''}</button>}{githubReady&&<button type="button" aria-pressed={!!state.done.publish} onClick={openGithub}>{uiText('Publicar no GitHub')}{state.done.publish?' ✓':''}</button>}</div>}
   {readonly&&<p className="text-meta text-muted">{uiText('Você pode explorar e exportar este workspace. Edição exige permissão.')}</p>}
-  {review&&<div role="region" aria-label={uiText('Revisar análise')} className="p-1 text-meta"><p>{uiText('A análise tem cobertura parcial. Confira as evidências e as pendências antes de confirmar.')}</p><code>{state.revision?.slice(0,12)}</code>{state.connection?.pending.map(p=><p key={p}>{repositoryMessage(p)}</p>)}<button type="button" disabled={!!state.connection?.proposals.length||!state.done.explore||(!state.done.evidence&&evidence)} onClick={()=>{if(!evidence)journey.complete('evidence');journey.confirmReview();setReview(false);}}>{uiText('Revisei esta análise')}</button>{!!state.connection?.proposals.length&&<p>{uiText('Resolva ou dispense as propostas antes de confirmar a revisão.')}</p>}</div>}
+  {review&&<div role="region" aria-label={uiText('Revisar análise')} className="p-1 text-meta"><p>{uiText('A análise tem cobertura parcial. Confira as evidências e as pendências antes de confirmar.')}</p><code>{state.revision?.slice(0,12)}</code>{state.connection?.pending.map(p=><p key={p}>{review(p)}</p>)}<button type="button" disabled={!!state.connection?.proposals.length||!state.done.explore||(!state.done.evidence&&evidence)} onClick={()=>{if(!evidence)journey.complete('evidence');journey.confirmReview();setReview(null);}}>{uiText('Revisei esta análise')}</button>{!!state.connection?.proposals.length&&<p>{uiText('Resolva ou dispense as propostas antes de confirmar a revisão.')}</p>}</div>}
  </m.section>;
 }

@@ -8,7 +8,7 @@ import { COMPARE_LOCK } from '../versions/versionStore';
 // `boot.ts` talks to the browser only through `./idb`, `./folder` and `../export/png`; mocking
 // those three lets every other module (the real `workspace` singleton, the real diagram/ui stores,
 // the real DSL/zip code) run exactly as in the app, in Node.
-vi.mock('./idb', () => ({ createIdbAdapter: vi.fn(), loadBackendChoice: vi.fn(), saveBackendChoice: vi.fn() }));
+vi.mock('./idb', () => ({ joining: {}, createIdbAdapter: vi.fn(), loadBackendChoice: vi.fn(), saveBackendChoice: vi.fn() }));
 vi.mock('./folder', () => ({
   folderNotices: {},
   canPickFolder: vi.fn(),

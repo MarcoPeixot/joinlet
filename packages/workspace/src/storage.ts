@@ -1,4 +1,6 @@
 import { MANIFEST_PATH } from './manifest';
+import type { ItemKind } from './manifest';
+import type { WorkspaceData } from './workspace';
 
 /**
  * Where a workspace lives: paths are relative to `.arch/` (`strukt.json`, `diagrams/x.strukt`, …).
@@ -38,13 +40,17 @@ export interface StorageAdapter {
   snapshot?(): Promise<(path: string) => Promise<string | null>>;
   /**
    * Cheap per-file change stamps (modification time in ms), when the backend can tell files apart
-   * on disk. Adapters without it (memory, IndexedDB) disable the external-change watcher.
+   * on disk; IndexedDB has a single one, for what its other tabs saved. Adapters without it (memory)
+   * disable the external-change watcher.
    */
   stamps?(): Promise<Record<string, number>>;
   /** Of these paths, those holding text this app neither read nor wrote: someone else's. */
   outside?(paths: string[]): Promise<string[]>;
-  /** All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. */
-  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean }): Promise<void>;
+  /**
+   * All or nothing. `exact` refuses instead of merging when someone else changed a file meanwhile. `putBack` returns
+   * `data` with an item as this screen shows it, or showed it until it was deleted here.
+   */
+  batch?(changes: { path: string; text: string | null; expected: string | null }[], options?: { claim?: string; exact?: boolean; putBack?: (data: WorkspaceData, kind: ItemKind, slug: string) => WorkspaceData | null }): Promise<void>;
 }
 
 /** A write refused because the file changed since it was read (an adapter that checks, like the host's REST surface). */
