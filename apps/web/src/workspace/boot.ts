@@ -168,9 +168,10 @@ async function openBrowser(): Promise<void> {
   // load/parse failure (corrupt strukt.json) must surface as 'failed' with its real cause, not this.
   try {
     await idb.list();
-  } catch {
+  } catch (error) {
     const warnings = await openWith(createMemoryAdapter({}, uiText("Memória (não salva)")), init);
-    announce([uiText("O navegador bloqueou o armazenamento local: as mudanças desta sessão não serão salvas.")], warnings);
+    // With its technical detail it stays until it is closed: it has to be read before any work is done here.
+    announce([uiText("O navegador está bloqueando o armazenamento deste site: o que você fizer aqui some ao fechar ou recarregar a aba. Para guardar, permita os dados do site (cookies) nas configurações do navegador e recarregue, ou exporte um .zip antes de sair.") + DETAIL + String(error)], warnings);
     return;
   }
   announce(isBrowserPreview() || isBrowserGuest() ? [uiText("Este workspace fica salvo apenas neste navegador. Exporte um ZIP para manter uma cópia.")] : [], await openWith(idb, init));
@@ -388,7 +389,8 @@ export async function bootWorkspace(): Promise<void> {
       return;
     }
     await openBrowser();
-    const remembered = globalThis.localStorage?.getItem('strukt:repo');
+    let remembered: string | null | undefined;
+    try { remembered = globalThis.localStorage?.getItem('strukt:repo'); } catch { /* A browser that blocks its storage remembers none. */ }
     if (remembered) {
       try { await connectRepository(remembered, { allowInitialize: false }); }
       catch {

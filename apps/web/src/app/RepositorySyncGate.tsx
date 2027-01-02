@@ -17,7 +17,8 @@ export function RepositorySyncGate() {
   const kept = useStore(keptCopies, (s) => s.list.length > 0);
   const root = useWorkspace((s) => s.source?.label)?.replace(/\/\.arch$/, '');
   // Read where `keepText` writes, when the workspace opens: importing its store would cost the first load a file.
-  const refused = !!root && Object.keys(localStorage).some((key) => key.startsWith('joinlet:refused:') && localStorage.getItem(key)?.includes(`"repo":${JSON.stringify(root)},`));
+  let refused = false;
+  try { refused = !!root && Object.keys(localStorage).some((key) => key.startsWith('joinlet:refused:') && localStorage.getItem(key)?.includes(`"repo":${JSON.stringify(root)},`)); } catch { /* A browser that blocks its storage keeps none. */ }
   useEffect(() => {
     if (needed) return;
     let active = true, timer: ReturnType<typeof setTimeout>;

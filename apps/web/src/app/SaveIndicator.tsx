@@ -31,7 +31,7 @@ export function SaveIndicator() {
       <span
         className="flex items-center gap-1.5 px-1 text-caption text-danger"
         role="status" aria-live="polite"
-        title={uiText("O navegador bloqueou o armazenamento local: nada desta aba é salvo. Exporte um .zip para guardar o trabalho.")}
+        title={uiText("O navegador está bloqueando o armazenamento deste site: o que você fizer aqui some ao fechar ou recarregar a aba. Para guardar, permita os dados do site (cookies) nas configurações do navegador e recarregue, ou exporte um .zip antes de sair.")}
       >
         <span className={`${dot} bg-danger`} />{uiText("Não salvo · só nesta aba")}</span>
     );
