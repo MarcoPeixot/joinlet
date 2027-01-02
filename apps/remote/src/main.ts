@@ -1,11 +1,12 @@
 import { mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createRemoteApp } from './app';
 import { createRemoteCollaboration } from './collaboration';
 import { remoteConfig } from './config';
 
 const options = remoteConfig(process.env);
-await mkdir(dirname(options.databasePath), { recursive: true, mode: 0o700 });
+// `posts/` is there from the start, so the operator only has to copy a diagram into it.
+await mkdir(join(dirname(options.databasePath), 'posts'), { recursive: true, mode: 0o700 });
 const { app, auth, hosted, onGithubChanged, drain } = createRemoteApp(options);
 const collaboration = createRemoteCollaboration(options, auth, hosted, onGithubChanged);
 const server = app.listen(options.port, '0.0.0.0', () => console.log(`Joinlet remote listening on port ${options.port}`));

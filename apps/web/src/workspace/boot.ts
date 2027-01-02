@@ -1,4 +1,5 @@
 import { agentReturn } from '../auth/agentReturn';
+import { afterFirstLook } from '../app/postVisit';
 import { readPlace, writePlace } from './place';
 import { journey } from '../onboarding/journey';
 import { unsentStore, hasSavedText } from './unsent';
@@ -135,7 +136,7 @@ export async function openRegisteredWorkspace(id: string): Promise<void> {
 /** One toast for everything said after opening a workspace, so a later message never hides a load warning. */
 function announce(messages: string[], warnings: string[]): void {
   const text = [...messages, ...warnings.slice(0, 1)].join(' ');
-  if (text) showToast(warnings.length > 1 ? uiText("{0} (+{1} avisos)", [text, warnings.length - 1]) : text);
+  if (text) afterFirstLook(() => showToast(warnings.length > 1 ? uiText("{0} (+{1} avisos)", [text, warnings.length - 1]) : text));
 }
 
 /** First run: the M1–M3 scratch diagram (if any) becomes the first diagram; otherwise the example. */
@@ -245,7 +246,9 @@ async function openBrowserGuest(): Promise<void> {
     catalogStore.setState({ available: false });
     if (reason(error).includes(uiText("lista de projetos está inválida"))) throw error;
   }
-  const active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  let active = catalog?.entries.find(entry => entry.id === catalog.activeId);
+  // A post's link opens in this browser's own workspace, never in a folder of the person's.
+  if (active?.location.kind === 'folder' && new URLSearchParams(location.search).has('post')) active = catalog?.entries.find(entry => entry.location.kind === 'browser');
   if (active?.location.kind === 'folder' && !(await hasPermission(active.location.handle))) {
     folder = active.location.handle;
     bootStore.setState({ phase: { kind: 'needs-permission', folder: folder.name } });
@@ -295,6 +298,13 @@ export async function bootWorkspace(): Promise<void> {
       return;
     }
     if (remote?.kind === 'ready') {
+      // A guest of someone else's workspace has no account here: a post's link opens in their own browser instead.
+      if (optional && query.has('post') && remote.session.owner === false) {
+        const url = new URL(location.href);
+        url.searchParams.set('account', 'local'); url.searchParams.delete('workspace');
+        location.replace(url.href);
+        return;
+      }
       opening = remote.session;
       // For a reload after the session expired: this tab was signed in.
       writePlace('session', true);

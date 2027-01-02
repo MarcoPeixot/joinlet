@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRemoteApp } from './app';
@@ -42,6 +42,15 @@ try {
   assert.equal((await get('/api/remote/session', 'app.joinlet.co')).status, 401);
   assert.equal((await get('/docs/en/', 'app.joinlet.co')).headers.location, 'https://joinlet.co/docs/en/');
   assert.match((await get('/robots.txt', 'app.joinlet.co')).body, /Disallow: \/\n/);
+  // The diagram of a post: the build brings the first one, and a file beside the database goes live, or corrects it, at once.
+  const post = '/posts/como-funciona-o-github.json';
+  assert.match((await get(post, 'app.joinlet.co')).body, /Servidores Git/);
+  assert.equal((await get('/posts/novo.json', 'app.joinlet.co')).status, 404);
+  await mkdir(join(dir, 'posts'));
+  for (const name of ['novo', 'como-funciona-o-github']) await writeFile(join(dir, 'posts', `${name}.json`), '{"nodes":[{"id":"Novo"}]}');
+  for (const path of [post, '/posts/novo.json']) assert.match((await get(path, 'app.joinlet.co')).body, /Novo/);
+  for (const path of ['/posts/', '/posts/../test.sqlite', '/posts/%2e%2e/test.sqlite', '/posts/..%2ftest.sqlite']) assert([301, 400, 403, 404].includes((await get(path, 'app.joinlet.co')).status), path);
+  assert.equal((await get(post, 'joinlet.co')).status, 404);
   const login = await get('/auth/login', 'app.joinlet.co');
   const url = new URL(login.headers.location!);
   assert.equal(url.searchParams.get('redirect_uri'), 'https://app.joinlet.co/github/callback');
@@ -55,7 +64,7 @@ try {
   const sessionCookie = cookies.filter(value => !value.includes('Expires=Thu, 01 Jan 1970')).map(value => value.split(';')[0]).join('; ');
   assert.equal((await get('/api/remote/session', 'app.joinlet.co', sessionCookie)).status, 200);
   assert.equal((await get('/api/remote/session', 'joinlet.co', sessionCookie)).status, 404);
-  console.log('Joinlet split domains: landing, app, docs, redirects, isolated sessions and OAuth passed');
+  console.log('Joinlet split domains: landing, app, docs, diagrams of posts, redirects, isolated sessions and OAuth passed');
 } finally {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   remote.auth.close(); await rm(dir, { recursive: true, force: true });

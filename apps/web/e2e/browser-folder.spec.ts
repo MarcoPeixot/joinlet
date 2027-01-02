@@ -125,6 +125,19 @@ test('writing blocked in the browser says how to allow it, and writes nothing', 
   expect(existsSync(join(dir, '.arch'))).toBeFalsy();
 });
 
+test('the link of a post opens in the browser’s own workspace, and the open folder is not touched', async () => {
+  const b = await inFolder('post-link');
+  await addNode(b.page, 'Só na pasta');
+  await expect.poll(() => disk(b.dir, 'diagrams/exemplo.strukt.json')).toContain('Só na pasta');
+  await expect(b.page.getByRole('status', { name: /^Salvo/ })).toBeVisible();
+  const list = disk(b.dir, 'strukt.json');
+  await b.page.goto(`${origin}/app/?post=como-funciona-o-github`);
+  await expect(node(b.page, 'Servidores Git')).toBeVisible({ timeout: 20_000 });
+  await b.page.waitForTimeout(1500); // longer than a save takes to leave
+  expect(disk(b.dir, 'strukt.json')).toBe(list);
+  expect(disk(b.dir, 'diagrams/como-funciona-o-github.strukt.json')).toBeNull();
+});
+
 test('reload, second tab and reopening the same folder keep the folder open', async () => {
   const b = await inFolder('stays');
   await addNode(b.page, 'Só na pasta');

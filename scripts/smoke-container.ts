@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {syntaxFixtures} from '../packages/workspace/src/repository/syntaxFixtures';
 
 const image = process.argv[2] || 'joinlet-remote:check';
@@ -26,6 +28,11 @@ try {
   for (const path of ['/', '/app/', '/docs/en/deployment/', '/docs/en/cloud/', '/docs/pt-BR/cloud/', '/health']) assert.equal((await fetch(`${origin}${path}`)).status, 200, path);
   assert.equal((await fetch(`${origin}/api/remote/session`)).status, 401);
   assert.equal((await fetch(`${origin}/.env`)).status, 404);
+  // How the diagram of a new post goes live (deploy/README.md): copied into the running service.
+  const post = fileURLToPath(new URL('../apps/web/public/posts/como-funciona-o-github.json', import.meta.url));
+  assert.equal((await fetch(`${origin}/posts/post-novo.json`)).status, 404);
+  docker('cp', post, `${name}:/data/posts/post-novo.json`);
+  assert.equal(await fetch(`${origin}/posts/post-novo.json`).then((response) => response.text()), readFileSync(post, 'utf8'));
   assert.notEqual(docker('exec', name, 'bun', '-e', 'console.log(process.getuid())'), '0');
   docker('exec', name, 'bun', '-e', `import {existsSync} from 'node:fs'; for(const p of ['/app/.env','/app/.arch','/app/.codex']) if(existsSync(p)) throw Error('Private build input shipped: '+p);`);
   docker('exec',name,'bun','-e',`import {parseSource} from './packages/workspace/src/repository/syntax'; for(const [extension,text,expected,line] of ${JSON.stringify(syntaxFixtures)}) {const result=await parseSource('probe.'+extension,text);if(!result.imports.some(ref=>ref.name===expected&&ref.line===line))throw Error('Distributed parser failed: '+extension);}console.log('All distributed syntax parsers passed.');`);
@@ -38,7 +45,7 @@ try {
   origin = `http://${docker('port', name, '8788/tcp')}`;
   await ready();
   docker('exec', name, 'bun', '-e', `import {Database} from 'bun:sqlite'; import {statSync} from 'node:fs'; for(const file of ['remote.sqlite','backup.sqlite']) { const db=new Database('/data/'+file,{readonly:true}); if(db.query('SELECT value FROM deployment_probe').get().value!=='persisted') throw Error('Persistence failed'); db.close(); } if((statSync('/data/backup.sqlite').mode&0o777)!==0o600) throw Error('Backup permissions');`);
-  console.log('Joinlet container smoke passed: non-root, readiness, private inputs excluded, SIGTERM, restart persistence and SQLite backup.');
+  console.log('Joinlet container smoke passed: non-root, readiness, diagram of a post copied in, private inputs excluded, SIGTERM, restart persistence and SQLite backup.');
 } catch (error) {
   if (created) console.error(docker('logs', '--tail', '30', name));
   throw error;

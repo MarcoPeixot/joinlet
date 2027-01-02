@@ -5,6 +5,7 @@ import express from 'express';
 import type { Response } from 'express';
 import { readFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
@@ -574,6 +575,8 @@ export function createRemoteApp(options: RemoteAuthOptions) {
     catch { res.status(404).send('Frontend não compilado. Rode bun run build.'); }
   });
   app.use(hosting.docs(dist));
+  // The diagrams of posts (`?post=<name>`) are files beside the database: a new one goes live without a new version.
+  app.use('/posts', express.static(join(dirname(options.databasePath), 'posts'), { index: false }));
   app.use(buildFiles(dist));
   app.use('/docs', express.static(`${dist}/docs`, { index: 'index.html' }));
   app.get(['/setup', '/setup/'], async (_req, res) => {
