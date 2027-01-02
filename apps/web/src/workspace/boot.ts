@@ -230,11 +230,16 @@ export async function signInToCloud(): Promise<void> {
   location.assign(url.href);
 }
 
-export function continueWithoutAccount(): void {
+/** This same address, in this browser's own workspace. */
+function localAddress(): string {
   const url = new URL(location.href);
   url.searchParams.set('account', 'local');
   url.searchParams.delete('workspace');
-  location.assign(url.href);
+  return url.href;
+}
+
+export function continueWithoutAccount(): void {
+  location.assign(localAddress());
 }
 
 async function openBrowserGuest(): Promise<void> {
@@ -292,9 +297,7 @@ export async function bootWorkspace(): Promise<void> {
     }
     // An invite to someone else's workspace, valid or ended, is no account: a post's link opens in the person's own browser instead.
     if (optional && arriving() && (remote?.kind === 'ended' || (remote?.kind === 'ready' && remote.session.owner === false))) {
-      const url = new URL(location.href);
-      url.searchParams.set('account', 'local'); url.searchParams.delete('workspace');
-      location.replace(url.href);
+      location.replace(localAddress());
       return;
     }
     if (remote?.kind === 'ended') {

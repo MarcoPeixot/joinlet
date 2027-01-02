@@ -5,12 +5,13 @@ import { errorText } from '../i18n/errors';
 import { isBrowserGuest } from '../settings/publicAccess';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
-import { showToast } from '../ui/uiStore';
+import { showToast, uiStore } from '../ui/uiStore';
 import { workspace } from '../workspace/appWorkspace';
 import { isViewOnly, pristineExamples } from '../workspace/boot';
 import { navigationIdentity } from '../workspace/navigation';
 import { followOtherTab } from '../workspace/otherTab';
 import { readPost } from './postDiagram';
+import { covering } from './postVisit';
 
 registerTranslations({
   'Adicionar o diagrama do post?': 'Add the diagram from the post?',
@@ -31,6 +32,20 @@ async function inTurn(run: () => Promise<void>): Promise<void> {
   }
 }
 
+/**
+ * Whoever came for the diagram sees it whole first: what would cover it waits for the first touch or key after it opened,
+ * and for the notice on screen by then (a link to no diagram) to have had its time.
+ */
+function uncoverAfterTouch(): void {
+  const touch = new AbortController();
+  for (const type of ['pointerup', 'keydown']) addEventListener(type, () => {
+    touch.abort();
+    const free = () => { if (uiStore.getState().toast === null) { stop(); covering.splice(0).forEach((show) => show()); } };
+    const stop = uiStore.subscribe(free);
+    free();
+  }, { signal: touch.signal });
+}
+
 /** `?post=<name>`: the diagram of a post, opened as the visitor's own copy. The same link goes back to that copy. */
 export function PostLink({ name, onDone }: { name: string; onDone: () => void }) {
   const [offer, setOffer] = useState<Post | null>(null);
@@ -41,6 +56,7 @@ export function PostLink({ name, onDone }: { name: string; onDone: () => void })
     url.searchParams.delete('post');
     history.replaceState(null, '', url);
     onDone();
+    uncoverAfterTouch();
   };
   const add = async ({ title, snapshot }: Post) => {
     const slug = await workspace.create('diagram', title, snapshot);
