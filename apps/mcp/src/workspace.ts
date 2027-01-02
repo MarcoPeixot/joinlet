@@ -51,13 +51,18 @@ export async function openMcpWorkspace(start: string): Promise<McpWorkspace | { 
   return { root: opened.root, archDir: opened.archDir, adapter: opened.adapter, data: opened.data, warnings: opened.warnings, disk: await diskFiles(opened.adapter, opened.data) };
 }
 
+/** The files each reading found. Calls made at the same time share `ws`, so `save` compares with its own reading, not the last one. */
+const readings = new WeakMap<WorkspaceData, McpWorkspace['disk']>();
+
 /** Stdio clients stay alive across editor writes; reload before each operation. */
 export async function refresh(ws: McpWorkspace): Promise<void> {
-  const loaded = await loadWorkspace(ws.adapter);
+  const disk: McpWorkspace['disk'] = {};
+  // Kept as it is read: reading again afterwards, `save` would write over what changed in between.
+  const loaded = await loadWorkspace(ws.adapter, async (path) => disk[path] = await ws.adapter.read(path));
   if (!loaded) throw new Error(ws.missing ?? 'O workspace não existe mais no disco.');
   ws.data = loaded.data;
   ws.warnings = loaded.warnings;
-  ws.disk = await diskFiles(ws.adapter, loaded.data);
+  readings.set(loaded.data, disk);
 }
 
 export async function flush(ws: McpWorkspace): Promise<void> {
@@ -76,11 +81,12 @@ export async function writeContext(ws: McpWorkspace, before: WorkspaceData, comm
  * when it already existed before the write. Returns the touched paths. Calls `stored` once no later error undoes it.
  */
 export async function save(ws: McpWorkspace, before: WorkspaceData, stored?: () => void): Promise<string[]> {
+  const disk = readings.get(before) ?? ws.disk;
   const previous = workspaceFiles(before);
   const current = workspaceFiles(ws.data);
   const paths = [...new Set([...Object.keys(previous), ...Object.keys(current)])].filter(path => previous[path] !== current[path]);
   const hadContext = (await ws.adapter.read('context/ARCHITECTURE.md')) !== null;
-  await writeBatch(ws.adapter, paths.map(path => ({path, text:current[path] ?? null, expected:ws.disk[path] ?? null})));
+  await writeBatch(ws.adapter, paths.map(path => ({path, text:current[path] ?? null, expected:disk[path] ?? null})));
   const touched = [...paths];
   stored?.();
   // The change above is stored: a context that cannot be generated must not turn it into an error the agent retries.

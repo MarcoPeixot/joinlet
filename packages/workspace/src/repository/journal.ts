@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
-import { constants, readFileSync, renameSync, rmSync } from 'node:fs';
-import { access, chmod, stat, mkdir, readFile, writeFile, rm, open, realpath, rename } from 'node:fs/promises';
+import { constants, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { access, chmod, stat, mkdir, readFile, writeFile, rm, link, realpath, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { StorageAdapter } from '../storage';
 import { StorageConflict } from '../storage';
 import type { FileMutation } from './transaction';
 
+export const journalFolder=()=>join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'repository-journals');
 async function journalPaths(root:string) {
   const canonical=await realpath(root).catch(()=>resolve(root));
-  const directory=join(process.env.STRUKT_CONFIG_DIR?.trim()||join(homedir(),'.config','strukt'),'repository-journals');
+  const directory=journalFolder();
   const prefix=join(directory,createHash('sha256').update(canonical).digest('hex'));
   return {directory,lock:prefix+'.lock',journal:prefix+'.json'};
 }
@@ -28,9 +29,10 @@ function readNow(target:string):string|null {
 /**
  * Replaces `target` whole (`null` removes it) through a temporary file, so a reader never sees it half written. With
  * `expected`, only while it still holds that text: `false` leaves it as someone else wrote it. Keeps the file's mode,
- * refuses a read-only one and writes through a link. The caller checks that `target` may be written.
+ * refuses a read-only one and writes through a link. The caller checks that `target` may be written; `mine` says, at the
+ * last moment, whether it still may.
  */
-export async function swapFile(target:string,text:string|null,expected?:string|null,newMode=0o666):Promise<boolean> {
+export async function swapFile(target:string,text:string|null,expected?:string|null,newMode=0o666,mine=()=>true):Promise<boolean> {
   const info=await stat(target).catch(error=>{if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;});
   if(info)await access(target,constants.W_OK);
   const destination=info&&text!==null?await realpath(target):target;
@@ -42,10 +44,51 @@ export async function swapFile(target:string,text:string|null,expected?:string|n
       if(info)await chmod(temporary,info.mode&0o777);
     }
     // No `await` from the comparison to the swap: what another program writes meanwhile is not written over.
-    if(expected!==undefined&&readNow(target)!==expected)return false;
+    if(expected!==undefined&&readNow(target)!==expected||!mine())return false;
     if(text===null)rmSync(target,{force:true,recursive:true});else renameSync(temporary,destination);
     return true;
   }finally{await rm(temporary,{force:true});}
+}
+
+const errno=(error:unknown)=>(error as NodeJS.ErrnoException).code;
+const taken=()=>new StorageConflict('Another Joinlet process is writing this repository.');
+
+/** Whether whoever made the lock may still be writing; `null` when it is already gone. */
+function isHeld(lock:string):boolean|null {
+  let text:string|undefined,made=0;
+  try{made=statSync(lock).mtimeMs;text=readFileSync(lock,'utf8');}
+  catch(error){if(errno(error)==='ENOENT')return null;}
+  const pid=Number(text);
+  // Older versions create it empty and write their number right after. No batch takes ten minutes: by then the number is another program's.
+  // One that cannot be read may be anyone's.
+  if(Math.abs(Date.now()-made)>(pid>0||text===undefined?600_000:2_000))return false;
+  if(!(pid>0))return true;
+  try{process.kill(pid,0);return true;}catch{return false;}
+}
+
+/**
+ * Takes the lock, or refuses. It is born with this process's number: found empty, it would pass for abandoned. The result
+ * says whether it is still this batch's: a computer that slept in the middle wakes up with a lock others may have taken.
+ */
+async function takeLock(directory:string,lock:string):Promise<()=>boolean> {
+  const mine=join(directory,`.joinlet-${crypto.randomUUID()}.tmp`),pid=String(process.pid);
+  try{
+    await writeFile(mine,pid,{mode:0o600});
+    for(let tries=0;tries<5;tries++){
+      try{
+        // Where the disk has no links (FAT) it is born empty, as in older versions.
+        await link(mine,lock).catch(error=>{if(errno(error)==='EEXIST')throw error;return writeFile(lock,pid,{mode:0o600,flag:'wx'});});
+        const made=statSync(lock).mtimeMs;
+        // Another lock of this same process is over ten minutes younger. Not to the millisecond: some disks round the time later on.
+        return ()=>{try{return readFileSync(lock,'utf8')===pid&&Math.abs(statSync(lock).mtimeMs-made)<300_000;}catch{return false;}};
+      }catch(error){if(errno(error)!=='EEXIST')throw error;}
+      const held=isHeld(lock);
+      if(held)break;
+      // No `await` since it was read: two processes that find the same abandoned lock do not remove each other's.
+      if(held===false)rmSync(lock,{force:true});
+    }
+    throw taken();
+  }finally{await rm(mine,{force:true}).catch(()=>{});}
 }
 
 /** Per-repository durable journal outside Git. CAS recovery never overwrites a subsequent user edit nor refuses. */
@@ -53,19 +96,13 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
   return async (changes: FileMutation[]) => {
     const {directory,lock,journal}=await journalPaths(root);
     await mkdir(directory,{recursive:true,mode:0o700});
-    let handle;
-    try{handle=await open(lock,'wx',0o600);await handle.writeFile(String(process.pid));}
-    catch(error){
-      if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-      const pid=Number(await readFile(lock,'utf8').catch(()=>''));let alive=false;
-      if(Number.isSafeInteger(pid)&&pid>0)try{process.kill(pid,0);alive=true;}catch{}
-      if(alive)throw new StorageConflict('Another Joinlet process is writing this repository.');
-      await rm(lock,{force:true});handle=await open(lock,'wx',0o600);await handle.writeFile(String(process.pid));
-    }
+    const mine=await takeLock(directory,lock);
+    /** Whoever took the lock undid what was half done and has a journal of its own: from then on nothing here is touched. */
+    const drop=(path:string)=>{if(mine())rmSync(path,{force:true});};
     /** Replaces `path` only while it still holds `expected`; `false` leaves it as someone else wrote it. */
     const replace=async(path:string,text:string|null,expected:string|null)=>{
       const target=join(root,path);await guard(target);
-      return swapFile(target,text,expected,0o600);
+      return swapFile(target,text,expected,0o600,mine);
     };
     /** Never refuses: puts back what an interrupted batch wrote, leaves what someone else wrote, and drops the journal. */
     const recover=async(pending:string)=>{
@@ -79,7 +116,7 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
         const change=entries[i]!;
         if(found[i]===change.text&&!await replace(change.path,change.expected,change.text).catch(()=>false))kept=true;
       }
-      if(!kept)return rm(journal,{force:true});
+      if(!kept||!mine())return drop(journal);
       // The journal is the only copy of what some file held before: set aside, the latest one only.
       const aside=journal.replace(/json$/,'kept');
       await rename(journal,aside);
@@ -90,7 +127,7 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
       if(pending!==null)await recover(pending);
       if(!changes.length)return;
       for(const change of changes)if(await adapter.read(change.path)!==change.expected)throw new StorageConflict(`${change.path} changed before the batch was committed.`);
-      await swapFile(journal,JSON.stringify(changes),undefined,0o600);
+      if(!await swapFile(journal,JSON.stringify(changes),undefined,0o600,mine))throw taken();
       const applied:FileMutation[]=[];
       try{
         for(const change of changes){
@@ -100,10 +137,10 @@ export function journaledBatch(adapter: StorageAdapter, root: string, guard: (pa
       }catch(error){
         // Undone here, journal included; if undoing fails too, the journal stays for the next recovery.
         for(const done of applied.reverse())await replace(done.path,done.expected,done.text);
-        await rm(journal,{force:true});
+        drop(journal);
         throw error;
       }
-      await rm(journal,{force:true});
-    }finally{await handle.close();await rm(lock,{force:true});}
+      drop(journal);
+    }finally{drop(lock);}
   };
 }

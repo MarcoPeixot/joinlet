@@ -504,6 +504,25 @@ describe('an item deleted while its room is live', () => {
     await rooms.shutdown();
   });
 
+  it('a file that is back by the time the list is read (a delete undone meanwhile) empties nothing', async () => {
+    const { adapter, rooms, peer, diagram } = setup({ 'strukt.json': manifest(['mapa'], ['notas']) });
+    const a = peer('A');
+    await rooms.join(diagram, a);
+    await settle();
+    const saved = (await adapter.read(D))!, { read } = adapter;
+    await edit(rooms, diagram, a, move);
+    await adapter.remove(D);
+    adapter.read = async (path) => {
+      if (path === 'strukt.json') { adapter.read = read; await adapter.write(D, saved); }
+      return read(path);
+    };
+    await settle();
+    expect(JSON.parse((await adapter.read(L))!).nodes.Web.x).toBe(40);
+    expect(await adapter.read(D)).toBe(saved);
+    expect(a.kinds).not.toContain(COLLAB_GONE);
+    await rooms.shutdown();
+  });
+
   it('a persisted room whose files were deleted while the host was down stays deleted and tells whoever joins', async () => {
     const { adapter, rooms, peer, diagram } = setup({});
     const a = peer('A');

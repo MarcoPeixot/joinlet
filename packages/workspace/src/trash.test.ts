@@ -68,6 +68,10 @@ describe('trash', () => {
     expect(await left(() => {})).toEqual([]);
     // What a live room in another process left there when it saw the item gone for a moment.
     expect(await left((adapter) => adapter.write(TEXT, 'text typed'))).toEqual([TEXT, META]);
+    // And it never leaves the list: nothing would bring it back if the disk failed, or the program stopped, right then.
+    expect(await left(async (adapter) => { await adapter.write(TEXT, 'text typed'); adapter.write = async () => { throw Error('disk'); }; })).toEqual([TEXT, META]);
+    // The same, in the very moment the copy leaves the list.
+    expect(await left((adapter) => { const { remove } = adapter; adapter.remove = async (path) => { if (path === META) await adapter.write(TEXT, 'text typed'); await remove(path); }; })).toEqual([TEXT, META]);
     expect(await left((adapter) => adapter.remove('docs/ata.md'))).toEqual([TEXT, META]);
     expect(await left((adapter) => writeFiles(adapter, workspaceFiles(newWorkspace('t'))))).toEqual([TEXT, META]);
     // Half removed, it is no entry: restoring it would bring back an item without its text.

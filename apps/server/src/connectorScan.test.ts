@@ -1,5 +1,18 @@
-import { expect, it } from 'vitest';
-import { renamedOut, type ArchScan, type Sent } from './connectorScan';
+import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { renamedOut, scanArch, type ArchScan, type Sent } from './connectorScan';
+
+vi.mock('node:fs/promises', async (original) => { const fs = await original<{ lstat: typeof lstat }>(); return { ...fs, lstat: vi.fn(fs.lstat) }; });
+
+it('sees a file renamed while its folder was being read', async () => {
+  const arch = await mkdtemp(join(tmpdir(), 'joinlet-scan-'));
+  await mkdir(join(arch, 'docs')); await writeFile(join(arch, 'docs/old.md'), '# text');
+  vi.mocked(lstat).mockImplementationOnce(async () => { await rename(join(arch, 'docs/old.md'), join(arch, 'docs/new.md')); throw Object.assign(new Error('gone'), { code: 'ENOENT' }); });
+  expect([...(await scanArch(arch)).texts.keys()]).toEqual(['docs/new.md']);
+  await rm(arch, { recursive: true });
+});
 
 // Linux hands the inode of a deleted file to the next one created: that file says nothing about the deleted one.
 it('does not keep a deleted document because a new file got its inode', async () => {

@@ -262,7 +262,7 @@
 - `Connector`: `apps/server/src/connectorCredentials.test.ts#L8` — trecho esperado: `it('resumes the connection`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.ts#L31` — trecho esperado: `export async function repositorySourceContext`
 - `Connector`: `packages/workspace/src/repository/sourceAccess.test.ts#L12` — trecho esperado: `it('respects shared include/exclude`
-- `edge:CLI→Architecture`: `apps/mcp/src/workspace.ts#L83` — trecho esperado: `await writeBatch(ws.adapter`
+- `edge:CLI→Architecture`: `apps/mcp/src/workspace.ts#L89` — trecho esperado: `await writeBatch(ws.adapter`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L43` — trecho esperado: `new RepositoryEngine(reader, adapter, analyzer)`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L45` — trecho esperado: `const instructions=args.check?`
 - `edge:CLI→Engine`: `apps/cli/src/commands/repository.ts#L46` — trecho esperado: `locale: repositoryLocale(Intl.DateTimeFormat()`

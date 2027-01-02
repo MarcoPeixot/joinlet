@@ -36,6 +36,8 @@ type ProjectableAdapter = StorageAdapter & { flush?: () => Promise<unknown> };
  * The room's item was deleted (by a guest, the owner's app or `git rm`): every file it had is gone, or one is and the
  * manifest no longer lists the item. A missing file would otherwise read as an empty diagram (or text): merged into
  * the room, it empties it for every peer, and the projection recreates the files outside the manifest.
+ * A file that was out while the item is still listed is read again into `disk`: a deletion undone, or a checkout that
+ * was replacing it, between the two reads.
  */
 async function deletedItem(adapter: StorageAdapter, item: CollaborationItem, baseline: Record<string, string | null>, disk: Record<string, string | null>): Promise<boolean> {
   const paths = Object.keys(disk);
@@ -45,8 +47,10 @@ async function deletedItem(adapter: StorageAdapter, item: CollaborationItem, bas
   if (text === null) return false;
   try {
     const { manifest } = parseManifest(text);
-    return !(item.kind === 'diagram' ? manifest.diagrams : manifest.docs).some((entry) => entry.slug === item.slug);
-  } catch { return false; }
+    if (!(item.kind === 'diagram' ? manifest.diagrams : manifest.docs).some((entry) => entry.slug === item.slug)) return true;
+  } catch { /* unreadable: nothing says it was deleted */ }
+  for (const path of paths) disk[path] ??= await adapter.read(path);
+  return false;
 }
 
 /**

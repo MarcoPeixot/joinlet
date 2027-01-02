@@ -2661,9 +2661,9 @@
     "edge:CLI→Architecture": [
       {
         "contains": "await writeBatch(ws.adapter",
-        "line": 83,
+        "line": 89,
         "path": "apps/mcp/src/workspace.ts",
-        "snippet": "1445915e"
+        "snippet": "b63c5e64"
       }
     ],
     "edge:CLI→Engine": [
