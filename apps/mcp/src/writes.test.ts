@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { StorageConflict, listTrash, listVersions, restoreTrash } from '@strukt/workspace';
 import { mergeText } from '@strukt/core';
 import { MAX_READ_BYTES, baseOf, readBytes, remember, revisionOf } from './reads';
-import { cleanupDirs, connectClient, isErrorOf, openTestWorkspace, textOf } from './testing';
+import { cleanupDirs, connectClient, isErrorOf, manifestOf, openTestWorkspace, textOf } from './testing';
+import type { McpWorkspace } from './workspace';
 
 afterEach(cleanupDirs);
 
@@ -98,6 +99,58 @@ describe('writing a document a person also writes', () => {
       expect(isErrorOf(await call('edit_doc', { slug: 'notas', edits: [{ find: 'Ana', replace: 'Bia' }, { find, replace: 'x' }] }))).toBe(true);
     }
     expect(await file('docs/notas.md')).toBe(PLAN.replace('01/05', '15/06'));
+    await close();
+  });
+});
+
+describe('a person writes in the middle of an agent\'s call', () => {
+  /** Runs `change` once, in the middle of a call: right after it reads `path`, or after it lists the trash when there is none. */
+  const during = (ws: McpWorkspace, path: string | undefined, change: () => Promise<unknown>) => {
+    const step = path === undefined ? 'trashFiles' : 'read';
+    const real = ws.adapter[step] as (asked?: string) => Promise<never>;
+    ws.adapter[step] = async (asked?: string) => {
+      const found = await real(asked);
+      if (asked === path) {
+        ws.adapter[step] = real;
+        await change();
+      }
+      return found;
+    };
+  };
+  const slugs = (manifest: string) => (JSON.parse(manifest) as { docs: { slug: string }[] }).docs.map((doc) => doc.slug);
+
+  it.each([
+    ['the list had just been read', 'strukt.json', false],
+    ['the agent was about to write', 'context/ARCHITECTURE.md', false],
+    ['another call of the agent read it meanwhile', undefined, true],
+  ])('a new item stays on the list: %s', async (_when, path, another) => {
+    const { ws, call, file, person, close } = await open();
+    const create = async () => {
+      await person('docs/ata.md', '# Ata\n');
+      await person('strukt.json', manifestOf('Loja', [{ slug: 'a', title: 'A' }], [{ slug: 'notas', title: 'Notas' }, { slug: 'ata', title: 'Ata' }]));
+      if (another) await call('list_diagrams');
+    };
+    during(ws, path, create);
+    const written = await call('write_doc', { title: 'Plano', markdown: PLAN });
+    expect(isErrorOf(written), textOf(written)).toBe(false);
+    expect(slugs(await file('strukt.json'))).toEqual(['notas', 'ata', 'plano']);
+
+    // A tool that is not repeated is refused, and leaves everything as the person wrote it.
+    await call('delete_item', { kind: 'doc', slug: 'ata' });
+    during(ws, path, create);
+    expect(textOf(await call('create_diagram', { title: 'B', ops: [{ op: 'add_node', id: 'X' }] }))).toContain('strukt.json changed');
+    expect(slugs(await file('strukt.json'))).toEqual(['notas', 'ata']);
+    await close();
+  });
+
+  it.each(['docs/notas.md', 'context/ARCHITECTURE.md'])('what they type in the same document is merged: after %s is read', async (path) => {
+    const { ws, call, file, person, revision, close } = await open();
+    await person('docs/notas.md', PLAN);
+    const read = revision(await call('get_doc', { slug: 'notas' }));
+    during(ws, path, () => person('docs/notas.md', PLAN.replace('Ana', 'Ana e Bia')));
+    const merged = await call('write_doc', { slug: 'notas', markdown: PLAN.replace('01/05', '15/06'), revision: read });
+    expect(isErrorOf(merged), textOf(merged)).toBe(false);
+    expect(await file('docs/notas.md')).toBe(PLAN.replace('01/05', '15/06').replace('Ana', 'Ana e Bia'));
     await close();
   });
 });
