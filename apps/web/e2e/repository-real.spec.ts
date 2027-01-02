@@ -95,6 +95,9 @@ test('offers source-backed enrichment after sync, exposes the agent task and per
  await chat.getByRole('button',{name:'Nova conversa',exact:true}).click();
  await page.route('**/api/ai/chat',async route=>{expect(route.request().postDataJSON().context).not.toContain('Repository source snapshot');await route.fulfill({json:{reply:'Nova conversa sem fontes anexadas.'}});});
  await chat.getByRole('textbox',{name:'Mensagem para a IA'}).fill('Olá');await chat.getByRole('button',{name:'Enviar',exact:true}).click();await expect(chat.getByText('Nova conversa sem fontes anexadas.',{exact:true})).toBeVisible();
+ // Nothing else on this screen brings the notice's texts in English.
+ await page.goto('/app/?lang=en');await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Overview',exact:true}).click();
+ await expect(page.getByRole('complementary',{name:'Deepen repository analysis'})).toBeVisible();
 });
 
 test('waits for a completed analysis and retries a pending repository open',async({page})=>{

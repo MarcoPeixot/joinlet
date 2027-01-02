@@ -3,7 +3,7 @@ import type { DiagramOp } from '@strukt/core';
 import { addItem, connectCards, createMemoryAdapter, loadWorkspace, moveItem, newWorkspace, reconcileBoard, removeItem, restoreItem, snapshotItem, workspaceFiles } from '@strukt/workspace';
 import type { ItemKind, WorkspaceData } from '@strukt/workspace';
 import { describe, expect, it } from 'vitest';
-import { join, together } from './join';
+import { join, meet, together } from './join';
 
 const diagram = (ids: string[], connections: [string, string][] = []) =>
   JSON.stringify({ version: 1, nodes: ids.map((id) => ({ id })), connections: connections.map(([from, to]) => ({ from, to })) }, null, 2) + '\n';
@@ -17,6 +17,16 @@ describe('join', () => {
     const merged = join('diagrams/a.strukt.json', base, diagram(['API', 'Minha']), diagram(['API', 'Fila', 'Um', 'Dois'], [['API', 'Fila']]), 'folder');
     expect(merged.conflict).toBe(true);
     for (const kept of ['Fila', 'Minha', 'Um', 'Dois', '"from"']) expect(merged.text).toContain(kept);
+  });
+});
+
+describe('what a reload puts on screen', () => {
+  it('sets aside what another program wrote in an item deleted here meanwhile', () => {
+    const path = 'docs/a.md', read = (disk: string, shared = false) =>
+      meet({ before: { [path]: 'Antes' }, now: {}, disk: { [path]: disk }, storedBefore: new Map(), stored: new Map(), rooms: [], shared, prefer: 'cloud' });
+    expect(read('Escrito lá')).toEqual({ files: {}, aside: [[path, 'Escrito lá']], changed: [path], kept: true });
+    // Nobody wrote in it, or the host is the one who checks the deletion.
+    for (const { aside } of [read('Antes'), read('Escrito lá', true)]) expect(aside).toEqual([]);
   });
 });
 
@@ -136,6 +146,15 @@ describe('saving over what another tab of the browser stored', () => {
     const one = { ...opened, concerns: opened.concerns!.slice(0, 1) };
     const { data } = await saveOver(one, { ...one, concerns: [] }, texts(opened));
     expect(data.concerns!.map(({ id }) => id)).toContain('outro');
+  });
+
+  it('deletes an item this tab had on screen, also when an older Joinlet had written its file another way', () => {
+    const [path, older] = ['diagrams/mapa.strukt.json', '{"nodes":[{"id":"API"}],"version":1}'];
+    const texts = (text: string) => new Map<string, string | null>([[path, text]]);
+    const remove = (stored: string) => together([{ path, text: null, expected: diagram(['API']) }], texts(stored), texts(older)).get(path);
+    expect(remove(older)).toBeNull();
+    // Written there since: it stays.
+    expect(remove(diagram(['API', 'Novo']))).toBe(diagram(['API', 'Novo']));
   });
 
   it('writes the generated context from its own screen, and each file even without a readable list', () => {

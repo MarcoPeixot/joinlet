@@ -280,35 +280,43 @@ test('who can only read a workspace is told so, and is not asked to add to it', 
   await stop(child);
 });
 
-/** Stops a tab on its turn, with the list read and not looked at yet: what the other one writes now, it has not seen. */
-const stopHalfway = async (page: Page) => {
+/**
+ * Stops a tab on its turn, with the list read and not looked at yet: what the other one writes now, it has not seen.
+ * Or `looked`: it found no copy in there, and has not made its own yet.
+ */
+const stopHalfway = async (page: Page, looked: boolean) => {
   let free = () => {}, arrived = () => {};
   const held = new Promise<void>((done) => { free = done; }), halfway = new Promise<void>((done) => { arrived = done; });
   await page.exposeFunction('stopped', () => { arrived(); return held; });
-  await page.addInitScript(() => {
-    const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => Promise<unknown>, get = IDBObjectStore.prototype.get;
-    let turn = false;
+  await page.addInitScript((looked) => {
+    const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => Promise<unknown>, { get } = IDBObjectStore.prototype, { getItem } = Storage.prototype;
+    let turn = false, here = false;
     Object.assign(navigator.locks, { request: (name: string, options: object, run: () => unknown) => request(name, options, () => { turn = name === 'joinlet:post'; return run(); }) });
+    Storage.prototype.getItem = function (key) {
+      if (turn && looked && key.startsWith('joinlet:post:')) here = true;
+      return getItem.call(this, key);
+    };
     IDBObjectStore.prototype.get = function (key) {
       const { transaction } = this;
-      if (turn && key === 'strukt.json') {
-        turn = false;
+      if (here || (turn && !looked && key === 'strukt.json')) {
+        turn = here = false;
         Object.defineProperty(transaction, 'oncomplete', { set: (read: () => void) => transaction.addEventListener('complete', () => void (window as unknown as { stopped(): Promise<void> }).stopped().then(read)) });
       }
       return get.call(this, key);
     };
-  });
+  }, looked);
   return { free, halfway };
 };
 
 // A link that opens a new tab, clicked twice: both visits start before either has made the copy.
 for (const stuck of [false, true]) test(`two clicks in a row on a first visit make one copy, with what was edited in both tabs${stuck ? ' (the first one stuck half-way)' : ''}`, async ({ context }) => {
   const one = await context.newPage(), two = await context.newPage();
-  const half = stuck ? await stopHalfway(one) : null;
+  const half = stuck ? await stopHalfway(one, true) : null;
   const first = one.goto(link(NAME));
   await (half?.halfway ?? two.waitForTimeout(150));
   await two.goto(link(NAME));
-  if (stuck) await expect(nodes(two)).toHaveCount(8, { timeout: 3000 }).catch(() => {}); // it waits, instead of making its own
+  // It waits for its turn, instead of making its own.
+  if (stuck) await expect.poll(async () => await nodes(two).count() === 8 || two.evaluate(async () => (await navigator.locks.query()).pending!.some(({ name }) => name === 'joinlet:post'))).toBe(true);
   half?.free();
   await first;
   for (const page of [one, two]) await expect(nodes(page)).toHaveCount(8);
@@ -409,7 +417,7 @@ test('what is changed while the link still opens in a second tab stays', async (
 
 test('a first tab stuck for longer than the second one waits takes the copy that one made', async ({ context }) => {
   const one = await context.newPage(), two = await context.newPage();
-  const { free, halfway } = await stopHalfway(one);
+  const { free, halfway } = await stopHalfway(one, false);
   const first = one.goto(link(NAME));
   await halfway;
   await two.goto(link(NAME));

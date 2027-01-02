@@ -514,6 +514,22 @@ test('what the person does at any moment of taking in the other tab is kept', as
   rounds.forEach((shown, at) => { for (const { doc, nodes, api } of shown) expect({ doc, nodes, api }, `access ${at}`).toEqual({ doc: 'um de fora\n\ndois antes\n\ntrês depois\n', nodes: ['API', 'Novo'], api: 300 }); });
 });
 
+test('an item is deleted as this tab took it in, also when the other has saved something else since', async ({ page }) => {
+  await lab(page);
+  const shown = await page.evaluate(async () => {
+    const [one, two] = await tabs('tomado');
+    one.write.doc('dela');
+    await one.workspace.flush();
+    await two.workspace.reload();
+    one.write.diagram('Novo');
+    await one.workspace.flush();
+    await two.workspace.remove('doc', 'notas');
+    await two.workspace.flush();
+    return settled('tomado', [one, two]);
+  });
+  for (const { listed, nodes } of shown) expect({ listed, nodes }).toEqual({ listed: ['mapa', 'rascunho'], nodes: ['API', 'Novo'] });
+});
+
 test('what both save in the same instant is kept, in every kind of file', async ({ page }) => {
   await lab(page);
   const { together, deleted } = await page.evaluate(async () => {
