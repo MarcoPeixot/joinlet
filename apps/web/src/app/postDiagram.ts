@@ -1,4 +1,5 @@
-import { emptyModel, own } from '@strukt/core';
+import { computeRects, emptyModel, own, unionRect } from '@strukt/core';
+import type { Rect } from '@strukt/core';
 import { autoLayout, unplaced } from '@strukt/layout';
 import { parseLayout } from '@strukt/workspace';
 import type { DiagramSnapshot } from '@strukt/workspace';
@@ -19,9 +20,17 @@ function titleOf(own: unknown, name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const late = (ms: number) => new Promise<null>((give) => { setTimeout(give, ms, null); });
+
+/** An element with no size, or a drawing larger than a phone shows at the canvas's smallest zoom (0.1): it could open on nothing. */
+function outOfSight(rects: Rect[]): boolean {
+  const { w, h } = unionRect(rects)!;
+  return w > 3500 || h > 5500 || rects.some((rect) => rect.w <= 0 || rect.h <= 0);
+}
+
 /**
  * The diagram of a post, held to what the code panel accepts. It opens where the file of positions says; without one that
- * fits this diagram (every element placed, none it does not have), it is laid out here, which downloads the layout engine.
+ * fits this diagram (every element placed and in sight, none it does not have), it is laid out here, which downloads the layout engine.
  */
 export async function readPost(name: string): Promise<{ title: string; snapshot: DiagramSnapshot }> {
   const files = postFiles(name);
@@ -39,7 +48,10 @@ export async function readPost(name: string): Promise<{ title: string; snapshot:
   // Asked for now, so that they arrive with the drawing and not after it.
   for (const id of model.order) { const { icon } = model.elements[id]!; if (icon) void loadIcon(icon).catch(() => {}); }
   // The two files were asked for together: positions this much later than the diagram are stuck on the way.
-  let nodes = parseLayout(await Promise.race([files.positions, new Promise<null>((give) => { setTimeout(give, 3000, null); })]));
-  if (unplaced(model, { nodes, edges: {} }).length || !Object.keys(nodes).every((id) => own(model.elements, id))) nodes = await autoLayout(model).catch(() => plan.positions);
+  let nodes = parseLayout(await Promise.race([files.positions, late(3000)]));
+  if (unplaced(model, { nodes, edges: {} }).length || !Object.keys(nodes).every((id) => own(model.elements, id)) || outOfSight(Object.values(computeRects(model, { nodes, edges: {} })))) {
+    // The engine is a download too: when it never comes, the diagram opens with the simple positions.
+    nodes = await Promise.race([autoLayout(model), late(15_000)]).catch(() => null) ?? plan.positions;
+  }
   return { title: titleOf(ownTitle, name), snapshot: { model, layout: { nodes, edges: {} } } };
 }

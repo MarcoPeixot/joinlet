@@ -390,8 +390,8 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 
 - ../build/loadingBudget — `apps/web/e2e/production-loading.spec.ts:1`
 - ./analytics.css — `apps/web/src/analytics/ConsentView.tsx:5`
-- ../../public/posts/como-funciona-o-github.json?raw — `apps/web/src/app/postDiagram.test.ts:2`
-- ../../public/posts/como-funciona-o-github.layout.json?raw — `apps/web/src/app/postDiagram.test.ts:3`
+- ../../public/posts/como-funciona-o-github.json?raw — `apps/web/src/app/postDiagram.test.ts:3`
+- ../../public/posts/como-funciona-o-github.layout.json?raw — `apps/web/src/app/postDiagram.test.ts:4`
 - ./board.css — `apps/web/src/board/BoardView.tsx:30`
 - ../build/loadingBudget — `apps/web/src/bundle.test.ts:2`
 - ../build/sourceStamp.mjs — `apps/web/src/bundle.test.ts:3`
@@ -419,6 +419,7 @@ Relações estáticas de imports do código. Bibliotecas não são, por si só, 
 - apps/web/e2e/github.spec.ts: Dynamic or unresolved reference at line 279, column 103.
 - apps/web/e2e/visual.spec.ts: Dynamic or unresolved reference at line 145, column 38.
 - apps/web/src/ai/draft.test.ts: Invalid syntax at line 109.
+- apps/web/src/app/postDiagram.test.ts: Invalid syntax at line 17.
 - apps/web/src/chat/store.test.ts: Invalid syntax at line 429.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 17.
 - apps/web/src/code/sync.test.ts: Invalid syntax at line 22.
