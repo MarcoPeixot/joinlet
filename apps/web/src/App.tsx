@@ -18,7 +18,7 @@ export function App() {
           <AppShell />
           {/* What sits in this corner goes in here, one above the other. Not `fixed`, which is a layer of its own: an open
               window stays over it. */}
-          <div className="absolute right-3 bottom-3 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 sm:items-end *:static!">
+          <div className="sk-window-corner absolute right-3 bottom-3 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 sm:items-end *:static!">
             <AnalyticsConsent />
           </div>
           <TooltipLayer />

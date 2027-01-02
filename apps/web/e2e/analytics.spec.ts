@@ -122,6 +122,19 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 664 
   await expect(button('Reload')).toHaveCount(0);
 });
 
+test('the small privacy button leaves the chat\'s send button free', async ({ page, context }) => {
+  await publishes(context, '<meta name="joinlet-analytics" content="/telemetry"><meta name="joinlet-analytics-source" content="editor">');
+  await context.route('**/telemetry/consent', (route) => route.fulfill({ json: { version: 2, consent: 'declined' } }));
+  await page.goto('/app/?lang=pt-BR');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Privacidade')).toBeVisible();
+  await button('Chat com a IA').click();
+  await page.getByRole('textbox', { name: 'Mensagem para a IA' }).fill('O que há neste diagrama?');
+  const [privacy, send] = [await button('Privacidade').boundingBox(), await button('Enviar').boundingBox()];
+  expect(privacy!.y).toBeGreaterThan(send!.y + send!.height);
+  await inReach(button('Privacidade'));
+});
+
 const notice = (tab: Page) => tab.getByRole('status').filter({ hasText: 'Há uma versão nova do Joinlet.' });
 for (const viewport of [{ width: 1440, height: 900 }, { width: 1100, height: 620 }, { width: 390, height: 664 }]) test(`the notice of a new version leaves the chat's send button free and stays closed at ${viewport.width} px`, async ({ page, context }) => {
   await page.setViewportSize(viewport);
